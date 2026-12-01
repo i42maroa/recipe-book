@@ -8,7 +8,7 @@ import type { InventoryItem, InventoryPlace, InventoryChange } from '../../src/a
 import type { Ingredient } from '../../src/app/models/recipe.model';
 import type { RecipeRow, IngredientRow } from '../../src/app/models/database.model';
 import type { MealSelection } from '../../src/app/models/scheduled-meal.model';
-import { createRecipeSchema, searchRecipesSchema, updateRecipeSchema, manageInventoryIngredientSchema } from './schemas';
+import { createRecipeSchema, searchRecipesSchema, updateRecipeSchema, manageInventoryIngredientSchema, createIngredientSchema, updateIngredientSchema, uuid } from './schemas';
 import type { McpConfig } from './config';
 
 export class ToolError extends Error {
@@ -20,7 +20,7 @@ function checked<T>(result: { data: T; error: { code?: string; message: string }
     const code = result.error.code;
     if (code === '42501') throw new ToolError('FORBIDDEN', 'Esta cuenta no tiene permisos para esta operación.');
     if (code === 'PT409' || code === '40001' || code === '23505') throw new ToolError('CONFLICT', 'Los datos han cambiado. Consulta de nuevo antes de guardar.');
-    if (code === 'P0002') throw new ToolError('NOT_FOUND', 'La receta ya no existe.');
+    if (code === 'P0002') throw new ToolError('NOT_FOUND', 'La receta o el ingrediente ya no existe.');
     if (code === '23503') throw new ToolError('NOT_FOUND', 'Alguna receta o ingrediente ya no existe. Consulta los datos de nuevo.');
     if (code === '22023' || code === '22P02' || code === '23514') throw new ToolError('VALIDATION', 'Los datos no cumplen las reglas del recetario. Revisa cantidades, fechas y datos seleccionados.');
     // Do not expose SQL internals, infrastructure details or credentials to the model.
@@ -77,6 +77,41 @@ export class LaurelService {
     const result = await this.client.from('ingredients').select(ingredientSelect, { count: 'exact' })
       .ilike('name', escapePattern(search)).order('name').order('id').range(offset, offset + limit - 1);
     return { items: checked(result) ?? [], total: result.count, offset, limit };
+  }
+
+  async getIngredient(id: string) {
+    const row = checked(await this.client.from('ingredients').select(`${ingredientSelect},updated_at,ingredient_components!ingredient_components_parent_ingredient_id_fkey(component_ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity)`)
+      .eq('id', id).maybeSingle()) as (IngredientRow & { updated_at: string }) | null;
+    if (!row) throw new ToolError('NOT_FOUND', 'El ingrediente no existe.');
+    const components = row.ingredient_components ?? [];
+    return { id: row.id, name: row.name, category: row.category, baseUnit: row.base_unit,
+      unitQuantity: row.unit_quantity == null ? null : Number(row.unit_quantity), version: row.updated_at,
+      derivedFromIds: components.map(component => component.component_ingredient_id).sort(),
+      derivedFromAmounts: mapIngredientAmounts(components, component => component.component_ingredient_id),
+      url: `${this.config.siteUrl}/ingredients/${id}` };
+  }
+
+  async createIngredient(input: z.infer<typeof createIngredientSchema>) {
+    await this.requireEditor();
+    const id = checked(await this.client.rpc('save_ingredient', { p_id: null, p_name: input.name,
+      p_category: input.category, p_base_unit: input.baseUnit, p_unit_quantity: input.unitQuantity,
+      p_components: input.derivedFromIds.map(ingredientId => ({ ingredient_id: ingredientId,
+        ...(input.derivedFromAmounts[ingredientId] ?? { kind: 'none' }) })),
+    }));
+    if (!uuid.safeParse(id).success) throw new ToolError('UNCONFIRMED', 'No se pudo confirmar el alta. Busca el ingrediente antes de reintentarlo.');
+    return { id, name: input.name, saved: true, url: `${this.config.siteUrl}/ingredients/${id}` };
+  }
+
+  async updateIngredient(input: z.infer<typeof updateIngredientSchema>) {
+    await this.requireEditor();
+    const response = await this.client.rpc('update_mcp_ingredient', {
+      p_id: input.id, p_changes: input.changes, p_expected_version: input.expectedVersion,
+    });
+    if (response.error?.code === 'PGRST202') throw new ToolError('MIGRATION_REQUIRED',
+      'Supabase no encuentra la edición de ingredientes. Aplica 20261201000100_mcp_ingredient_updates.sql y recarga la caché de la API. Consulta el ingrediente antes de volver a guardar.');
+    const result = checked(response);
+    if (!result || result.id !== input.id || typeof result.version !== 'string') throw new ToolError('UNCONFIRMED', 'No se pudo confirmar la actualización. Consulta el ingrediente antes de reintentarlo.');
+    return { id: result.id, version: result.version, saved: true, url: `${this.config.siteUrl}/ingredients/${result.id}` };
   }
 
   private async readInventory(): Promise<InventoryPlace[]> {

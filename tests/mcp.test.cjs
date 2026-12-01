@@ -5,7 +5,7 @@ const { createServer: createNodeServer } = require('node:http');
 const { createClient } = require('@supabase/supabase-js');
 const { createHttpHandler, validateClaims } = require('../out-tsc/mcp/server/mcp/http.js');
 const { loadConfig } = require('../out-tsc/mcp/server/mcp/config.js');
-const { createRecipeSchema, saveDailyPlanSchema, updateRecipeSchema, manageInventoryIngredientSchema } = require('../out-tsc/mcp/server/mcp/schemas.js');
+const { createRecipeSchema, saveDailyPlanSchema, updateRecipeSchema, manageInventoryIngredientSchema, createIngredientSchema, updateIngredientSchema } = require('../out-tsc/mcp/server/mcp/schemas.js');
 const { LaurelService } = require('../out-tsc/mcp/server/mcp/service.js');
 
 const recipeId = '00000000-0000-0000-0000-000000000001';
@@ -26,7 +26,7 @@ function fixture(options = {}) {
     inventory: [{ id: placeId, name: 'Casa', items: [{ id: itemId, ingredientId, name: 'Tomate', category: 'Verdura',
       amount: { kind: 'specific', value: 2, unit: 'pieza', baseUnit: 'g', unitQuantity: 150 },
       space: 'pantry', enteredOn: '2026-11-20', arrivedOn: '2026-11-20', recipeId: null, servings: null }] }],
-    ingredients: [{ id: ingredientId, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: 150 }],
+    ingredients: [{ id: ingredientId, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: 150, updated_at: recipeVersion, ingredient_components: [] }],
     recipe: { id: recipeId, name: 'Ensalada', updated_at: recipeVersion, recipe_ingredients: [], recipe_steps: [{ position: 2, description: 'Servir' }, { position: 1, description: 'Cortar' }] } };
   const client = {
     auth: { getClaims: async () => ({ data: { claims: state.tokenClaims }, error: state.authError }) },
@@ -35,6 +35,8 @@ function fixture(options = {}) {
       if (name === 'search_recipes_by_ingredients') return builder('recipes');
       return Promise.resolve({ data: name === 'is_recipe_editor' ? state.allowed : name === 'save_recipe_optimized' ? [{ id: state.savedId }]
         : name === 'update_mcp_recipe' ? { id: recipeId, version: recipeVersion }
+        : name === 'save_ingredient' ? state.savedId
+        : name === 'update_mcp_ingredient' ? { id: ingredientId, version: recipeVersion }
         : name === 'get_inventory' ? state.inventory : name === 'apply_inventory_changes' ? true
         : name === 'get_mcp_scheduled_day' ? { date: args.p_date, meals: [], version: 'a'.repeat(32) } : null,
       error: name === 'is_recipe_editor' ? null : state.rpcError });
@@ -70,13 +72,19 @@ async function rpc(handler, method, params = {}, extraHeaders = {}) {
   return { response, data };
 }
 
-test('MCP negotiates a real protocol handshake and lists nine tools without login', async () => {
+test('MCP negotiates a real protocol handshake and lists twelve tools without login', async () => {
   const { handler } = fixture();
   const init = await rpc(handler, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   assert.equal(init.data.result.serverInfo.name, 'laurel');
   const { data } = await rpc(handler, 'tools/list');
-  assert.deepEqual(data.result.tools.map(tool => tool.name).sort(), ['create_recipe', 'get_daily_plan', 'get_inventory', 'get_recipe', 'manage_inventory_ingredient', 'save_daily_plan', 'search_ingredients', 'search_recipes', 'update_recipe']);
+  assert.deepEqual(data.result.tools.map(tool => tool.name).sort(), ['create_ingredient', 'create_recipe', 'get_daily_plan', 'get_ingredient', 'get_inventory', 'get_recipe', 'manage_inventory_ingredient', 'save_daily_plan', 'search_ingredients', 'search_recipes', 'update_ingredient', 'update_recipe']);
+  for (const name of ['get_ingredient', 'create_ingredient', 'update_ingredient']) {
+    const tool = data.result.tools.find(tool => tool.name === name);
+    assert.equal(tool.annotations.readOnlyHint, name === 'get_ingredient');
+    assert.equal(tool.annotations.destructiveHint, name === 'update_ingredient');
+    assert.equal(tool._meta.securitySchemes[0].type, name === 'get_ingredient' ? 'noauth' : 'oauth2');
+  }
   const save = data.result.tools.find(tool => tool.name === 'save_daily_plan');
   assert.equal(save.annotations.destructiveHint, true);
   assert.equal(save._meta.securitySchemes[0].type, 'oauth2');
@@ -118,18 +126,101 @@ test('recipe detail sorts preparation steps and reports a missing recipe', async
 
 test('private tools return an OAuth challenge without making database calls', async () => {
   const { handler, calls } = fixture();
-  for (const name of ['create_recipe', 'get_daily_plan', 'save_daily_plan', 'update_recipe', 'get_inventory', 'manage_inventory_ingredient']) {
+  for (const name of ['create_recipe', 'get_daily_plan', 'save_daily_plan', 'update_recipe', 'get_inventory', 'manage_inventory_ingredient', 'create_ingredient', 'update_ingredient']) {
     const args = name === 'create_recipe' ? { name: 'Ensalada', ingredientIds: [ingredientId] }
       : name === 'get_daily_plan' ? { date: '2026-11-23' }
       : name === 'update_recipe' ? { id: recipeId, expectedVersion: recipeVersion, changes: { servings: 2 } }
       : name === 'get_inventory' ? {}
       : name === 'manage_inventory_ingredient' ? { action: 'remove', placeId, itemId, expectedVersion: 'a'.repeat(64) }
+      : name === 'create_ingredient' ? { name: 'Tomate', category: 'Verdura', baseUnit: 'g' }
+      : name === 'update_ingredient' ? { id: ingredientId, expectedVersion: recipeVersion, changes: { name: 'Tomate nuevo' } }
       : { date: '2026-11-23', meals: [], expectedVersion: 'a'.repeat(32) };
     const { data } = await rpc(handler, 'tools/call', { name, arguments: args });
     assert.equal(data.result.isError, true);
     assert.match(data.result._meta['mcp/www_authenticate'][0], /oauth-protected-resource/);
   }
   assert.equal(calls.filter(call => call.name || call.table).length, 0);
+});
+
+test('ingredient detail exposes exact version, measures and historical component amounts', async () => {
+  const { handler, state } = fixture();
+  state.ingredients[0].ingredient_components = [{ component_ingredient_id: owner, amount_kind: 'specific',
+    amount_value: '2', amount_unit: 'pieza', amount_base_unit: 'g', amount_unit_quantity: '120' }];
+  const { data } = await rpc(handler, 'tools/call', { name: 'get_ingredient', arguments: { id: ingredientId } });
+  assert.deepEqual(data.result.structuredContent, { id: ingredientId, name: 'Tomate', category: 'Verdura', baseUnit: 'g',
+    unitQuantity: 150, version: recipeVersion, derivedFromIds: [owner],
+    derivedFromAmounts: { [owner]: { kind: 'specific', value: 2, unit: 'pieza', baseUnit: 'g', unitQuantity: 120 } },
+    url: `${config.siteUrl}/ingredients/${ingredientId}` });
+  state.ingredients = [];
+  const missing = await rpc(handler, 'tools/call', { name: 'get_ingredient', arguments: { id: ingredientId } });
+  assert.equal(missing.data.result.structuredContent.code, 'NOT_FOUND');
+});
+
+test('ingredient schemas validate names, measures, components and partial edits', () => {
+  const base = { name: '  Tomate  ', category: 'Verdura', baseUnit: 'g' };
+  assert.deepEqual(createIngredientSchema.parse(base), { ...base, name: 'Tomate', unitQuantity: null, derivedFromIds: [], derivedFromAmounts: {} });
+  for (const changes of [{ name: ' ' }, { name: 'a'.repeat(201) }, { category: 'Nueva' }, { baseUnit: 'pieza' },
+    { category: 'Especia', baseUnit: 'ml' }, { unitQuantity: 0 }, { unitQuantity: Infinity },
+    { id: ingredientId }, { derivedFromIds: [ingredientId, ingredientId.toUpperCase()] },
+    { derivedFromIds: [], derivedFromAmounts: { [ingredientId]: null } },
+    { derivedFromIds: [ingredientId], derivedFromAmounts: { [ingredientId]: { kind: 'glass' } } }]) {
+    assert.equal(createIngredientSchema.safeParse({ ...base, ...changes }).success, false, JSON.stringify(changes));
+  }
+  const patch = changes => ({ id: ingredientId, expectedVersion: recipeVersion, changes });
+  assert.deepEqual(updateIngredientSchema.parse(patch({ name: 'Nuevo' })).changes, { name: 'Nuevo' });
+  assert.equal(updateIngredientSchema.safeParse(patch({ derivedFromAmounts: { [owner]: null }, unitQuantity: null })).success, true);
+  for (const changes of [{}, { derivedFromIds: [ingredientId] }, { derivedFromAmounts: { [ingredientId]: null } },
+    { owner_id: owner }, { baseUnit: null }, { derivedFromIds: null }]) assert.equal(updateIngredientSchema.safeParse(patch(changes)).success, false);
+});
+
+test('authenticated ingredient creation and editing use catalogue RPCs and preserve partial changes', async () => {
+  const { handler, calls, state } = fixture();
+  const headers = { Authorization: 'Bearer test' };
+  state.savedId = owner;
+  const created = await rpc(handler, 'tools/call', { name: 'create_ingredient', arguments: {
+    name: '  Salsa  ', category: 'Elaboracion', baseUnit: 'g', derivedFromIds: [ingredientId],
+    derivedFromAmounts: { [ingredientId]: { kind: 'specific', value: 2, unit: 'pieza' } },
+  } }, headers);
+  assert.equal(created.data.result.structuredContent.saved, true);
+  assert.equal(created.data.result.structuredContent.id, owner);
+  assert.deepEqual(calls.find(call => call.name === 'save_ingredient').args, {
+    p_id: null, p_name: 'Salsa', p_category: 'Elaboracion', p_base_unit: 'g', p_unit_quantity: null,
+    p_components: [{ ingredient_id: ingredientId, kind: 'specific', value: 2, unit: 'pieza' }],
+  });
+  const changes = { name: 'Tomate pera', unitQuantity: null };
+  const updated = await rpc(handler, 'tools/call', { name: 'update_ingredient', arguments: {
+    id: ingredientId, expectedVersion: recipeVersion, changes,
+  } }, headers);
+  assert.equal(updated.data.result.structuredContent.saved, true);
+  assert.equal(updated.data.result.structuredContent.version, recipeVersion);
+  assert.deepEqual(calls.find(call => call.name === 'update_mcp_ingredient').args, {
+    p_id: ingredientId, p_expected_version: recipeVersion, p_changes: changes,
+  });
+  assert.equal(calls.filter(call => call.table).length, 0, 'a successful write needs no fallible follow-up read');
+});
+
+test('ingredient writes require editor access and report failures without retries or false confirmation', async () => {
+  const { service, state, calls } = fixture();
+  const create = createIngredientSchema.parse({ name: 'Tomate', category: 'Verdura', baseUnit: 'g' });
+  const patch = { id: ingredientId, expectedVersion: recipeVersion, changes: { name: 'Nuevo' } };
+  state.allowed = false;
+  for (const operation of [() => service.createIngredient(create), () => service.updateIngredient(patch)]) {
+    await assert.rejects(operation(), error => error.code === 'FORBIDDEN');
+  }
+  assert.equal(calls.filter(call => call.name !== 'is_recipe_editor').length, 0);
+  state.allowed = true;
+  for (const [code, expected] of [['PT409', 'CONFLICT'], ['23505', 'CONFLICT'], ['P0002', 'NOT_FOUND'],
+    ['23503', 'NOT_FOUND'], ['22023', 'VALIDATION'], ['PGRST202', 'MIGRATION_REQUIRED'], ['XX000', 'DATABASE_ERROR']]) {
+    state.rpcError = { code, message: 'private SQL details' };
+    await assert.rejects(service.updateIngredient(patch), error => error.code === expected && !error.message.includes('private SQL'));
+  }
+  state.rpcError = { code: '23505', message: 'duplicate' };
+  await assert.rejects(service.createIngredient(create), error => error.code === 'CONFLICT');
+  state.rpcError = null;
+  state.savedId = null;
+  await assert.rejects(service.createIngredient(create), error => error.code === 'UNCONFIRMED');
+  assert.equal(calls.filter(call => call.name === 'save_ingredient').length, 2);
+  assert.equal(calls.filter(call => call.name === 'update_mcp_ingredient').length, 7);
 });
 
 test('metadata is public, uncached and advertises the canonical resource and issuer', async () => {
@@ -187,7 +278,7 @@ test('discovery diagnostics record anonymous and authenticated lists and cannot 
   for (const headers of [{}, { Authorization: 'Bearer private-token' }]) {
     const result = await rpc(handler, 'tools/list', {}, headers);
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.result.tools.length, 9);
+    assert.equal(result.data.result.tools.length, 12);
   }
   assert.deepEqual(logs.map(entry => [entry.method, entry.status, entry.authorization]),
     [['tools/list', 200, 'absent'], ['tools/list', 200, 'accepted']]);
