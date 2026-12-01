@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validateDay } from '../../src/app/utils/scheduled-meal.utils';
+import { INGREDIENT_CATEGORIES } from '../../src/app/models/recipe.model';
 
 export const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'UUID no válido.').transform(value => value.toLowerCase());
 const text = z.string().trim().min(1).max(200);
@@ -25,6 +26,36 @@ const amount = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('spoon'), value: z.number().positive().default(1) }).strict(),
   z.object({ kind: z.literal('specific'), value: z.number().positive(), unit: z.enum(['g', 'ml', 'pieza']) }).strict(),
 ]);
+export const getIngredientSchema = z.object({ id: uuid }).strict();
+const ingredientFields = {
+  name: text,
+  category: z.enum(INGREDIENT_CATEGORIES),
+  baseUnit: z.enum(['g', 'ml']),
+  unitQuantity: z.number().positive().nullable().describe('Contenido de una unidad en la medida base. null desactiva las unidades.'),
+  derivedFromIds: z.array(uuid).max(100).describe('IDs reales de componentes. La lista reemplaza todos los componentes.'),
+  derivedFromAmounts: z.record(uuid, amount.nullable()).describe('Cantidades de componentes. null elimina una cantidad; las omitidas se conservan al editar.'),
+};
+const ingredientChangesSchema = z.object(ingredientFields).partial().strict();
+function validateIngredientChanges(input: z.infer<typeof ingredientChangesSchema>, context: z.RefinementCtx): void {
+  if (input.category === 'Especia' && input.baseUnit === 'ml') context.addIssue({ code: 'custom', message: 'Las especias utilizan gramos.' });
+  if (input.derivedFromIds && new Set(input.derivedFromIds).size !== input.derivedFromIds.length) context.addIssue({ code: 'custom', message: 'No repitas componentes.' });
+  if (input.derivedFromIds && Object.keys(input.derivedFromAmounts ?? {}).some(id => !input.derivedFromIds!.includes(id))) context.addIssue({ code: 'custom', message: 'Hay cantidades de componentes no incluidos.' });
+}
+export const createIngredientSchema = z.object({ ...ingredientFields,
+  unitQuantity: ingredientFields.unitQuantity.default(null),
+  derivedFromIds: ingredientFields.derivedFromIds.default([]),
+  derivedFromAmounts: ingredientFields.derivedFromAmounts.default({}),
+}).strict().superRefine(validateIngredientChanges);
+export const updateIngredientSchema = z.object({
+  id: uuid,
+  expectedVersion: z.iso.datetime({ offset: true }).describe('Copia exactamente version de get_ingredient, sin redondear la fecha.'),
+  changes: ingredientChangesSchema.superRefine((changes, context) => {
+    if (!Object.keys(changes).length) context.addIssue({ code: 'custom', message: 'Indica algún cambio.' });
+    validateIngredientChanges(changes, context);
+  }),
+}).strict().superRefine((input, context) => {
+  if (input.changes.derivedFromIds?.includes(input.id) || Object.keys(input.changes.derivedFromAmounts ?? {}).includes(input.id)) context.addIssue({ code: 'custom', message: 'Un ingrediente no puede ser componente de sí mismo.' });
+});
 export const manageInventoryIngredientSchema = z.object({
   action: z.enum(['add', 'update', 'remove']),
   placeId: uuid.describe('ID real de un lugar obtenido con get_inventory.'),
