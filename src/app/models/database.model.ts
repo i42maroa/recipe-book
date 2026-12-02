@@ -12,6 +12,7 @@ export interface IngredientRow {
   id: string;
   name: string;
   category: IngredientCategory;
+  annotations?: string | null;
   base_unit?: 'g' | 'ml';
   unit_quantity?: number | string | null;
   ingredient_components: (AmountRow & { component_ingredient_id: string })[];
@@ -29,7 +30,8 @@ export interface RecipeRow {
   annotations: string | null;
   fitness: boolean;
   difficulty: RecipeDifficulty | null;
-  recipe_ingredients: (AmountRow & { ingredient_id: string })[];
+  recipe_ingredients: (AmountRow & { ingredient_id: string; role?: import('./recipe.model').RecipeIngredientRole })[];
+  recipe_ingredient_alternatives?: (AmountRow & { ingredient_id: string; alternative_ingredient_id: string; position: number; ingredients?: { name: string } | null })[];
   recipe_steps: { position: number; description: string }[];
   recipe_cuisine_types: { cuisine_types: { name: CuisineType } | null }[];
   recipe_photos: { id: string; storage_path: string; position: number; alt_text: string | null }[];
@@ -40,4 +42,5 @@ export interface RecipeCardRow extends Pick<RecipeRow,
   'rating' | 'fitness' | 'difficulty' | 'recipe_cuisine_types' | 'recipe_photos'> {
   recipe_ingredients: { count: number }[];
   matched_ingredients?: { ingredient_id: string; ingredients: { name: string } | null }[];
+  recipe_ingredient_alternatives?: RecipeRow['recipe_ingredient_alternatives'];
 }

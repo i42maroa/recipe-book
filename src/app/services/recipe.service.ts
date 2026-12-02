@@ -1,7 +1,7 @@
 import { LoadingService } from './loading.service';
 import { RecipeCard } from '../models/recipe-card.model';
 import { AuthService } from './auth.service';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { MealType, Recipe, RecipeDifficulty, RecipeIngredientUsage } from '../models/recipe.model';
 import { NotificationService } from './notification.service';
@@ -12,9 +12,15 @@ import { environment } from '../../environments/environment';
 import { MIN_SEARCH_LENGTH } from '../utils/search.utils';
 import { RecipeCardRow, RecipeRow } from '../models/database.model';
 import { mapIngredientAmounts } from '../utils/ingredient-amount.utils';
+import { mapRecipeIngredientRoles } from '../utils/recipe-ingredients.utils';
+import { mapRecipeAlternatives } from '../utils/recipe-alternatives.utils';
+import { missingRecipeAlternatives } from '../utils/recipe-schema.utils';
 
-const RECIPE_SELECT = '*, recipe_ingredients(ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,position,alt_text)';
-const RECIPE_CARD_SELECT = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty,recipe_ingredients(count),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
+const ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
+const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,position,alt_text)';
+const RECIPE_SELECT = `${RECIPE_BASE_SELECT},${ALTERNATIVE_SELECT}`;
+const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name)),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
+const RECIPE_CARD_SELECT = `${RECIPE_CARD_BASE_SELECT},recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))`;
 export interface RecipeFilters {
   search: string;
   pending: string;
@@ -42,6 +48,8 @@ export class RecipeService {
   private readonly auth = inject(AuthService);
   private readonly cacheStore = inject(CacheService);
   readonly pageSize = 20;
+  readonly alternativesAvailable = signal(true);
+  private alternativesChecked = false;
   private readonly recipesSubject = new BehaviorSubject<Recipe[]>([]);
   readonly recipes$ = this.recipesSubject.asObservable();
   private readonly statsSubject = new BehaviorSubject({ total: 0, pending: 0 });
@@ -98,10 +106,11 @@ export class RecipeService {
     const ingredientIds = [...new Set(filters.ingredientIds ?? [])];
     // With one ingredient, any-match and all-match are the same query.
     const allIngredients = filters.ingredientMatch === 'all' && ingredientIds.length > 1;
+    const selection = this.alternativesAvailable() ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT;
     let query = ingredientIds.length
       ? client.rpc(allIngredients ? 'search_recipes_with_all_ingredients' : 'search_recipes_by_ingredients', { p_ingredient_ids: ingredientIds, p_sort: filters.sort }, { count: 'exact' }).returns<RecipeCardRow[]>()
-        .select(`${RECIPE_CARD_SELECT},matched_ingredients:recipe_ingredients(ingredient_id,ingredients(name))`)
-      : client.from('recipes').select(RECIPE_CARD_SELECT, { count: 'exact' });
+        .select(selection)
+      : client.from('recipes').select(selection, { count: 'exact' });
     const search = filters.search.trim();
     if (search.length >= MIN_SEARCH_LENGTH) {
       const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
@@ -122,6 +131,11 @@ export class RecipeService {
     if (signal) query = query.abortSignal(signal);
     const { data, count, error } = await query.range(from, from + batchSize - 1).returns<RecipeCardRow[]>();
     if (error) {
+      if (selection === RECIPE_CARD_SELECT && missingRecipeAlternatives(error)) {
+        this.alternativesChecked = true;
+        this.alternativesAvailable.set(false);
+        return this.getBatch(filters, from, batchSize, signal);
+      }
       if (allIngredients && ['PGRST202', '42883'].includes(error.code)) {
         return this.getAllIngredientMatches(filters, from, batchSize, signal);
       }
@@ -134,6 +148,7 @@ export class RecipeService {
       throw error;
     }
     const total = count ?? 0;
+    if (selection === RECIPE_CARD_SELECT) this.alternativesChecked = true;
     if (data && !Array.isArray(data)) throw new Error('La consulta de recetas no devolvió una lista.');
     const items = this.mapCardRows(data ?? [], ingredientIds);
     return { items, total, offset: from };
@@ -167,11 +182,18 @@ export class RecipeService {
     const cards: RecipeCard[] = [];
     for (let offset = 0; offset < uniqueIds.length; offset += 100) {
       signal?.throwIfAborted();
-      let query = this.supabase.requireClient().from('recipes').select(RECIPE_CARD_SELECT)
+      const withAlternatives = this.alternativesAvailable();
+      let query = this.supabase.requireClient().from('recipes').select(withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT)
         .in('id', uniqueIds.slice(offset, offset + 100));
       if (signal) query = query.abortSignal(signal);
       const { data, error } = await query.returns<RecipeCardRow[]>();
+      if (error && withAlternatives && missingRecipeAlternatives(error)) {
+        this.alternativesChecked = true;
+        this.alternativesAvailable.set(false);
+        return this.getCardsByIds(ids, signal);
+      }
       if (error) throw error;
+      if (withAlternatives) this.alternativesChecked = true;
       cards.push(...this.mapCardRows(data ?? []));
     }
     return cards;
@@ -201,7 +223,14 @@ export class RecipeService {
   }
 
   private async fetchRecipeFromServer(id: string, generation: number): Promise<Recipe | null> {
-    const { data, error } = await this.supabase.requireClient().from('recipes').select(RECIPE_SELECT).eq('id', id).returns<RecipeRow[]>().maybeSingle();
+    const withAlternatives = this.alternativesAvailable();
+    const { data, error } = await this.supabase.requireClient().from('recipes').select(withAlternatives ? RECIPE_SELECT : RECIPE_BASE_SELECT).eq('id', id).returns<RecipeRow[]>().maybeSingle();
+    if (error && withAlternatives && missingRecipeAlternatives(error)) {
+      this.alternativesChecked = true;
+      this.alternativesAvailable.set(false);
+      return this.fetchRecipeFromServer(id, generation);
+    }
+    if (!error && withAlternatives) this.alternativesChecked = true;
     if (generation !== (this.detailGenerations.get(id) ?? 0)) return this.removedIds.has(id) ? null : this.loadRecipe(id);
     if (error) throw error;
     const recipe = data ? this.mapRows([data])[0] : null;
@@ -218,13 +247,14 @@ export class RecipeService {
     let offset = 0; let total: number | null = null;
     for (;;) {
       const { data, count, error } = await this.supabase.requireClient().from('recipes')
-        .select('id,name,recipe_ingredients!inner(ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity)', offset === 0 ? { count: 'exact' } : undefined)
+        .select('id,name,meal_types,recipe_ingredients!recipe_ingredients_recipe_id_fkey!inner(ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity)', offset === 0 ? { count: 'exact' } : undefined)
         .eq('recipe_ingredients.ingredient_id', ingredientId).order('name').order('id').range(offset, offset + 199)
-        .returns<Pick<RecipeRow, 'id' | 'name' | 'recipe_ingredients'>[]>();
+        .returns<Pick<RecipeRow, 'id' | 'name' | 'meal_types' | 'recipe_ingredients'>[]>();
       if (error) throw error;
       if (offset === 0) total = count ?? null;
       const rows = data ?? [];
       result.push(...rows.map(row => ({ id: row.id, name: row.name,
+        mealTypes: row.meal_types ?? [],
         ingredientAmount: mapIngredientAmounts(row.recipe_ingredients, entry => entry.ingredient_id.toLowerCase())[ingredientId] ?? null,
       })));
       offset += rows.length;
@@ -249,7 +279,13 @@ export class RecipeService {
     return rows.map((row) => ({
       ...this.mapSummary(row),
       ingredientCount: row.recipe_ingredients?.[0]?.count ?? 0,
-      ...(row.matched_ingredients ? { matchedIngredients: row.matched_ingredients.flatMap(item =>
+      hasAlternatives: !!row.recipe_ingredient_alternatives?.length,
+      ...(row.matched_ingredients ? { ingredients: row.matched_ingredients.flatMap(item => {
+        if (!item.ingredients) return [];
+        const alternatives = (row.recipe_ingredient_alternatives ?? []).flatMap(alternative => alternative.ingredient_id === item.ingredient_id && alternative.ingredients ? [{ id: alternative.alternative_ingredient_id, name: alternative.ingredients.name }] : []);
+        return [{ id: item.ingredient_id, name: item.ingredients.name, ...(alternatives.length ? { alternatives } : {}) }];
+      }),
+      matchedIngredients: [...row.matched_ingredients, ...(row.recipe_ingredient_alternatives ?? []).map(item => ({ ingredient_id: item.alternative_ingredient_id, ingredients: item.ingredients }))].flatMap(item =>
         item.ingredients && selectedIds.has(item.ingredient_id.toLowerCase())
           ? [{ id: item.ingredient_id, name: item.ingredients.name }] : []) } : {}),
     }));
@@ -262,6 +298,8 @@ export class RecipeService {
       steps: [...(row.recipe_steps ?? [])].sort((a, b) => a.position - b.position).map((step) => step.description),
       ingredientIds: (row.recipe_ingredients ?? []).map((item) => item.ingredient_id),
       ingredientAmounts: mapIngredientAmounts(row.recipe_ingredients ?? [], (item) => item.ingredient_id),
+      ingredientRoles: mapRecipeIngredientRoles(row.recipe_ingredients ?? []),
+      ingredientAlternatives: mapRecipeAlternatives(row.recipe_ingredient_alternatives ?? []),
     }));
   }
 
@@ -298,8 +336,22 @@ export class RecipeService {
   }
 
   private async save(id: string | null, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> {
+    if (recipe.ingredientAlternatives !== undefined && !this.alternativesChecked) {
+      const { error } = await this.supabase.requireClient().from('recipes').select('id,recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)').limit(0);
+      if (error && !missingRecipeAlternatives(error)) throw error;
+      this.alternativesChecked = true;
+      this.alternativesAvailable.set(!error);
+    }
+    let payload = recipe;
+    if (!this.alternativesAvailable()) {
+      const { ingredientAlternatives, ...withoutAlternatives } = recipe;
+      if (Object.values(ingredientAlternatives ?? {}).some(options => options.length)) {
+        throw new Error('Las alternativas no están disponibles todavía. Aplica la migración 20261201000400_recipe_ingredient_alternatives.sql y recarga la página.');
+      }
+      payload = withoutAlternatives;
+    }
     await this.auth.requireEditor();
-    const { data, error } = await this.supabase.requireClient().rpc('save_recipe_optimized', { p_id: id, p_recipe: recipe });
+    const { data, error } = await this.supabase.requireClient().rpc('save_recipe_optimized', { p_id: id, p_recipe: payload });
     if (error) throw error;
     const result = (data as { id: string; stats_changed: boolean }[] | null)?.[0];
     if (!result) throw new Error('Supabase no devolvió la receta guardada.');

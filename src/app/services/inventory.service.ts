@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { InventoryPlace, InventoryChange, InventoryItem, InventorySpace } from '../models/inventory.model';
 import { inventoryFingerprint, validInventory, withdrawInventoryItem } from '../utils/inventory.utils';
+import { plannerInventoryIngredients } from '../utils/planner-inventory.utils';
 import { environment } from '../../environments/environment';
 import { CacheService } from './cache.service';
 import { AuthService } from './auth.service';
@@ -31,6 +32,10 @@ export class InventoryService {
   readonly saving = signal(false);
   readonly error = signal('');
   readonly saveError = signal('');
+  readonly ingredientIds = computed<string[] | null>(() => {
+    if (!this.auth.canEdit() || this.auth.user()?.id !== this.owner || !this.ready() || this.error()) return null;
+    return plannerInventoryIngredients(this.places()).map(ingredient => ingredient.id);
+  });
   readonly dirty = computed(() => this.pending().length > 0);
 
   constructor() { effect(() => { this.syncOwner(); }); }

@@ -1,5 +1,6 @@
 import { MealSelection } from '../models/scheduled-meal.model';
 import { InventoryPlanningSource } from '../models/inventory-planning.model';
+import { validRecipeChoices } from './recipe-alternatives.utils';
 
 export function validInventoryPlanningSource(value: unknown): value is InventoryPlanningSource {
   if (!value || typeof value !== 'object') return false;
@@ -52,6 +53,7 @@ export function validateDay(date: string, meals: MealSelection[]): string | null
     const ids = new Set<string>();
     for (const recipe of meal.recipes) {
       if (recipe.inventory !== undefined && !validInventoryPlanningSource(recipe.inventory)) return 'El origen del inventario no es válido.';
+      if (recipe.ingredientChoices !== undefined && (recipe.inventory || !validRecipeChoices(recipe.ingredientChoices))) return 'Las alternativas elegidas no son válidas.';
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipe.recipeId) || !['scale', 'leftovers'].includes(recipe.mode)) return 'La receta o preparación no es válida.';
       const id = recipe.recipeId.toLowerCase();
       if (ids.has(id)) return 'No puedes repetir la misma receta en el mismo día y comida.';
@@ -65,6 +67,7 @@ export function dayFingerprint(meals: MealSelection[]): string {
   return JSON.stringify(meals.filter(meal => meal.recipes.length).map(meal => ({
     slot: meal.slot, servings: meal.servings,
     recipes: meal.recipes.map(recipe => ({ recipeId: recipe.recipeId.toLowerCase(), mode: recipe.mode,
+      ...(recipe.ingredientChoices && Object.keys(recipe.ingredientChoices).length ? { ingredientChoices: Object.fromEntries(Object.entries(recipe.ingredientChoices).sort(([a], [b]) => a.localeCompare(b)).map(([id, choice]) => [id.toLowerCase(), { ingredientId: choice.ingredientId.toLowerCase(), amount: choice.amount === null ? null : Object.fromEntries(Object.entries(choice.amount).sort(([a], [b]) => a.localeCompare(b))) }])) } : {}),
       ...(recipe.inventory ? { inventory: { placeId: recipe.inventory.placeId.toLowerCase(), itemId: recipe.inventory.itemId.toLowerCase(), placeName: recipe.inventory.placeName, space: recipe.inventory.space } } : {}) })),
   })).sort((first, second) => first.slot.localeCompare(second.slot)));
 }

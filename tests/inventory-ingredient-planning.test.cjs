@@ -3,6 +3,13 @@ const {loadService}=require('./helpers/load-service.cjs');
 const calendar=loadService('src/app/utils/scheduled-meal.utils.ts',{}),uuid=loadService('src/app/utils/uuid.utils.ts',{});
 const recipe='aaaaaaaa-1111-4111-8111-111111111111',second='bbbbbbbb-1111-4111-8111-111111111111',ingredient='cccccccc-1111-4111-8111-111111111111';
 const plain=value=>JSON.parse(JSON.stringify(value)),settle=()=>new Promise(setImmediate);
+
+test('only the chosen alternative is marked in future planning, leaving the original ingredient free',async()=>{
+  const {service,state}=setup();
+  state.meals[0].recipes[0].ingredientChoices = { [ingredient]: { ingredientId: second, amount: null } };
+  await service.load();
+  assert.equal(service.isPlanned(ingredient),false); assert.equal(service.isPlanned(second),true);
+});
 function setup(){
   const mealChanges=new Subject(),recipeChanges=new BehaviorSubject(0),effects=[];
   const state={owner:'owner',allowed:true,now:0,date:'2026-10-28',calls:[],cap:1,errorTable:'',hold:null,

@@ -19,8 +19,7 @@
 } @else if (view.error) {
   <section class="section-status" role="alert">No se pudo cargar la receta. <button type="button" (click)="retry()">Reintentar</button></section>
 } @else if (view.recipe; as recipe) {
-  @let recipeIngredients = ingredientsFor(recipe, ingredients$ | async);
-  @let ingredientGroups = ingredientGroupsFor(recipeIngredients);
+  @let ingredientGroups = ingredientGroupsFor(recipe, ingredients$ | async);
   @let steps = preparationSteps();
   <article class="recipe-detail-page">
 
@@ -110,15 +109,16 @@
           } @else if (ingredientService.error()) {
             <p role="alert">No se pudieron cargar los ingredientes. <button type="button" (click)="retryIngredients()">Reintentar</button></p>
           } @else {
-          <ul class="detail-ingredients">
-            @for (group of ingredientGroups; track group.category) {
-              <li class="ingredient-category-group"><strong>{{ group.category }}</strong><ul class="ingredient-group-items">
+          <div class="ingredient-role-groups">
+            @for (group of ingredientGroups; track group.role) {
+              <section class="ingredient-role-group"><h3>{{ group.label }}</h3><ul class="detail-ingredients">
                 @for (ingredient of group.ingredients; track ingredient.id) {
                   <li><i></i><a [routerLink]="['/ingredients', ingredient.id]" [queryParams]="{ fromRecipeId: recipe.id }" queryParamsHandling="merge">{{ ingredient.name }}</a><span class="ingredient-detail-info">@if (amountLabel(recipe, ingredient.id); as amount) { <small class="ingredient-quantity">{{ amount }}</small> }</span></li>
                 }
-              </ul></li>
+              </ul></section>
             }
-          </ul>
+          </div>
+          @if (hasAlternatives(recipe)) { <div class="alternatives-container" role="button" tabindex="0" aria-haspopup="dialog" [attr.aria-expanded]="alternativesOpen()" (click)="alternativesOpen.set(true)" (keydown.enter)="alternativesOpen.set(true)" (keydown.space)="$event.preventDefault(); alternativesOpen.set(true)"><span>Ver alternativas</span><app-icon name="arrow-right" /></div> }
           }
         </section>
 
@@ -139,11 +139,12 @@
       }
 
       @if (recipe.sourceUrl) {
-        <a class="source-link" [href]="recipe.sourceUrl" target="_blank" rel="noreferrer">Receta original</a>
+        <a class="source-link" [href]="recipe.sourceUrl" target="_blank" rel="noreferrer"><app-icon name="recipes" /><span>Receta original</span></a>
       }
     </div>
   </article>
   @if (planningOpen() && auth.canEdit()) { <app-recipe-planning-dialog [recipe]="recipe" (saved)="recipePlanned($event)" (closed)="planningOpen.set(false)" /> }
+  @if (alternativesOpen()) { <app-recipe-alternatives-dialog [recipeId]="recipe.id" [recipe]="recipe" (closed)="alternativesOpen.set(false)" /> }
   @defer (when lightboxOpen) { @if (lightboxOpen) { <app-photo-lightbox [photos]="recipe.photos ?? []" [recipeName]="recipe.name" [initialIndex]="activePhotoIndex" (closed)="lightboxOpen = false" /> } }
 } @else {
   <app-not-found-page resource="recipe" />

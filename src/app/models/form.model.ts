@@ -6,6 +6,8 @@ export interface RecipeFormValue {
   name: string;
   ingredientIds: string[];
   ingredientAmounts: Record<string, RecipeIngredientAmount>;
+  ingredientRoles: Record<string, import('./recipe.model').RecipeIngredientRole>;
+  ingredientAlternatives: Record<string, import('./recipe.model').RecipeIngredientAlternative[]>;
   minutes: number | null;
   servings: number | null;
   steps: string[];

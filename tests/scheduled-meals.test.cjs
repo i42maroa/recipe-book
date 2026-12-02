@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadService } = require('./helpers/load-service.cjs');
-const utils = loadService('src/app/utils/scheduled-meal.utils.ts', {});
+const alternativeUtils = loadService('src/app/utils/recipe-alternatives.utils.ts', {}, {}, {
+  './uuid.utils': loadService('src/app/utils/uuid.utils.ts', {}), './ingredient-measures.utils': loadService('src/app/utils/ingredient-measures.utils.ts', {}),
+});
+const utils = loadService('src/app/utils/scheduled-meal.utils.ts', {}, {}, { './recipe-alternatives.utils': alternativeUtils });
 const recipeId = '11111111-1111-4111-8111-111111111111';
 const recipe = changes => ({ recipeId, mode: 'scale', ...changes });
 const meal = changes => ({ slot: 'lunch', servings: 2, recipes: [recipe()], ...changes });
@@ -72,7 +75,7 @@ function setup() {
   };
   const { ScheduledMealService } = loadService('src/app/services/scheduled-meal.service.ts', {
     AuthService: auth, SupabaseService: { requireClient: () => client },
-  }, { Date: Clock }, { '../utils/scheduled-meal.utils': utils });
+  }, { Date: Clock }, { '../utils/scheduled-meal.utils': utils, '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}) });
   return { state, service: new ScheduledMealService() };
 }
 
@@ -220,7 +223,7 @@ test('recipe summaries retain dish types and do not request ingredient quantitie
   const summaries = await service.recipeSummaries([recipeId]);
   assert.equal(summaries[recipeId].mealTypes[0], 'Plato');
   assert.equal(summaries[recipeId].pending, true);
-  assert.equal(state.calls.find(call => call[0] === 'select')[1], 'id,name,servings,meal_types,pending');
+  assert.equal(state.calls.find(call => call[0] === 'select')[1], 'id,name,servings,meal_types,pending,recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)');
 });
 
 test('scheduling access remains restricted to authenticated editors', async () => {
@@ -243,6 +246,18 @@ test('quick planning sends just the selected recipe and returns the persisted me
     p_date: '2026-10-26', p_slot: 'lunch', p_servings: 2, p_recipe_id: recipeId, p_mode: 'scale',
   }]);
   result.meal.recipes.length = 0; assert.equal(state.rpcData.meal.recipes.length, 1);
+});
+
+test('quick planning sends chosen alternatives with their own quantities and rejects invalid choices before writing', async () => {
+  const {service,state}=setup();
+  const baseId='aaaaaaaa-1111-4111-8111-111111111111',altId='bbbbbbbb-1111-4111-8111-111111111111';
+  const ingredientChoices={ [baseId]:{ingredientId:altId,amount:{kind:'specific',value:150,unit:'g'}} };
+  state.rpcData={added:true,meal:{...meal({recipes:[{recipeId,mode:'scale',ingredientChoices}]}),date:'2026-10-26'}};
+  await service.addRecipe('2026-10-26','lunch',2,recipeId,'scale',ingredientChoices);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.calls[0][2].p_ingredient_choices)),ingredientChoices);
+  const count=state.calls.length;
+  await assert.rejects(service.addRecipe('2026-10-26','lunch',2,recipeId,'scale',{[baseId]:{ingredientId:baseId,amount:null}}),/alternativas/);
+  assert.equal(state.calls.length,count);
 });
 
 test('quick planning invalidates the date instead of caching one meal as the entire day', async () => {

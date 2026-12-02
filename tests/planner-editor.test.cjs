@@ -92,3 +92,14 @@ test('selecting a prepared lot autosaves its source and retains it when another 
   const changed=structuredClone(state.rows);changed[0].recipes[0].inventory.itemId=first;
   assert.notEqual(calendar.dayFingerprint(state.rows),calendar.dayFingerprint(changed));
 });
+
+test('applying an alternative saves only its chosen ingredient and retains that choice in later day edits',async()=>{
+  const choices={ [first]:{ingredientId:second,amount:{kind:'specific',value:150,unit:'g'}} };
+  const {page,state}=await setup({rows:[{date:today,slot:'lunch',servings:2,recipes:[{recipeId:third,mode:'scale'}]}]});
+  page.openAlternatives({key:page.entries()[0].key});page.applyAlternatives(choices);await settle();
+  assert.deepEqual(plain(state.rows[0].recipes[0].ingredientChoices),choices);
+  choices[first].amount.value=999;
+  assert.equal(state.rows[0].recipes[0].ingredientChoices[first].amount.value,150);
+  page.choose(today,'dinner');page.add({...card,id:first});await settle();
+  assert.equal(state.rows.find(row=>row.slot==='lunch').recipes[0].ingredientChoices[first].amount.value,150);
+});

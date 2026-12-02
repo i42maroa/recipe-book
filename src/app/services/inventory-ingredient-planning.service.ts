@@ -10,7 +10,7 @@ import { SupabaseService } from './supabase.service';
 import { ScheduledMealService } from './scheduled-meal.service';
 import { RecipeService } from './recipe.service';
 
-interface PlannedRecipe { recipeId: string; date: string; slot: MealSlot }
+interface PlannedRecipe { recipeId: string; date: string; slot: MealSlot; ingredientChoices?: import('../models/recipe.model').RecipeIngredientChoices }
 interface IngredientRow { recipe_id: string; ingredient_id: string; recipes: { name: string } | null }
 
 /** Derived ingredient-level commitments. Reads planning without reserving or consuming stock. */
@@ -87,7 +87,7 @@ export class InventoryIngredientPlanningService {
         for (const recipe of meal.recipes) {
           if (!recipe || typeof recipe.recipeId !== 'string' || !isUuid(recipe.recipeId)) throw new Error('La receta planificada no es válida.');
           // Prepared dishes already own their ingredients; raw stock is not committed again.
-          if (!recipe.inventory) planned.push({ recipeId: recipe.recipeId.toLowerCase(), date: meal.meal_date, slot: meal.slot });
+          if (!recipe.inventory) planned.push({ recipeId: recipe.recipeId.toLowerCase(), date: meal.meal_date, slot: meal.slot, ...(recipe.ingredientChoices ? { ingredientChoices: recipe.ingredientChoices } : {}) });
         }
       }
       offset += data.length;
@@ -101,7 +101,7 @@ export class InventoryIngredientPlanningService {
       for (;;) {
         check();
         const { data, count, error } = await this.supabase.requireClient().from('recipe_ingredients')
-          .select('recipe_id,ingredient_id,recipes(name)', offset === 0 ? { count: 'exact' } : undefined)
+          .select('recipe_id,ingredient_id,recipes!recipe_ingredients_recipe_id_fkey(name)', offset === 0 ? { count: 'exact' } : undefined)
           .in('recipe_id', ids).order('recipe_id').order('ingredient_id').range(offset, offset + 199).abortSignal(signal)
           .returns<IngredientRow[]>();
         check(); if (error) throw error;
@@ -119,8 +119,8 @@ export class InventoryIngredientPlanningService {
     }
     const links = new Map<string, InventoryIngredientPlanningLink>();
     for (const meal of planned) for (const ingredient of ingredients.get(meal.recipeId) ?? []) {
-      const ingredientId = ingredient.ingredient_id.toLowerCase();
-      links.set(`${ingredientId}:${meal.date}:${meal.slot}:${meal.recipeId}`, { ingredientId, ...meal, recipeName: ingredient.recipes!.name });
+      const ingredientId = (meal.ingredientChoices?.[ingredient.ingredient_id.toLowerCase()]?.ingredientId ?? ingredient.ingredient_id).toLowerCase();
+      links.set(`${ingredientId}:${meal.date}:${meal.slot}:${meal.recipeId}`, { ingredientId, recipeId: meal.recipeId, date: meal.date, slot: meal.slot, recipeName: ingredient.recipes!.name });
     }
     const slots = { breakfast: 0, lunch: 1, dinner: 2 };
     return [...links.values()].sort((a, b) => a.date.localeCompare(b.date) || slots[a.slot] - slots[b.slot] || a.recipeName.localeCompare(b.recipeName, 'es'));

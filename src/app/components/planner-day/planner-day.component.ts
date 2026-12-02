@@ -1,4 +1,5 @@
-import { Component, computed, input, output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, TemplateRef, computed, input, output } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MEAL_SLOTS, MealSlot, PortionMode, RecipeSummary, ScheduledRecipe } from '../../models/scheduled-meal.model';
@@ -13,7 +14,7 @@ export interface PlannerDayMeal { slot: MealSlot; servings: number; recipes: Pla
 
 @Component({
   selector: 'app-planner-day', standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, IconComponent],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, IconComponent],
   templateUrl: './planner-day.component.html',
   styleUrl: './planner-day.component.css',
 })
@@ -28,10 +29,12 @@ export class PlannerDayComponent {
   readonly mode = input<'edit' | 'select'>('edit');
   readonly selectedSlot = input<MealSlot | ''>('');
   readonly targetRecipeId = input<string | null>(null);
+  readonly selectionPreview = input<TemplateRef<unknown> | null>(null);
   readonly recipeQueryParams = input<Record<string, string | null>>({});
   readonly addRecipe = output<MealSlot>();
   readonly removeRecipe = output<PlannerDayRecipe>();
   readonly modeChanged = output<void>();
+  readonly alternativesRequested = output<PlannerDayRecipe>();
   readonly sections = computed(() => MEAL_SLOTS.map(slot => {
     const meal = this.meals().find(meal => meal.slot === slot.id);
     const recipes = meal?.recipes ?? [];

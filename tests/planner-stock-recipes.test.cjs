@@ -33,6 +33,18 @@ test('stock recipes automatically use every owned ingredient with OR semantics, 
   assert.deepEqual(state.reads[0].query,{search:'',pending:'all',sort:'recent',mealType:'',difficulty:'',ingredientIds:[first,second]});
   assert.equal(state.inventoryReads[0],true);assert.equal(picker.ingredientIds().length,2);
 });
+
+test('card availability includes spices and planned ingredients without adding them to the search',async()=>{
+  const {picker,state,stock,planned}=setup();
+  const spice='cccccccc-1111-4111-8111-111111111111';
+  stock.update(places=>places.map(place=>({...place,items:[...place.items,
+    {id:'spice',ingredientId:spice,recipeId:null,name:'Sal',category:'Especia',space:'pantry'}]})));
+  planned.set([second]);picker.ngOnInit();await settle();
+  assert.deepEqual(state.reads[0].query.ingredientIds,[first]);
+  assert.deepEqual(plain(picker.inventoryIngredientIds()).sort(),[first,second,spice]);
+  stock.update(places=>places.map(place=>({...place,items:place.items.filter(item=>item.ingredientId!==spice)})));
+  assert.deepEqual(plain(picker.inventoryIngredientIds()).sort(),[first,second]);
+});
 test('empty stock never issues an unfiltered recipe query',async()=>{
   const {picker,state,stock}=setup();stock.set([]);picker.ngOnInit();await settle();assert.equal(state.reads.length,0);assert.equal(picker.results().length,0);assert.equal(picker.loading(),false);
 });

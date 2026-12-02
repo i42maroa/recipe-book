@@ -1,0 +1,32 @@
+<dialog #dialog aria-labelledby="alternatives-title" (cancel)="$event.preventDefault(); closed.emit()">
+  <header><h2 id="alternatives-title">Alternativas de ingredientes</h2><button type="button" class="close" aria-label="Cerrar alternativas" (click)="closed.emit()"><app-icon name="close" /></button></header>
+  @if (loading()) { <p role="status">Cargando alternativas…</p> }
+  @else if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
+  @else {
+    @if (groups().length) { <div class="exchange-headings"><span>Original</span><span class="alternative-heading">Alternativa</span></div> }
+    @for (group of groups(); track group.id) {
+      @let original = group.options[0];
+      <section class="group" [attr.role]="selectable() ? 'radiogroup' : null" [attr.aria-label]="'Opciones para ' + group.name">
+        @if (selectable()) {
+          <label class="keep-original"><input type="radio" [name]="'alternative-' + group.id" [checked]="selected(group.id, original.ingredientId)" (change)="choose(group.id, original)"><span>Mantener {{ original.name }}</span></label>
+        }
+        @for (option of group.options.slice(1); track option.ingredientId) {
+          <label class="exchange-row" [class.selectable]="selectable()" [class.selected]="selectable() && selected(group.id, option.ingredientId)">
+            <span class="ingredient-side">
+              <strong>{{ original.name }}</strong>
+              @if (amountLabel(original); as amount) { <span class="amount">{{ amount }}</span> }
+            </span>
+            <app-icon class="exchange-icon" name="swap" />
+            <span class="ingredient-side replacement">
+              @if (selectable()) { <input type="radio" [name]="'alternative-' + group.id" [checked]="selected(group.id, option.ingredientId)" [attr.aria-label]="'Usar ' + option.name + ' en lugar de ' + original.name" (change)="choose(group.id, option)"> }
+              <span class="ingredient-info"><strong>{{ option.name }}</strong>
+                @if (amountLabel(option); as amount) { <span class="amount">{{ amount }}</span> }
+              </span>
+            </span>
+          </label>
+        }
+      </section>
+    } @empty { <p>Esta receta no tiene alternativas configuradas.</p> }
+  }
+  @if (selectable()) { <footer><button type="button" (click)="closed.emit()">Cancelar</button><button type="button" class="primary" [disabled]="loading() || !!error()" (click)="apply()">Aplicar opciones</button></footer> }
+</dialog>

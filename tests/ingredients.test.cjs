@@ -17,7 +17,9 @@ function setup(size = 7) {
     async rpc(name, args) {
       assert.equal(name, 'save_ingredient');
       if (state.rpcError) return { error: state.rpcError };
-      const row = { id: args.p_id, name: args.p_name, category: args.p_category, base_unit: args.p_base_unit, unit_quantity: args.p_unit_quantity, ingredient_components: [] };
+      const previous = state.rows.find(item => item.id === args.p_id);
+      const row = { id: args.p_id, name: args.p_name, category: args.p_category, base_unit: args.p_base_unit, unit_quantity: args.p_unit_quantity,
+        annotations: Object.hasOwn(args, 'p_annotations') ? args.p_annotations || null : previous?.annotations ?? null, ingredient_components: [] };
       state.rows = [...state.rows.filter(item => item.id !== args.p_id), row];
       return { error: null };
     },
@@ -128,6 +130,35 @@ test('composition and quantities load only for the requested ingredient and are 
   assert.equal(service.getById('ingredient-0001').derivedFromIds, undefined);
   await service.ensureDetails('ingredient-0000');
   assert.equal(state.calls.filter(call => call.id).length, 1);
+});
+
+test('ingredient annotations load with details, survive edits and reloads, and can be cleared', async () => {
+  const { service, state } = setup();
+  state.rows[0].annotations = 'Conservar en frío.\nLavar antes de usar.';
+  await service.ensureLoaded();
+  assert.equal(service.getById('ingredient-0000').annotations, undefined);
+  assert.equal((await service.ensureDetails('ingredient-0000')).annotations, state.rows[0].annotations);
+  assert.ok(state.calls.at(-1).selection.includes('annotations'));
+  const changes = { ...service.getById('ingredient-0000'), annotations: '  Cocer antes de usar.\nDejar enfriar.  ' };
+  await service.update(changes.id, changes);
+  assert.equal(service.getById(changes.id).annotations, 'Cocer antes de usar.\nDejar enfriar.');
+  await service.refresh();
+  assert.equal((await service.ensureDetails(changes.id)).annotations, 'Cocer antes de usar.\nDejar enfriar.');
+  await service.update(changes.id, { ...changes, annotations: '   ' });
+  assert.equal(service.getById(changes.id).annotations, '');
+  await service.refresh();
+  assert.equal((await service.ensureDetails(changes.id)).annotations, '');
+});
+
+test('new ingredient annotations persist independently and omitted annotations do not erase existing notes', async () => {
+  const { service } = setup();
+  const saved = await service.add('Alubias', 'Legumbre', [], {}, { baseUnit: 'g', unitQuantity: null }, '  Remojar toda la noche.  ');
+  assert.equal(saved.annotations, 'Remojar toda la noche.');
+  const { annotations, ...changes } = saved;
+  await service.update(saved.id, { ...changes, name: 'Alubias blancas' });
+  assert.equal(service.getById(saved.id).annotations, annotations);
+  await service.refresh();
+  assert.equal((await service.ensureDetails(saved.id)).annotations, annotations);
 });
 
 test('a stale detail response cannot overwrite a refreshed catalog', async () => {

@@ -11,7 +11,7 @@ import { SupabaseService } from './supabase.service';
 import { indexIngredients } from '../utils/ingredient-search.utils';
 
 const CATALOG_SELECT = 'id,name,category,base_unit,unit_quantity';
-const DETAIL_SELECT = `${CATALOG_SELECT},ingredient_components!ingredient_components_parent_ingredient_id_fkey(component_ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity)`;
+const DETAIL_SELECT = `${CATALOG_SELECT},annotations,ingredient_components!ingredient_components_parent_ingredient_id_fkey(component_ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity)`;
 type CatalogRow = Pick<IngredientRow, 'id' | 'name' | 'category' | 'base_unit' | 'unit_quantity'>;
 const mapMeasures = (row: CatalogRow): IngredientMeasures => ({ baseUnit: row.base_unit ?? (row.category === 'Liquidos' ? 'ml' : 'g'), unitQuantity: row.unit_quantity == null ? null : Number(row.unit_quantity) });
 
@@ -81,7 +81,7 @@ export class IngredientService {
   async ensureDetails(id: string): Promise<Ingredient | null> {
     await this.ensureLoaded();
     const cached = this.getById(id);
-    if (cached?.derivedFromIds !== undefined) return cached;
+    if (cached?.derivedFromIds !== undefined && cached.annotations !== undefined) return cached;
     const revision = this.revision;
     const existing = this.detailRequests.get(id);
     if (existing?.revision === revision) return existing.promise;
@@ -92,6 +92,7 @@ export class IngredientService {
       if (error) { this.error.set(true); throw error; }
       const components = data?.ingredient_components ?? [];
       const ingredient: Ingredient | null = data ? { id: data.id, name: data.name, category: data.category, ...mapMeasures(data),
+        annotations: data.annotations ?? '',
         derivedFromIds: components.map(component => component.component_ingredient_id),
         derivedFromAmounts: mapIngredientAmounts(components, component => component.component_ingredient_id),
       } : null;
@@ -112,23 +113,25 @@ export class IngredientService {
     if (this.catalogRequest) this.catalogWrites.set(ingredient.id, ingredient);
     this.publish([...this.indexSubject.value.ingredients.filter(item => item.id !== ingredient.id), ingredient]);
   }
-  async add(name: string, category: IngredientCategory, derivedFromIds: string[] = [], derivedFromAmounts: Ingredient['derivedFromAmounts'] = {}, measures?: IngredientMeasures): Promise<Ingredient> {
+  async add(name: string, category: IngredientCategory, derivedFromIds: string[] = [], derivedFromAmounts: Ingredient['derivedFromAmounts'] = {}, measures?: IngredientMeasures, annotations = ''): Promise<Ingredient> {
     this.validateMeasures(measures, category);
     await this.auth.requireEditor();
     const id = crypto.randomUUID();
-    const ingredient: Ingredient = { id, name: name.trim(), category, derivedFromIds, derivedFromAmounts, ...measures };
-    const { error } = await this.supabase.requireClient().rpc('save_ingredient', { p_id: id, p_name: ingredient.name, p_category: category, p_components: this.components(ingredient), p_base_unit: measures!.baseUnit, p_unit_quantity: measures!.unitQuantity });
+    const ingredient: Ingredient = { id, name: name.trim(), category, annotations: annotations.trim(), derivedFromIds, derivedFromAmounts, ...measures };
+    const { error } = await this.supabase.requireClient().rpc('save_ingredient', { p_id: id, p_name: ingredient.name, p_category: category, p_components: this.components(ingredient), p_base_unit: measures!.baseUnit, p_unit_quantity: measures!.unitQuantity, p_annotations: ingredient.annotations });
     if (error) throw error;
     this.revision++;
     this.remember(ingredient);
     return ingredient;
   }
   getById(id: string): Ingredient | undefined { return this.indexSubject.value.byId.get(id); }
-  async update(id: string, changes: Pick<Ingredient, 'name' | 'category' | 'derivedFromIds' | 'derivedFromAmounts' | 'baseUnit' | 'unitQuantity'>): Promise<void> {
-    const ingredient = structuredClone({ id, ...changes, name: changes.name.trim() });
+  async update(id: string, changes: Pick<Ingredient, 'name' | 'category' | 'annotations' | 'derivedFromIds' | 'derivedFromAmounts' | 'baseUnit' | 'unitQuantity'>): Promise<void> {
+    const ingredient = structuredClone({ id, ...changes, name: changes.name.trim(), annotations: changes.annotations?.trim() ?? this.getById(id)?.annotations });
     this.validateMeasures(ingredient, ingredient.category);
     await this.auth.requireEditor();
-    const { error } = await this.supabase.requireClient().rpc('save_ingredient', { p_id: id, p_name: ingredient.name, p_category: ingredient.category, p_components: this.components(ingredient), p_base_unit: ingredient.baseUnit, p_unit_quantity: ingredient.unitQuantity });
+    const { error } = await this.supabase.requireClient().rpc('save_ingredient', { p_id: id, p_name: ingredient.name, p_category: ingredient.category, p_components: this.components(ingredient), p_base_unit: ingredient.baseUnit, p_unit_quantity: ingredient.unitQuantity,
+      ...(changes.annotations !== undefined ? { p_annotations: ingredient.annotations } : {}),
+    });
     if (error) throw error;
     this.revision++;
     this.remember(ingredient);

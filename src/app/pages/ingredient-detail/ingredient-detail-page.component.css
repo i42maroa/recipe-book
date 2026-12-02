@@ -146,9 +146,9 @@
   font-size: 12px;
   text-decoration: none;
 }
-.ingredient-recipes li a span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ingredient-recipes li small { max-width: 48%; flex-shrink: 0; text-align: right; overflow-wrap: anywhere; line-height: 1.5; }
-.ingredient-recipes li a:hover span {
+.related-recipe-info { display: flex; flex-direction: column; flex: 1; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.ingredient-recipes .recipe-amount { max-width: 48%; flex-shrink: 0; text-align: right; overflow-wrap: anywhere; line-height: 1.5; }
+.ingredient-recipes li a:hover .related-recipe-name {
   text-decoration: underline;
 }
 .no-recipes {
@@ -156,6 +156,9 @@
   color: var(--color-text-muted);
   font-size: 12px;
 }
+.ingredient-annotations { margin-top: 24px; padding: 18px 20px; border-left: 3px solid var(--color-secondary); border-radius: 0 7px 7px 0; background: var(--color-surface-soft); }
+.ingredient-annotations h2 { margin: 0 0 7px; color: var(--color-primary-dark); font: 600 18px var(--font-serif); }
+.ingredient-annotations p { margin: 0; color: var(--color-text-secondary); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .ingredient-detail-page {
     padding: 28px 17px 36px;
@@ -169,6 +172,8 @@
 }
 
 @media (max-width: 1120px) {
+  .ingredient-annotations h2 { font-size: 22px; }
+  .ingredient-annotations p { font-size: 16px; }
   .ingredient-category, .ingredient-components li small, .recipe-count,
   .ingredient-recipes li small { font-size: 14px; }
   .ingredient-components li, .ingredient-recipes li a, .no-recipes { font-size: 16px; line-height: 1.7; }

@@ -6,6 +6,8 @@ const measures = loadService('src/app/utils/ingredient-measures.utils.ts', {});
 const calendar = loadService('src/app/utils/scheduled-meal.utils.ts', {});
 const uuid = loadService('src/app/utils/uuid.utils.ts', {});
 const model = loadService('src/app/models/recipe.model.ts', {});
+const search = loadService('src/app/utils/search.utils.ts', {});
+const plannerInventory = loadService('src/app/utils/planner-inventory.utils.ts', {}, {}, { './search.utils': search });
 const utils = loadService('src/app/utils/inventory.utils.ts', {}, { crypto }, {
   './ingredient-measures.utils': measures, './scheduled-meal.utils': calendar, './uuid.utils': uuid, '../models/recipe.model': model,
 });
@@ -61,9 +63,30 @@ function setup() {
     async requireEditor() { const hold = state.authGate; state.authGate = null; if (hold) await hold; if (!state.owner || !state.editor) throw Error('Unauthorized'); } };
   const { InventoryService } = loadService('src/app/services/inventory.service.ts', {
     CacheService: { get: key => selectionCache.get(key) ?? null, set: (key, value) => selectionCache.set(key, value) }, AuthService: auth, SupabaseService: { requireClient: () => client },
-  }, { crypto }, { '../utils/inventory.utils': utils, '../../environments/environment': { environment: { supabaseUrl: 'test-project' } } });
+  }, { crypto }, { '../utils/inventory.utils': utils, '../utils/planner-inventory.utils': plannerInventory, '../../environments/environment': { environment: { supabaseUrl: 'test-project' } } });
   return { state, service: new InventoryService(), recreate: () => new InventoryService() };
 }
+
+test('recipe availability stays unknown until inventory loads and never exposes a previous account stock', async () => {
+  const { state, service } = setup();
+  assert.equal(service.ingredientIds(), null);
+  state.saved = { places: [{ ...freezer, items: [item, { ...item, id: crypto.randomUUID(), space: 'pantry' }, product,
+    { ...item, id: crypto.randomUUID(), ingredientId: null, recipeId: crypto.randomUUID(), servings: 2, amount: null, category: null },
+  ] }] };
+  await service.load();
+  assert.deepEqual(Array.from(service.ingredientIds()), [item.ingredientId]);
+  state.owner = 'owner-b';
+  assert.equal(service.ingredientIds(), null);
+  state.saved = { places: [] };
+  state.readError = Error('Offline');
+  await service.load();
+  assert.equal(service.ingredientIds(), null);
+  state.readError = null;
+  await service.load();
+  assert.deepEqual(Array.from(service.ingredientIds()), []);
+  state.editor = false;
+  assert.equal(service.ingredientIds(), null);
+});
 
 test('inventory accepts independent dated lots, elaborations, free products and recipe quantities', () => {
   const lots = [item, product, { ...item, id: crypto.randomUUID(), enteredOn: '2026-10-20', category: 'Elaboracion' }];

@@ -9,7 +9,7 @@ function setup(){
     select(){return this;},returns(){return this;},range(from){offset=from;call.offset=from;return this;},abortSignal(signal){call.signal=signal;return this;},
     async then(resolve,reject){try{if(name==='search_recipes_with_all_ingredients')return resolve({error:state.error});if(state.hold)await state.hold;if(state.failPage&&offset>0)return resolve({error:Error('Offline')});return resolve({data:state.rows.slice(offset,offset+2),count:state.rows.length,error:null});}catch(error){reject(error);}}
   };}};
-  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../../environments/environment':{environment:{supabaseUrl:'test'}}});
+  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment':{environment:{supabaseUrl:'test'}}});
   return {state,service:new RecipeService({configured:true,requireClient:()=>client},{},{})};
 }
 test('single-ingredient all-match searches use the existing RPC without depending on a migration',async()=>{

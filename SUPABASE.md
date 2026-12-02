@@ -228,6 +228,34 @@ El modal del planner tiene tres pestañas: Inventario con platos preparados, Rec
 
 `InventoryIngredientPlanningService` deriva las marcas de ingredientes consultando `scheduled_meals` del propietario desde la fecha local de hoy, con RLS y filtro explícito de propietario. Consulta `recipe_ingredients` y el nombre de las recetas en lotes de hasta 100 IDs únicos, con paginación de ambas lecturas. Omite los planes pasados y las recetas cuyo origen es un lote preparado. No escribe existencias ni duplica vínculos en otra tabla. Comparte lecturas simultáneas, reutiliza cinco minutos la comprobación e invalida al guardar planes o editar recetas; cambios de cuenta o permisos limpian los datos privados y cancelan lecturas anteriores. Un fallo bloquea las sugerencias por existencias hasta reintentar. No necesita una migración adicional.
 
+## Anotaciones de ingredientes
+
+Antes de publicar el formulario y detalle con anotaciones, aplica [20261201000200_ingredient_annotations.sql](supabase/migrations/20261201000200_ingredient_annotations.sql), después de las migraciones anteriores. No se ha aplicado al proyecto remoto desde esta tarea.
+
+Añade `ingredients.annotations` y la firma `save_ingredient(uuid,text,text,jsonb,text,numeric,text)`, cuyo último argumento es `p_annotations`. Guarda las anotaciones y los datos del ingrediente en una sola transacción, reutilizando la validación de medidas, componentes y permisos existente. Mantiene la firma de seis argumentos para clientes anteriores y MCP: esas llamadas conservan las anotaciones. Enviar texto vacío permite borrarlas. Las anotaciones se consultan con el detalle, sin ampliar el catálogo de búsqueda; se muestran como texto y conservan los saltos de línea.
+
+Las recetas relacionadas incorporan `meal_types` en la misma consulta de nombre y cantidades; mostrar el tipo de plato no requiere otra migración. La prueba `tests/ingredient-annotations-sql.test.cjs` comprueba persistencia, borrado, compatibilidad, reversión ante errores y permisos con PostgreSQL local.
+
+## Alternativas de ingredientes y elección en planificación
+
+Aplica [20261201000400_recipe_ingredient_alternatives.sql](supabase/migrations/20261201000400_recipe_ingredient_alternatives.sql) después de las migraciones anteriores y recarga la aplicación. Esta tarea no la ha aplicado al proyecto remoto.
+
+Añade `recipe_ingredient_alternatives`, enlazada a la receta y al ingrediente original, con alternativas ordenadas, cantidades y equivalencias propias. Actualiza `save_recipe` para guardar las opciones en la misma transacción; los clientes que omiten `ingredientAlternatives` conservan las opciones existentes. Las alternativas comparten la importancia del ingrediente original, sin alterar el catálogo global.
+
+Amplía las comidas planificadas con `ingredientChoices`: el ID y la cantidad de la opción elegida quedan guardados en la comida. La RPC de adición rápida admite un sexto argumento opcional mediante una firma nueva; la firma anterior sigue disponible. El guardado del día valida las elecciones y conserva las ya guardadas aunque después se edite la receta. `shopping_plan_amounts` utiliza únicamente el original o la opción elegida, con el factor de comensales correspondiente. Las búsquedas de recetas consideran también los ingredientes alternativos. Mantiene RLS, permisos de edición y los límites de cinco recetas por comida.
+
+Antes de instalarla, la lectura pública comprobada el 2 de diciembre de 2026 devolvía `PGRST200` al incluir la relación de alternativas y funcionaba al omitirla. El frontend aplica esa compatibilidad a listado, detalle, tarjetas y resúmenes; los errores de red, permisos y otras relaciones no se ocultan. Los guardados no sobrescriben alternativas que no se han podido leer. Las pruebas SQL locales verifican guardado, búsqueda, elección, cantidades de compra, privacidad, permisos y reversión ante errores.
+
+Una comprobación posterior confirmó la relación instalada y reprodujo `PGRST201` al consultar `recipe_ingredients(...)` sin identificar la clave foránea. La tabla de alternativas permite que PostgREST infiera otra relación entre las mismas tablas. El cliente y la lectura MCP utilizan `recipe_ingredients!recipe_ingredients_recipe_id_fkey(...)` y `ingredients!recipe_ingredients_ingredient_id_fkey(...)`; las alternativas y las consultas inversas también indican su clave. Se verificaron listado, detalle, tarjetas, filtros y recetas relacionadas con consultas reales de solo lectura después de esta corrección. No requiere otra migración.
+
+## Importancia de los ingredientes en cada receta
+
+Antes de publicar el formulario y detalle con grupos de importancia, aplica [20261201000300_recipe_ingredient_roles.sql](supabase/migrations/20261201000300_recipe_ingredient_roles.sql), después de las migraciones anteriores. No se ha aplicado al proyecto remoto desde esta tarea.
+
+Añade `recipe_ingredients.role` con los valores `main`, `secondary` y `optional`. Su valor inicial **principal** se aplica a todas las relaciones existentes, incluidas especias y elaboraciones, conservando cantidades y equivalencias. La importancia es independiente para cada receta. El formulario permite cambiarla y el detalle muestra Principales, Secundarios y Opcionales, sin grupos vacíos y con orden alfabético dentro de cada grupo.
+
+Actualiza `save_recipe` para aceptar `ingredientRoles` en el JSON y validar sus IDs y valores dentro de la misma transacción de guardado. Conserva los roles omitidos por clientes anteriores y por las ediciones MCP; un ingrediente nuevo sin importancia explícita se guarda como principal. Mantiene `SECURITY INVOKER`, permisos de editor y RLS. Las pruebas `recipe-ingredient-roles*.test.cjs` cubren migración, formulario, orden, persistencia, compatibilidad, cantidades, errores y permisos con PostgreSQL local.
+
 ## Cantidades de compra y registro en la alacena
 
 Aplica [20261027000600_shopping_quantities_purchase.sql](supabase/migrations/20261027000600_shopping_quantities_purchase.sql) después de las anteriores y antes de publicar la versión correspondiente. No se ha ejecutado en el proyecto remoto desde esta tarea.
