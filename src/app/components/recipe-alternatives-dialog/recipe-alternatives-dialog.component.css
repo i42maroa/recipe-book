@@ -1,0 +1,37 @@
+:host { display: contents; }
+dialog { box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; overflow: auto; border: 1px solid var(--color-border); border-radius: 12px; color: var(--color-text); background: var(--color-surface); box-shadow: var(--shadow-dialog); }
+dialog::backdrop { background: var(--overlay); }
+header, footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h2 { margin: 0; font: 500 24px var(--font-serif); }
+p { color: var(--color-text-secondary); font-size: 14px; line-height: 1.6; }
+button { min-height: 42px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-primary); font: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.close { width: 44px; flex-shrink: 0; padding: 12px; }
+.close app-icon { width: 18px; height: 18px; }
+.group { margin-top: 24px; }
+.exchange-row, .exchange-headings { display: grid; grid-template-columns: minmax(0, .8fr) 56px minmax(0, 1.2fr); gap: 16px; }
+.exchange-headings { margin-top: 24px; padding: 0 17px; color: var(--color-text-muted); font-size: 12px; font-weight: 600; }
+.alternative-heading { grid-column: 3; }
+.exchange-headings + .group { margin-top: 0; }
+.exchange-row { align-items: center; padding: 16px; margin-top: 10px; border: 1px solid var(--color-border); border-radius: 7px; font-size: 14px; }
+.exchange-row.selectable, .keep-original { cursor: pointer; }
+.exchange-row.selected { border-color: var(--color-primary); background: var(--color-success-soft); }
+.ingredient-side, .ingredient-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ingredient-side strong { font-weight: 600; }
+.ingredient-side.replacement { flex-direction: row; align-items: center; gap: 8px; }
+.replacement input { flex-shrink: 0; margin: 0; }
+.exchange-icon { justify-self: start; width: 24px; height: 24px; }
+.keep-original { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--color-text-secondary); }
+.amount { color: var(--color-text-secondary); }
+footer { justify-content: flex-end; margin-top: 24px; }
+.primary { background: var(--color-primary); color: var(--color-surface); }
+button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 480px) {
+  dialog { padding: 18px; }
+  h2 { font-size: 21px; }
+  .exchange-row, .exchange-headings { grid-template-columns: minmax(0, .8fr) 40px minmax(0, 1.2fr); gap: 10px; }
+  .exchange-row { padding: 12px 10px; }
+  .exchange-headings { padding: 0 11px; }
+  .exchange-icon { width: 20px; height: 20px; }
+  .ingredient-side.replacement { gap: 6px; }
+}

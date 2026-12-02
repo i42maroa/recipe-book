@@ -18,17 +18,18 @@ import { MealIconComponent } from '../../components/shared/meal-icon/meal-icon.c
 import { IconComponent } from '../../components/shared/icon/icon.component';
 import { DifficultyTonePipe } from '../../pipes/difficulty-tone.pipe';
 import { PhotoLightboxComponent } from '../../components/shared/photo-lightbox/photo-lightbox.component';
-import { groupIngredients } from '../../utils/ingredients.utils';
 import { NotFoundPageComponent } from '../not-found/not-found-page.component';
 import { isUuid } from '../../utils/uuid.utils';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
+import { groupRecipeIngredients } from '../../utils/recipe-ingredients.utils';
+import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { RecipePlanningDialogComponent } from '../../components/recipe-planning-dialog/recipe-planning-dialog.component';
 import { MEAL_SLOTS, ScheduledRecipeAddition } from '../../models/scheduled-meal.model';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipePlanningDialogComponent],
+  imports: [AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipePlanningDialogComponent, RecipeAlternativesDialogComponent],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
@@ -38,6 +39,7 @@ export class RecipeDetailPageComponent {
   readonly sharing = signal(false);
   readonly savingRating = signal(false);
   readonly planningOpen = signal(false);
+  readonly alternativesOpen = signal(false);
   readonly lastPlanned = signal<ScheduledRecipeAddition | null>(null);
   readonly planningMessage = computed(() => {
     const result = this.lastPlanned();
@@ -71,6 +73,7 @@ export class RecipeDetailPageComponent {
       this.lightboxOpen = false;
       this.isRating.set(false);
       this.planningOpen.set(false); this.lastPlanned.set(null);
+      this.alternativesOpen.set(false);
       return isUuid(id) ? from(this.recipeService.loadRecipe(id)).pipe(
         map(() => ({ id, loading: false, error: false })),
         catchError(() => of({ id, loading: false, error: true })),
@@ -171,16 +174,11 @@ export class RecipeDetailPageComponent {
       this.notifications.error(error instanceof Error ? error.message : 'No se pudo guardar la valoración.');
     } finally { this.savingRating.set(false); }
   }
-  ingredientsFor(recipe: Recipe, ingredients: Ingredient[] | null): Ingredient[] {
+  ingredientGroupsFor(recipe: Recipe, ingredients: Ingredient[] | null) {
     const selectedIds = new Set(recipe.ingredientIds);
-    return (ingredients ?? [])
-      .filter((ingredient) => selectedIds.has(ingredient.id))
-      .sort((a, b) => a.category.localeCompare(b.category, 'es') || a.name.localeCompare(b.name, 'es'));
+    return groupRecipeIngredients((ingredients ?? []).filter(ingredient => selectedIds.has(ingredient.id)), recipe.ingredientRoles);
   }
-
-  ingredientGroupsFor(ingredients: Ingredient[]): Array<{ category: string; ingredients: Ingredient[] }> {
-    return groupIngredients(ingredients);
-  }
+  hasAlternatives(recipe: Recipe): boolean { return Object.values(recipe.ingredientAlternatives ?? {}).some(options => options.length > 0); }
 
   amountLabel(recipe: Recipe, ingredientId: string): string | null {
     const amount = recipe.ingredientAmounts?.[ingredientId];

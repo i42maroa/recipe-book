@@ -64,7 +64,7 @@ export class LaurelService {
   }
 
   async getRecipe(id: string) {
-    const row = checked(await this.client.from('recipes').select(`${summary},updated_at,source_url,annotations,recipe_ingredients(ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients(${ingredientSelect})),recipe_steps(position,description),recipe_cuisine_types(cuisine_types(name)),recipe_photos(storage_path,position,alt_text)`)
+    const row = checked(await this.client.from('recipes').select(`${summary},updated_at,source_url,annotations,recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredients_ingredient_id_fkey(${ingredientSelect})),recipe_steps(position,description),recipe_cuisine_types(cuisine_types(name)),recipe_photos(storage_path,position,alt_text)`)
       .eq('id', id).maybeSingle());
     if (!row) throw new ToolError('NOT_FOUND', 'La receta no existe.');
     const amounts = mapIngredientAmounts(row.recipe_ingredients as RecipeRow['recipe_ingredients'], item => item.ingredient_id);

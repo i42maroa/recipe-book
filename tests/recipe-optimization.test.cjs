@@ -6,6 +6,9 @@ const id = '67c2c188-5725-471f-8bac-74d81adfad96';
 const base = { name: 'Arroz', minutes: 20, servings: 2, pending: true, mealTypes: ['Plato'], rating: null, sourceUrl: '', annotations: '', fitness: false, steps: ['Cocinar'], ingredientIds: ['ingredient'], ingredientAmounts: {}, cuisineTypes: [], photos: [] };
 const photo = { id: 'photo-1', storagePath: `${id}/one.jpg`, url: 'https://storage/one.jpg', position: 1, altText: 'Foto de arroz' };
 const filters = { search: '', pending: 'all', sort: 'recent', mealType: '', difficulty: '' };
+const ingredientRoles = loadService('src/app/utils/recipe-ingredients.utils.ts', {});
+const alternativeAmounts = loadService('src/app/utils/ingredient-amount.utils.ts', {});
+const alternativeUtils = loadService('src/app/utils/recipe-alternatives.utils.ts', {}, {}, { './ingredient-amount.utils': alternativeAmounts });
 
 function ingredientUsageSetup() {
   const state={rows:[],calls:[],cap:2,count:true,errorAt:null,emptyAt:null};
@@ -16,24 +19,24 @@ function ingredientUsageSetup() {
     order(field){(call.order??=[]).push(field);return this;},range(from,to){call.range=[from,to];return this;},returns(){return this;},
     then(resolve){const offset=call.range[0];resolve({data:state.emptyAt===offset?[]:state.rows.slice(offset,offset+state.cap),count:state.count&&call.options?.count==='exact'?state.rows.length:null,error:state.errorAt===offset?Error('Related recipes failed'):null});},
   };}};
-  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../../environments/environment':{environment:{supabaseUrl:'test'}},'../utils/ingredient-amount.utils':amounts});
+  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment':{environment:{supabaseUrl:'test'}},'../utils/ingredient-amount.utils':amounts});
   return {state,service:new RecipeService({configured:true,requireClient:()=>client},{},{})};
 }
 
-test('ingredient detail reads only recipe names and the exact saved ingredient amounts, preserving equivalents and missing quantities',async()=>{
+test('ingredient detail reads recipe names, meal types and exact ingredient amounts, preserving equivalents and missing quantities',async()=>{
   const {state,service}=ingredientUsageSetup();const ingredientId=id;
-  state.rows=[{id:'grams',name:'Arroz',recipe_ingredients:[{ingredient_id:'other',amount_kind:'specific',amount_value:999,amount_unit:'ml'},{ingredient_id:ingredientId,amount_kind:'specific',amount_value:'250',amount_unit:'g'}]},
-    {id:'units',name:'Ensalada',recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'specific',amount_value:'2',amount_unit:'pieza',amount_base_unit:'g',amount_unit_quantity:'150'}]},
-    {id:'spice',name:'Salsa',recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'spoon',amount_value:'1.5'}]},
-    {id:'none',name:'Sin cantidad',recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'none',amount_value:null,amount_unit:null}]}];
+  state.rows=[{id:'grams',name:'Arroz',meal_types:['Plato'],recipe_ingredients:[{ingredient_id:'other',amount_kind:'specific',amount_value:999,amount_unit:'ml'},{ingredient_id:ingredientId,amount_kind:'specific',amount_value:'250',amount_unit:'g'}]},
+    {id:'units',name:'Ensalada',meal_types:['Entrante','Plato'],recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'specific',amount_value:'2',amount_unit:'pieza',amount_base_unit:'g',amount_unit_quantity:'150'}]},
+    {id:'spice',name:'Salsa',meal_types:[],recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'spoon',amount_value:'1.5'}]},
+    {id:'none',name:'Sin cantidad',meal_types:null,recipe_ingredients:[{ingredient_id:ingredientId,amount_kind:'none',amount_value:null,amount_unit:null}]}];
   const result=await service.getForIngredient(ingredientId.toUpperCase());
   assert.deepEqual(JSON.parse(JSON.stringify(result)),[
-    {id:'grams',name:'Arroz',ingredientAmount:{kind:'specific',value:250,unit:'g'}},
-    {id:'units',name:'Ensalada',ingredientAmount:{kind:'specific',value:2,unit:'pieza',baseUnit:'g',unitQuantity:150}},
-    {id:'spice',name:'Salsa',ingredientAmount:{kind:'spoon',value:1.5}},
-    {id:'none',name:'Sin cantidad',ingredientAmount:null},
+    {id:'grams',name:'Arroz',mealTypes:['Plato'],ingredientAmount:{kind:'specific',value:250,unit:'g'}},
+    {id:'units',name:'Ensalada',mealTypes:['Entrante','Plato'],ingredientAmount:{kind:'specific',value:2,unit:'pieza',baseUnit:'g',unitQuantity:150}},
+    {id:'spice',name:'Salsa',mealTypes:[],ingredientAmount:{kind:'spoon',value:1.5}},
+    {id:'none',name:'Sin cantidad',mealTypes:[],ingredientAmount:null},
   ]);
-  assert.ok(state.calls.every(call=>call.ingredientId===ingredientId&&call.columns.includes('amount_base_unit,amount_unit_quantity')&&!call.columns.includes('minutes')&&!call.columns.includes('*')));
+  assert.ok(state.calls.every(call=>call.ingredientId===ingredientId&&call.columns.includes('meal_types')&&call.columns.includes('amount_base_unit,amount_unit_quantity')&&!call.columns.includes('minutes')&&!call.columns.includes('*')));
   assert.deepEqual(state.calls.map(call=>call.range),[[0,199],[2,201]]);assert.deepEqual(state.calls[0].order,['name','id']);
 });
 
@@ -49,13 +52,40 @@ test('an ingredient unused by any recipe returns an empty related list',async()=
   const {state,service}=ingredientUsageSetup();assert.deepEqual(Array.from(await service.getForIngredient(id)),[]);assert.equal(state.calls.length,1);
 });
 
+test('unfiltered catalogue pages include all ingredient names for stock comparison in the same request', async () => {
+  let requests = 0;
+  const builder = {
+    select(columns) {
+      assert.ok(columns.includes('matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))'));
+      assert.ok(!columns.includes('recipe_steps'));
+      return this;
+    },
+    order() { return this; }, range() { return this; }, returns() { return this; },
+    then(resolve) { resolve({ data: [{ id: 'recipe', recipe_ingredients: [{ count: 2 }], matched_ingredients: [
+      { ingredient_id: 'rice', ingredients: { name: 'Arroz' } },
+      { ingredient_id: 'salt', ingredients: { name: 'Sal' } },
+    ] }], count: 1, error: null }); },
+  };
+  const client = { from() { requests++; return builder; }, rpc() { assert.fail('No ingredient filter was requested'); } };
+  const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment': { environment: { supabaseUrl: 'test' } },
+    '../utils/search.utils': { MIN_SEARCH_LENGTH: 2 },
+  });
+  const service = new RecipeService({ configured: true, requireClient: () => client }, {}, {});
+  const page = await service.getBatch(filters);
+  assert.equal(requests, 1);
+  assert.equal(page.items[0].ingredientCount, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.items[0].ingredients)), [{ id: 'rice', name: 'Arroz' }, { id: 'salt', name: 'Sal' }]);
+  assert.equal(page.items[0].matchedIngredients.length, 0);
+});
+
 test('ingredient search preserves server ranking, pagination, other filters and cancellation', async () => {
   const calls = [];
   const signal = new AbortController().signal;
   const builder = {
     select(value) {
-      assert.ok(value.includes('recipe_ingredients(count)'));
-      assert.ok(value.includes('matched_ingredients:recipe_ingredients(ingredient_id,ingredients(name))'));
+      assert.ok(value.includes('recipe_ingredients!recipe_ingredients_recipe_id_fkey(count)'));
+      assert.ok(value.includes('matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))'));
       return this;
     },
     returns() { return this; },
@@ -84,7 +114,7 @@ test('ingredient search preserves server ranking, pagination, other filters and 
     from() { assert.fail('Ingredient filtering must happen on the server before pagination'); },
   };
   const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
-    '../../environments/environment': { environment: { supabaseUrl: 'test' } },
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment': { environment: { supabaseUrl: 'test' } },
     '../utils/search.utils': { MIN_SEARCH_LENGTH: 2 },
   });
   const service = new RecipeService({ configured: true, requireClient: () => client }, {}, {});
@@ -94,6 +124,10 @@ test('ingredient search preserves server ranking, pagination, other filters and 
   assert.deepEqual(JSON.parse(JSON.stringify(batch.items.map(card => ({ count: card.ingredientCount, matches: card.matchedIngredients })))), [
     { count: 7, matches: [{ id: 'tomato', name: 'Tomate' }] },
     { count: 5, matches: [{ id: 'tomato', name: 'Tomate' }, { id: 'lettuce', name: 'Lechuga' }] },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(batch.items.map(card => card.ingredients))), [
+    [{ id: 'tomato', name: 'Tomate' }, { id: 'rice', name: 'Arroz' }],
+    [{ id: 'tomato', name: 'Tomate' }, { id: 'lettuce', name: 'Lechuga' }, { id: 'salt', name: 'Sal' }],
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['rpc', 'search_recipes_by_ingredients', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating' }, { count: 'exact' }],
@@ -107,7 +141,7 @@ test('inventory all-ingredient searches use the dedicated server RPC with exact 
   const query={select(){return this;},returns(){return this;},range(...args){calls.push(['range',...args]);return this;},
     abortSignal(value){assert.equal(value,signal);return this;},then(resolve){resolve({data:[],count:0,error:null});}};
   const client={rpc(...args){calls.push(args);return query;},from(){assert.fail('Filter all ingredients before paging');}};
-  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../../environments/environment':{environment:{supabaseUrl:'test'}}});
+  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment':{environment:{supabaseUrl:'test'}}});
   const service=new RecipeService({configured:true,requireClient:()=>client},{},{});
   await service.getBatch({...filters,ingredientIds:['a','b','a'],ingredientMatch:'all'},20,10,signal);
   assert.deepEqual(clone(calls),[['search_recipes_with_all_ingredients',{p_ingredient_ids:['a','b'],p_sort:'recent'},{count:'exact'}],['range',20,29]]);
@@ -130,7 +164,7 @@ function setup() {
     const recipe = state.rows.get(recipeId);
     return recipe ? { id: recipeId, name: recipe.name, minutes: recipe.minutes, servings: recipe.servings, pending: recipe.pending,
       meal_types: recipe.mealTypes, rating: recipe.rating, source_url: recipe.sourceUrl, annotations: recipe.annotations,
-      fitness: recipe.fitness, difficulty: null, recipe_ingredients: recipe.ingredientIds.map((ingredient_id) => ({ ingredient_id, amount_kind: 'none', amount_value: null, amount_unit: null })),
+      fitness: recipe.fitness, difficulty: null, recipe_ingredients: recipe.ingredientIds.map((ingredient_id) => ({ ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: 'none', amount_value: null, amount_unit: null })),
       recipe_steps: recipe.steps.map((description, index) => ({ description, position: index + 1 })), recipe_cuisine_types: [], recipe_photos: clone(state.photos.get(recipeId) ?? []),
     } : null;
   }
@@ -196,7 +230,7 @@ function setup() {
           if (single && state.nextRead) { const next = state.nextRead; state.nextRead = null; return next(); }
           if (!single && state.nextBatch) { const next = state.nextBatch; state.nextBatch = null; return next(); }
           if (!single) {
-            assert.ok(selection.includes('recipe_ingredients(count)'));
+            assert.ok(selection.includes('recipe_ingredients!recipe_ingredients_recipe_id_fkey(count)'));
             for (const field of ['recipe_steps', 'amount_value', 'annotations', 'source_url']) assert.ok(!selection.includes(field));
           }
           return { data: single ? row(recordId) : [...state.rows.keys()].filter(id => !selectedIds || selectedIds.includes(id)).map((id) => ({ ...row(id), recipe_ingredients: [{ count: state.rows.get(id).ingredientIds.length }] })), count: state.rows.size, error: null };
@@ -222,9 +256,11 @@ function setup() {
   const { RecipePhotoService } = loadService('src/app/services/recipe-photo.service.ts', { AuthService: auth, NotificationService: notifications }, { crypto: require('node:crypto').webcrypto }, { '../utils/photo-upload.utils': photoUtils });
   const photoService = new RecipePhotoService(supabase);
   const { RecipeService, RecipeSaveError } = loadService('src/app/services/recipe.service.ts', { AuthService: auth, CacheService: cache, LoadingService: new LoadingService() }, {}, {
-    '../../environments/environment': { environment: { supabaseUrl: 'https://test.supabase.co', recipeDetailCacheTtlMs: 60000, recipeStatsCacheTtlMs: 60000 } },
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment': { environment: { supabaseUrl: 'https://test.supabase.co', recipeDetailCacheTtlMs: 60000, recipeStatsCacheTtlMs: 60000 } },
     '../utils/search.utils': { MIN_SEARCH_LENGTH: 2 },
     '../utils/ingredient-amount.utils': { mapIngredientAmounts: () => ({}) },
+    '../utils/recipe-ingredients.utils': ingredientRoles,
+    '../utils/recipe-alternatives.utils': alternativeUtils,
   });
   const service = new RecipeService(supabase, notifications, photoService);
   const { FormService } = loadService('src/app/services/form.service.ts', { AuthService: auth }, {}, { './recipe.service': { RecipeService, RecipeSaveError } });
@@ -242,6 +278,18 @@ test('a form save with unchanged photos makes 3 calls, reads the detail once and
   assert.deepEqual(state.calls, ['permission', 'save_recipe_optimized', 'recipes:detail']);
   assert.equal(service.getById(id).name, 'Arroz actualizado');
   assert.equal(changes, 2); // Initial BehaviorSubject value + one completed save.
+});
+
+test('recipe ingredient importance survives saving, detail reload and cache reuse', async () => {
+  const { service, state, clear, advance } = setup();
+  assert.equal((await service.loadRecipe(id)).ingredientRoles.ingredient, 'main');
+  await service.update(id, { ...base, ingredientRoles: { ingredient: 'optional' } });
+  assert.equal(state.rows.get(id).ingredientRoles.ingredient, 'optional');
+  clear();
+  assert.equal((await service.loadRecipe(id)).ingredientRoles.ingredient, 'optional');
+  assert.equal(state.calls.length, 0);
+  advance(60001);
+  assert.equal((await service.loadRecipe(id)).ingredientRoles.ingredient, 'optional');
 });
 
 test('creating without photos makes 4 calls, including a single aggregate stats request', async () => {

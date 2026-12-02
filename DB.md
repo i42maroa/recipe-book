@@ -27,6 +27,7 @@ Referencias oficiales:
 - Identificador estable.
 - Nombre obligatorio.
 - Uno o varios ingredientes obligatorios.
+- Importancia por ingrediente de la receta: principal, secundario u opcional, con principal como valor inicial.
 - Estado pendiente o elaborada obligatorio.
 - Tiempo aproximado en minutos.
 - Número opcional de comensales (entero mayor que cero).
@@ -43,12 +44,15 @@ Referencias oficiales:
 
 - Identificador estable.
 - Nombre.
+- Anotaciones propias opcionales, compartidas con el ingrediente y editables desde su formulario.
 - Medida base obligatoria: gramos (`g`) o mililitros (`ml`).
 - Contenido opcional y positivo de una unidad en la medida base; sin equivalencia no se ofrecen unidades para cantidades nuevas.
 - Categoría, por ejemplo verdura, fruta, legumbre, pescado, carne, lácteo, cereal, especia, elaboración u otro.
 - Una elaboración puede componerse de otros ingredientes y se puede usar en recetas igual que cualquier otro ingrediente.
 
 ### Cantidades
+
+Las alternativas se guardan en `recipe_ingredient_alternatives` y pertenecen a una relación receta–ingrediente. Cada opción referencia otro ingrediente y tiene su propia cantidad, posición y equivalencia; hereda la importancia del original. El modelo utiliza `Recipe.ingredientAlternatives`. Las comidas planificadas guardan `ingredientChoices` con la opción y cantidad seleccionadas; la compra usa esa instantánea en lugar de sumar todas las alternativas. Requiere [20261201000400_recipe_ingredient_alternatives.sql](supabase/migrations/20261201000400_recipe_ingredient_alternatives.sql).
 
 La cantidad se guarda en la relación con la receta (o con la elaboración que la contiene). Debe poder representar:
 
@@ -57,6 +61,8 @@ La cantidad se guarda en la relación con la receta (o con la elaboración que l
 - Una cantidad en unidades, con la equivalencia usada guardada como instantánea.
 - Cucharadas positivas, incluidas fracciones, solo para Especias: 1 cucharada = 5 g.
 - Los vasos y cantidades anteriores se conservan como datos históricos; no se ofrecen vasos ni tazas para nuevas cantidades.
+
+La importancia también pertenece a la relación receta–ingrediente: `recipe_ingredients.role` acepta `main`, `secondary` u `optional`, con `NOT NULL DEFAULT 'main'`. La migración [20261201000300_recipe_ingredient_roles.sql](supabase/migrations/20261201000300_recipe_ingredient_roles.sql) asigna principal a todas las relaciones existentes sin modificar sus cantidades ni clasificar globalmente los ingredientes. El frontend utiliza `ingredientRoles`, un mapa de ID de ingrediente a importancia. Los guardados que omiten el mapa conservan los roles previos; las relaciones nuevas se crean como principales.
 
 La migración vigente de medidas es `20261027000200_ingredient_measures.sql`. Añade `base_unit` y `unit_quantity` a `ingredients`, y `amount_base_unit` / `amount_unit_quantity` a las relaciones con recetas y elaboraciones. El SQL inicial mostrado más abajo es la base histórica; las migraciones posteriores definen el esquema completo actual. La migración asigna g a los ingredientes existentes y ml a Líquidos, conservando todas sus cantidades y dejando las equivalencias pendientes de completar manualmente.
 
@@ -105,6 +111,7 @@ create table public.recipes (
 create table public.ingredients (
   id uuid primary key default gen_random_uuid(),
   name text not null unique,
+  annotations text,
   category text not null check (
     category in (
       'Verdura', 'Fruta', 'Legumbre', 'Pescado', 'Carne',

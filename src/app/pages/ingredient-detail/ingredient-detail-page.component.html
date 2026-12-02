@@ -32,6 +32,10 @@
         </section>
       }
 
+      @if (ingredient.annotations?.trim()) {
+        <section class="ingredient-annotations"><h2>Anotaciones</h2><p>{{ ingredient.annotations }}</p></section>
+      }
+
       @if (details.loading) { <p class="loading-status" role="status">Cargando recetas relacionadas…</p> }
       <section class="ingredient-recipes" [attr.aria-busy]="details.loading">
         <header><h2>Recetas con este ingrediente</h2><span class="recipe-count">@if (details.loading) { <app-skeleton class="count-skeleton" /> } @else { {{ details.error ? '—' : recipeCountLabel(details.usedIn) }} }</span></header>
@@ -42,7 +46,7 @@
         } @else if (details.usedIn.length) {
           <ul>
             @for (recipe of details.usedIn; track recipe.id) {
-              <li><a [routerLink]="['/recipes', recipe.id]"><span>{{ recipe.name }}</span>@if (recipeAmountLabel(recipe, ingredient); as amount) { <small>{{ amount }}</small> }</a></li>
+              <li><a [routerLink]="['/recipes', recipe.id]"><span class="related-recipe-info"><span class="related-recipe-name">{{ recipe.name }}</span><small class="related-recipe-types">{{ recipe.mealTypes.join(' · ') || 'Sin tipo de plato' }}</small></span>@if (recipeAmountLabel(recipe, ingredient); as amount) { <small class="recipe-amount">{{ amount }}</small> }</a></li>
             }
           </ul>
         } @else {

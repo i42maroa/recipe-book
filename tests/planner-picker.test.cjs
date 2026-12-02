@@ -19,7 +19,7 @@ function setup(){
     state.calls.push({query:plain(query),offset,signal});const rows=structuredClone(state.rows),fail=state.fail,hold=state.hold;
     if(hold)await hold;if(fail)throw Error('Offline');return {items:rows,offset,total:rows.length};
   }};
-  const injections={RecipeService:recipes,PlannerStateService:recipeState,DestroyRef:destroy,DOCUMENT:{activeElement:null}};
+  const injections={RecipeService:recipes,InventoryService:{ingredientIds:()=>null},PlannerStateService:recipeState,DestroyRef:destroy,DOCUMENT:{activeElement:null}};
   const input=value=>{const read=()=>value;read.set=next=>{value=next;};return read;};input.required=()=>input('');
   const core={...angular,Component:()=>value=>value,input,output:()=>({emit:value=>state.outputs.push(value)}),
     viewChild:()=>()=>undefined,afterNextRender(){},inject:token=>injections[token],DestroyRef:'DestroyRef'};
@@ -29,13 +29,13 @@ function setup(){
   return {component,state,recipeState};
 }
 
-test('inventory starts selected while the existing inventory entry selector still starts in the recipe catalogue',async()=>{
-  const {component}=setup();component.ngOnInit();assert.equal(component.source(),'inventory');
+test('ingredient recipes start selected while the inventory entry selector still starts in the recipe catalogue',async()=>{
+  const {component}=setup();component.ngOnInit();assert.equal(component.source(),'stock');assert.equal(component.stockOpened(),true);
   component.purpose.set('inventory');component.ngOnInit();assert.equal(component.source(),'recipes');await settle();
 });
 test('opening stock recipes retains an independent panel without changing catalogue filters',async()=>{
   const {component,state}=setup();component.ngOnInit();await settle();state.calls=[];
-  assert.equal(component.stockOpened(),false);component.chooseSource('stock');assert.equal(component.stockOpened(),true);
+  component.chooseSource('recipes');component.chooseSource('stock');assert.equal(component.stockOpened(),true);
   assert.equal(component.source(),'stock');assert.equal(component.status.value,'all');assert.equal(state.calls.length,0);
 });
 test('switching stock and catalogue sources preserves the general catalogue search',async()=>{
@@ -43,16 +43,17 @@ test('switching stock and catalogue sources preserves the general catalogue sear
   await wait(350);component.chooseSource('stock');component.chooseSource('recipes');
   assert.equal(component.search.value,'Arroz');assert.equal(component.status.value,'pending');assert.equal(component.stockOpened(),true);
 });
-test('keyboard tabs traverse inventory, stock recipes and catalogue, wrap and support Home and End',async()=>{
+test('keyboard tabs follow the visible order with Recetas hechas last, wrap and support Home and End',async()=>{
   const {component}=setup();const focused=[];
   const event=key=>({key,preventDefault(){},currentTarget:{parentElement:{querySelector:selector=>({focus:()=>focused.push(selector)})}}});
-  assert.deepEqual(plain(component.sources.map(tab=>tab.id)),['inventory','stock','recipes']);
-  component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'stock');
+  assert.deepEqual(plain(component.sources.map(tab=>tab.id)),['stock','recipes','inventory']);
+  assert.equal(component.sources.at(-1).label,'Recetas hechas');
   component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'recipes');
-  component.sourceKey(event('End'));assert.equal(component.source(),'recipes');
   component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'inventory');
-  component.sourceKey(event('ArrowLeft'));assert.equal(component.source(),'recipes');
-  component.sourceKey(event('Home'));assert.equal(component.source(),'inventory');assert.equal(focused.length,6);await settle();
+  component.sourceKey(event('End'));assert.equal(component.source(),'inventory');
+  component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'stock');
+  component.sourceKey(event('ArrowLeft'));assert.equal(component.source(),'inventory');
+  component.sourceKey(event('Home'));assert.equal(component.source(),'stock');assert.equal(focused.length,6);await settle();
 });
 test('prepared inventory selection preserves the exact source and prevents duplicate planning',async()=>{
   const {component,state}=setup();await settle();const selection={recipe:card,inventory:{placeId:'place',itemId:'lot',placeName:'Casa',space:'freezer'}};

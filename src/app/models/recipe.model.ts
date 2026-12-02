@@ -12,6 +12,7 @@ export interface Ingredient {
   id: string;
   name: string;
   category: IngredientCategory;
+  annotations?: string;
   baseUnit?: IngredientBaseUnit;
   unitQuantity?: number | null;
   derivedFromIds?: string[];
@@ -24,12 +25,17 @@ export type RecipeIngredientAmount =
   | { kind: 'specific'; value: number | null; unit: 'ml' | 'g' | 'pieza'; baseUnit?: IngredientBaseUnit; unitQuantity?: number };
 
 export type RecipeDifficulty = 'Fácil' | 'Media' | 'Difícil';
+export type RecipeIngredientRole = 'main' | 'secondary' | 'optional';
+export interface RecipeIngredientAlternative { ingredientId: string; amount: RecipeIngredientAmount | null }
+export type RecipeIngredientChoices = Record<string, RecipeIngredientAlternative>;
 
 export interface Recipe {
   id: string;
   name: string;
   ingredientIds: string[];
   ingredientAmounts?: Record<string, RecipeIngredientAmount>;
+  ingredientRoles?: Record<string, RecipeIngredientRole>;
+  ingredientAlternatives?: Record<string, RecipeIngredientAlternative[]>;
   minutes: number | null;
   servings: number | null;
   steps: string[];
@@ -44,7 +50,7 @@ export interface Recipe {
   photos?: RecipePhoto[];
 }
 
-export interface RecipeIngredientUsage extends Pick<Recipe, 'id' | 'name'> {
+export interface RecipeIngredientUsage extends Pick<Recipe, 'id' | 'name' | 'mealTypes'> {
   ingredientAmount: RecipeIngredientAmount | null;
 }
 

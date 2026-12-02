@@ -1,0 +1,11 @@
+<details class="alternatives-editor">
+  <summary>Alternativas ({{ alternatives().length }})</summary>
+  <p>Se utiliza una de estas opciones en lugar del ingrediente original. Comparten su importancia.</p>
+  @for (alternative of alternatives(); track alternative.ingredientId) {
+    <div class="alternative">
+      <div class="alternative-heading"><strong>{{ ingredients.getById(alternative.ingredientId)?.name }}</strong><button type="button" [disabled]="disabled()" [attr.aria-label]="'Quitar alternativa ' + ingredients.getById(alternative.ingredientId)?.name" (click)="remove(alternative.ingredientId)">Quitar</button></div>
+      <app-ingredient-amount [ingredient]="ingredients.getById(alternative.ingredientId)" [formControl]="amountControl(alternative.ingredientId)" />
+    </div>
+  }
+  <app-ingredient-filter purpose="alternative" [selectedIds]="selectedIds()" [showSelected]="false" [disabled]="disabled() || alternatives().length >= 10" (selectedIdsChange)="select($event)" />
+</details>

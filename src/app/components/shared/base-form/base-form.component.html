@@ -90,12 +90,18 @@
   </fieldset>
   <fieldset class="field-set selected-ingredients"><legend>Ingredientes seleccionados</legend>
     <div class="selected-ingredient-list">
-      @for (ingredient of (selectedIngredients$ | async) ?? []; track ingredient.id) {
+      @for (group of (selectedIngredientGroups$ | async) ?? []; track group.role) {
+        <section class="selected-ingredient-role-group"><h3>{{ group.label }}</h3>
+        @for (ingredient of group.ingredients; track ingredient.id) {
         <div class="selected-ingredient recipe-selected-ingredient">
           <button type="button" class="remove-selected-ingredient" [attr.aria-label]="'Quitar ' + ingredient.name" (click)="removeRecipeIngredient(ingredient.id)"><app-icon name="close" /></button>
           <div class="selected-ingredient-heading"><strong>{{ ingredient.name }}</strong><small>{{ categoryLabel(ingredient.category) }}</small></div>
+          <label class="field-label ingredient-role"><span class="field-label-title">Importancia</span><select [formControl]="ingredientRoleControl(ingredient.id)" [attr.aria-label]="'Importancia de ' + ingredient.name">@for (option of ingredientRoleOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select></label>
           <app-ingredient-amount [ingredient]="ingredient" [formControl]="ingredientAmountControl(ingredient.id)" />
+          @if (recipeService.alternativesAvailable()) { <app-ingredient-alternatives-editor [ingredientId]="ingredient.id" [alternatives]="recipeForm.controls.ingredientAlternatives.value[ingredient.id] ?? []" [disabled]="busy()" (changed)="setAlternatives(ingredient.id, $event)" /> }
           </div>
+        }
+        </section>
       } @empty { <p class="ingredient-empty">Busca y añade ingredientes para indicar sus cantidades.</p> }
     </div>
   </fieldset>
@@ -150,6 +156,7 @@
               <label class="field-label"><span class="field-label-title">Nombre del ingrediente <b>*</b></span><input formControlName="name" placeholder="Ej. Garbanzos"></label>
               <label class="field-label"><span class="field-label-title">Categoría <b>*</b></span><select formControlName="category"><option value="">Elige una categoría</option>@for (category of categories; track category) { <option [value]="category">{{ categoryLabel(category) }}</option> }</select></label>
               <app-ingredient-measures [form]="ingredientForm.controls.measures" [category]="ingredientForm.controls.category.value" />
+              <label class="field-label"><span class="field-label-title">Anotaciones</span><textarea formControlName="annotations" rows="4" placeholder="Conservación, preparación o consejos sobre este ingrediente"></textarea></label>
               @if (ingredientForm.controls.category.value === 'Elaboracion') {
                 <fieldset class="field-set"><legend>Ingredientes de la elaboración <b>*</b></legend>
                   <app-filter-container class="ingredient-filters" layout="search-select" gap="7px">

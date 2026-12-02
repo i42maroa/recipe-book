@@ -125,7 +125,13 @@
 }
 .recipe-detail-columns.ingredients-only { grid-template-columns: minmax(0, 1fr); }
 .recipe-ingredients { min-width: 0; }
-.recipe-ingredients .detail-ingredients { padding-inline: 16px; }
+.ingredient-role-groups { display: grid; gap: 20px; padding-inline: 16px; }
+.ingredient-role-group { min-width: 0; }
+.alternatives-container { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin: 20px 16px 0; padding: 16px 18px; border-radius: 8px; background: var(--color-success-soft); color: var(--color-primary-dark); font-size: 14px; cursor: pointer; }
+.alternatives-container app-icon { width: 20px; height: 20px; }
+.alternatives-container:hover span { text-decoration: underline; }
+.alternatives-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.ingredient-role-group h3 { margin: 0 0 10px; color: var(--color-primary); font-size: 13px; font-weight: 600; }
 .recipe-planning-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; padding: 14px 16px; border-radius: 8px; background: var(--color-success-soft); }
 .recipe-planning-notice p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
 .recipe-planning-notice a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; color: var(--color-primary); font-size: 13px; }
@@ -165,31 +171,6 @@
   list-style: none;
 }
 .detail-ingredients li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-}
-.detail-ingredients > .ingredient-category-group {
-  display: grid;
-  gap: 7px;
-}
-.ingredient-category-group > strong {
-  color: var(--color-primary);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-.ingredient-group-items {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ingredient-group-items > li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -247,12 +228,20 @@
   line-height: 1.6;
 }
 .source-link {
-  display: inline-block;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin-top: 22px;
-  color: var(--color-primary);
+  padding: 18px 20px;
+  border-radius: 8px;
+  background: var(--color-success-soft);
+  color: var(--color-primary-dark);
   font-size: 11px;
   text-decoration: none;
 }
+.source-link app-icon { width: 24px; height: 24px; }
+.source-link:hover span { text-decoration: underline; }
+.source-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .recipe-annotations {
   margin-top: 24px;
   padding: 18px 20px;
@@ -362,9 +351,8 @@
   }
   .recipe-detail-columns > section { min-width: 0; }
   .recipe-detail-columns h2 { font-size: 21px; }
-  .ingredient-group-items > li { align-items: baseline; font-size: 13px; }
+  .detail-ingredients > li { align-items: baseline; font-size: 13px; }
   .ingredient-group-items a { min-width: 0; overflow-wrap: anywhere; }
-  .ingredient-category-group > strong { font-size: 11px; }
   .detail-ingredients li i { flex: 0 0 6px; }
   .ingredient-detail-info { flex-shrink: 0; }
   .detail-ingredients li small { font-size: 11px; }
@@ -380,11 +368,10 @@
   .recipe-detail-columns > section { min-width: 0; }
   .recipe-detail-columns h2, .recipe-annotations h2 { font-size: 22px; }
   .recipe-detail-columns h2 span { font-size: 14px; }
-  .ingredient-group-items > li, .detail-steps li p,
+  .detail-ingredients > li, .detail-steps li p,
   .recipe-annotations p, .source-link { font-size: 16px; line-height: 1.7; }
   .ingredient-group-items > li { align-items: baseline; }
   .ingredient-group-items a, .detail-steps li p, .recipe-annotations p, .source-link { min-width: 0; overflow-wrap: anywhere; }
-  .ingredient-category-group > strong { font-size: 12px; }
   .detail-ingredients li small, .recipe-duration, .ingredient-servings,
   .rating-display strong, .rating-display small,
   .rating-prompt, .rating-value, .rating-form { font-size: 14px; }

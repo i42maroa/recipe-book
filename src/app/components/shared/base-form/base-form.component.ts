@@ -11,9 +11,10 @@ import { BehaviorSubject, combineLatest, defer, firstValueFrom, map, startWith }
 import { ButtonComponent } from '../button/button.component';
 import { FilterContainerComponent } from '../filters/filter-container/filter-container.component';
 import { SelectFilterComponent } from '../filters/select-filter/select-filter.component';
-import { INGREDIENT_CATEGORIES, CuisineType, Ingredient, IngredientCategory, MealType, Recipe, RecipeDifficulty, RecipeIngredientAmount, RecipePhoto } from '../../../models/recipe.model';
+import { INGREDIENT_CATEGORIES, CuisineType, Ingredient, IngredientCategory, MealType, Recipe, RecipeDifficulty, RecipeIngredientAmount, RecipeIngredientRole, RecipePhoto } from '../../../models/recipe.model';
 import { BaseFormType, RecipeFormValue } from '../../../models/form.model';
 import { IngredientService } from '../../../services/ingredient.service';
+import { RecipeService } from '../../../services/recipe.service';
 import { NotificationService } from '../../../services/notification.service';
 import { SelectFilterOption } from '../filters/select-filter-options';
 import { RECIPE_DIFFICULTIES, RECIPE_MEAL_TYPES } from '../filters/recipe-filter-options';
@@ -21,11 +22,14 @@ import { IconComponent } from '../icon/icon.component';
 import { MIN_SEARCH_LENGTH, normalizeSearch, searchTerms } from '../../../utils/search.utils';
 import { findIngredients } from '../../../utils/ingredient-search.utils';
 import { groupIngredients, selectedIngredients } from '../../../utils/ingredients.utils';
+import { RECIPE_INGREDIENT_ROLES, groupRecipeIngredients, recipeIngredientRole } from '../../../utils/recipe-ingredients.utils';
+import { RecipeIngredientAlternative } from '../../../models/recipe.model';
+import { IngredientAlternativesEditorComponent } from '../../ingredient-alternatives-editor/ingredient-alternatives-editor.component';
 
 interface IngredientGroup { category: IngredientCategory; ingredients: Ingredient[] }
 
 @Component({
-  selector: 'app-base-form', standalone: true, imports: [ReactiveFormsModule, AsyncPipe, ButtonComponent, FilterContainerComponent, SelectFilterComponent, IconComponent, IngredientMeasuresComponent, IngredientAmountComponent],
+  selector: 'app-base-form', standalone: true, imports: [ReactiveFormsModule, AsyncPipe, ButtonComponent, FilterContainerComponent, SelectFilterComponent, IconComponent, IngredientMeasuresComponent, IngredientAmountComponent, IngredientAlternativesEditorComponent],
   templateUrl: './base-form.component.html',
   styleUrl: './base-form.component.css'
 })
@@ -45,6 +49,7 @@ export class BaseFormComponent implements OnInit {
 
   private readonly fb = inject(FormBuilder);
   readonly ingredientService = inject(IngredientService);
+  readonly recipeService = inject(RecipeService);
   private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
   readonly ingredients$ = this.ingredientService.ingredients$;
@@ -57,6 +62,8 @@ export class BaseFormComponent implements OnInit {
   readonly newIngredientMeasures = ingredientMeasuresForm();
   readonly newCompositionMeasures = ingredientMeasuresForm();
   private readonly recipeAmountControls = new Map<string, FormControl<RecipeIngredientAmount | null>>();
+  private readonly recipeRoleControls = new Map<string, FormControl<RecipeIngredientRole>>();
+  readonly ingredientRoleOptions = RECIPE_INGREDIENT_ROLES;
   private readonly compositionAmountControls = new Map<string, FormControl<RecipeIngredientAmount | null>>();
   readonly addingIngredient = signal(false);
   readonly ingredientDetailsReady = signal(true);
@@ -118,6 +125,8 @@ export class BaseFormComponent implements OnInit {
   );
   readonly recipeForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]], ingredientIds: this.fb.nonNullable.control<string[]>([]),
+    ingredientRoles: this.fb.nonNullable.control<Record<string, RecipeIngredientRole>>({}),
+    ingredientAlternatives: this.fb.nonNullable.control<Record<string, RecipeIngredientAlternative[]>>({}),
     ingredientAmounts: this.fb.nonNullable.control<Record<string, RecipeIngredientAmount>>({}), minutes: this.fb.control<number | null>(null), servings: this.fb.control<number | null>(2, [Validators.min(1)]),
     steps: [''], pending: ['yes', Validators.required], mealTypes: this.fb.nonNullable.control<MealType[]>([]), cuisineTypes: this.fb.nonNullable.control<CuisineType[]>([]),
     rating: this.fb.control<number | null>(null, [Validators.min(1), Validators.max(10)]), sourceUrl: [''], annotations: [''], fitness: [false], difficulty: this.fb.nonNullable.control<RecipeDifficulty>('Media')
@@ -126,11 +135,15 @@ export class BaseFormComponent implements OnInit {
     this.ingredientService.ingredientIndex$,
     this.selectedIngredientIdsSubject,
   ]).pipe(
-    map(([index, selectedIds]) => selectedIngredients(index.byId, selectedIds)
-      .sort((a, b) => a.category.localeCompare(b.category, 'es') || a.name.localeCompare(b.name, 'es'))),
+    map(([index, selectedIds]) => selectedIngredients(index.byId, selectedIds)),
   );
+  readonly selectedIngredientGroups$ = combineLatest([
+    this.selectedIngredients$,
+    defer(() => this.recipeForm.controls.ingredientRoles.valueChanges.pipe(startWith(this.recipeForm.controls.ingredientRoles.value))),
+  ]).pipe(map(([ingredients, roles]) => groupRecipeIngredients(ingredients, roles)));
   readonly ingredientForm = this.fb.nonNullable.group({
     name: ['', Validators.required],
+    annotations: [''],
     category: ['' as IngredientCategory | '', Validators.required],
     measures: ingredientMeasuresForm(),
     derivedFromIds: this.fb.nonNullable.control<string[]>([]),
@@ -162,6 +175,11 @@ export class BaseFormComponent implements OnInit {
       const ids = this.recipeForm.controls.ingredientIds.value.filter((id) => validIds.has(id));
       this.recipeForm.controls.ingredientIds.setValue(ids);
       this.selectedIngredientIdsSubject.next(ids);
+      const roles = this.recipeForm.controls.ingredientRoles;
+      roles.setValue(Object.fromEntries(Object.entries(roles.value).filter(([id]) => ids.includes(id))));
+      const alternatives = this.recipeForm.controls.ingredientAlternatives;
+      alternatives.setValue(Object.fromEntries(Object.entries(alternatives.value).filter(([id]) => ids.includes(id))));
+      for (const id of this.recipeRoleControls.keys()) if (!ids.includes(id)) this.recipeRoleControls.delete(id);
       const amounts = this.recipeForm.controls.ingredientAmounts.value;
       this.recipeForm.controls.ingredientAmounts.setValue(
         Object.fromEntries(Object.entries(amounts).filter(([id]) => ids.includes(id))),
@@ -184,6 +202,8 @@ export class BaseFormComponent implements OnInit {
       this.recipeForm.patchValue({
         ...this.recipeToEdit,
         ingredientAmounts: this.recipeToEdit.ingredientAmounts ?? {},
+        ingredientAlternatives: structuredClone(this.recipeToEdit.ingredientAlternatives ?? {}),
+        ingredientRoles: Object.fromEntries(this.recipeToEdit.ingredientIds.map(id => [id, recipeIngredientRole(this.recipeToEdit?.ingredientRoles, id)])),
         steps: this.recipeToEdit.steps.join('\n'),
         pending: this.recipeToEdit.pending ? 'yes' : 'no',
         cuisineTypes: this.recipeToEdit.cuisineTypes ?? [],
@@ -195,6 +215,7 @@ export class BaseFormComponent implements OnInit {
     if (this.ingredientToEdit) {
       this.ingredientForm.patchValue({
         ...this.ingredientToEdit,
+        annotations: this.ingredientToEdit.annotations ?? '',
         derivedFromIds: this.ingredientToEdit.derivedFromIds ?? [],
         derivedFromAmounts: this.ingredientToEdit.derivedFromAmounts ?? {},
       });
@@ -214,6 +235,7 @@ export class BaseFormComponent implements OnInit {
       if (!ingredient) { this.notifications.error('El ingrediente ya no está disponible.'); return; }
       if (!this.ingredientForm.dirty) { this.ingredientForm.patchValue({
         name: ingredient.name, category: ingredient.category,
+        annotations: ingredient.annotations ?? '',
         derivedFromIds: ingredient.derivedFromIds ?? [], derivedFromAmounts: ingredient.derivedFromAmounts ?? {},
       });
         this.ingredientForm.controls.measures.patchValue({ baseUnit: ingredientBaseUnit(ingredient),
@@ -360,7 +382,32 @@ export class BaseFormComponent implements OnInit {
     this.recipeForm.controls.ingredientIds.setValue(wasSelected ? selected.filter((value) => value !== id) : [...selected, id]);
     this.selectedIngredientIdsSubject.next(this.recipeForm.controls.ingredientIds.value);
     if (wasSelected) { this.setIngredientAmount(id, null); this.recipeAmountControls.delete(id); }
+    const roles = { ...this.recipeForm.controls.ingredientRoles.value };
+    if (wasSelected) { delete roles[id]; this.recipeRoleControls.delete(id); }
+    else roles[id] = 'main';
+    this.recipeForm.controls.ingredientRoles.setValue(roles);
+    if (wasSelected) this.setAlternatives(id, []);
     this.recipeForm.controls.ingredientIds.markAsTouched();
+  }
+  ingredientRoleControl(id: string): FormControl<RecipeIngredientRole> {
+    let control = this.recipeRoleControls.get(id);
+    if (!control) {
+      control = this.fb.nonNullable.control(recipeIngredientRole(this.recipeForm.controls.ingredientRoles.value, id));
+      this.recipeRoleControls.set(id, control);
+      const current = control;
+      control.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(role => {
+        if (this.recipeRoleControls.get(id) === current) {
+          this.recipeForm.controls.ingredientRoles.setValue({ ...this.recipeForm.controls.ingredientRoles.value, [id]: role });
+          this.recipeForm.markAsDirty();
+        }
+      });
+    }
+    return control;
+  }
+  setAlternatives(id: string, alternatives: RecipeIngredientAlternative[]): void {
+    const values = { ...this.recipeForm.controls.ingredientAlternatives.value };
+    if (alternatives.length) values[id] = alternatives; else delete values[id];
+    this.recipeForm.controls.ingredientAlternatives.setValue(values); this.recipeForm.markAsDirty();
   }
   ingredientAmount(id: string): RecipeIngredientAmount | null {
     return this.recipeForm.controls.ingredientAmounts.value[id] ?? null;
@@ -402,6 +449,17 @@ export class BaseFormComponent implements OnInit {
       this.notifications.error('Indica una cantidad mayor que cero o elige otra opción.');
       return false;
     }
+    if (!this.validAlternatives()) return false;
+    return true;
+  }
+  private validAlternatives(): boolean {
+    for (const [id, alternatives] of Object.entries(this.recipeForm.controls.ingredientAlternatives.value)) {
+      if (alternatives.length > 10 || new Set(alternatives.map(item => item.ingredientId)).size !== alternatives.length
+        || alternatives.some(item => item.ingredientId === id || !this.ingredientService.getById(item.ingredientId)
+          || !allowedIngredientAmount(item.amount, this.ingredientService.getById(item.ingredientId), this.recipeToEdit?.ingredientAlternatives?.[id]?.find(old => old.ingredientId === item.ingredientId)?.amount))) {
+        this.notifications.error('Revisa los ingredientes alternativos y sus cantidades.'); return false;
+      }
+    }
     return true;
   }
   private setIngredientAmount(id: string, amount: RecipeIngredientAmount | null): void {
@@ -425,6 +483,7 @@ export class BaseFormComponent implements OnInit {
     if (this.recipeForm.controls.ingredientIds.value.length === 0) { this.activeRecipeTab = 1; return; }
     if (this.recipeForm.invalid) { this.recipeForm.markAllAsTouched(); this.activeRecipeTab = 0; return; }
     const value = this.recipeForm.getRawValue();
+    if (!this.validAlternatives()) { this.activeRecipeTab = 1; return; }
     if (value.rating !== null && (!Number.isInteger(value.rating) || value.rating < 1 || value.rating > 10)) { this.activeRecipeTab = 0; this.notifications.error('La valoración debe ser un número entero del 1 al 10.'); return; }
     if (value.minutes !== null && value.minutes < 1) { this.activeRecipeTab = 0; this.notifications.error('El tiempo debe ser mayor que cero minutos.'); return; }
     if (value.servings !== null && (!Number.isInteger(value.servings) || value.servings < 1)) { this.activeRecipeTab = 0; this.notifications.error('Indica un número entero de comensales mayor que cero.'); return; }
@@ -467,6 +526,7 @@ export class BaseFormComponent implements OnInit {
     if (this.ingredientToEdit) {
       try { await this.ingredientService.update(this.ingredientToEdit.id, {
         name: value.name,
+        annotations: value.annotations,
         category: value.category as IngredientCategory,
         derivedFromIds,
         derivedFromAmounts,
@@ -476,7 +536,7 @@ export class BaseFormComponent implements OnInit {
       this.cancel.emit();
       return;
     }
-    try { await this.ingredientService.add(value.name, value.category as IngredientCategory, derivedFromIds, derivedFromAmounts, measuresFormValue(this.ingredientForm.controls.measures)); }
+    try { await this.ingredientService.add(value.name, value.category as IngredientCategory, derivedFromIds, derivedFromAmounts, measuresFormValue(this.ingredientForm.controls.measures), value.annotations); }
     catch (error) { this.notifications.error(error instanceof Error ? error.message : 'No se pudo guardar el ingrediente.'); return; }
     this.notifications.success(`${value.name} añadido a tus ingredientes.`);
     this.cancel.emit();

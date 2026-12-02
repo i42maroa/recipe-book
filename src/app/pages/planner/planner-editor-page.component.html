@@ -14,7 +14,7 @@
       </nav>
       }
       @for (day of dayViews(); track day.date) {
-        <app-planner-day [date]="day.date" [label]="day.label" [dayId]="'scheduled-day-' + day.offset" [meals]="day.meals" [summaries]="summaries()" [loading]="loading()" [disabled]="busy()" [recipeQueryParams]="recipeQueryParams()" (addRecipe)="choose(day.date, $event)" (removeRecipe)="removeEntry($event)" (modeChanged)="markDirty(day.date)">
+        <app-planner-day [date]="day.date" [label]="day.label" [dayId]="'scheduled-day-' + day.offset" [meals]="day.meals" [summaries]="summaries()" [loading]="loading()" [disabled]="busy()" [recipeQueryParams]="recipeQueryParams()" (addRecipe)="choose(day.date, $event)" (removeRecipe)="removeEntry($event)" (modeChanged)="markDirty(day.date)" (alternativesRequested)="openAlternatives($event)">
           @if (!loading() && dirtyDates().has(day.date)) {
             <footer day-footer class="day-save">
               @if (savingDate() === day.date) { <p role="status">Guardando…</p> }
@@ -26,3 +26,4 @@
     </fieldset>
   }
 </section>
+@if (alternativesEntry(); as entry) { <app-recipe-alternatives-dialog [recipeId]="entry.recipeId" [selectable]="true" [choices]="entry.ingredientChoices ?? {}" (applied)="applyAlternatives($event)" (closed)="alternativesEntry.set(null)" /> }

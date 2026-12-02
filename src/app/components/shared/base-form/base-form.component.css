@@ -334,6 +334,8 @@ input[type='number']::-webkit-outer-spin-button { margin: 0; -webkit-appearance:
 .ingredient-search-result span { overflow-wrap: anywhere; }
 .ingredient-search-result app-icon { width: 15px; height: 15px; }
 .recipe-selected-ingredient { position: relative; }
+.selected-ingredient-role-group { display: grid; min-width: 0; gap: 10px; }
+.selected-ingredient-role-group h3 { margin: 0; color: var(--color-primary); font-size: 13px; }
 .recipe-selected-ingredient .selected-ingredient-heading { padding-right: 30px; min-height: 24px; align-items: center; }
 .remove-selected-ingredient {
   position: absolute;

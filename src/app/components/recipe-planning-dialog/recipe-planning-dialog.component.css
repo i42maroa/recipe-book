@@ -25,5 +25,7 @@ app-planner-day { display: block; margin-top: 20px; }
 .field-help { margin-top: 7px; }
 .preparation-field { margin-top: 18px; }
 .error { margin-top: 7px; color: var(--color-danger); }
+.recipe-preview { min-width: 0; }
+.preview-label { margin-bottom: 8px; color: var(--color-primary); font-size: 12px; font-weight: 600; }
 footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 24px; }
 @media (max-width: 460px) { dialog { padding: 18px; } .schedule-panel { padding: 10px; } .schedule-fields { gap: 10px; } h2 { font-size: 22px; } footer > button { flex: 1; } }

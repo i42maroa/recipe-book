@@ -4,6 +4,8 @@ import { MealSelection, MealSlot, PortionMode, RecipeSummary, ScheduledMeal, Sch
 import { calendarWeek, dateNumber, shiftDate, validateDay } from '../utils/scheduled-meal.utils';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
+import { RecipeIngredientChoices } from '../models/recipe.model';
+import { missingRecipeAlternatives } from '../utils/recipe-schema.utils';
 
 @Injectable({ providedIn: 'root' })
 export class ScheduledMealService {
@@ -13,6 +15,7 @@ export class ScheduledMealService {
   private readonly supabase = inject(SupabaseService);
   private cacheOwner: string | undefined;
   private generation = 0;
+  private alternativesAvailable = true;
   private readonly days = new Map<string, { meals: ScheduledMeal[]; expires: number }>();
 
   constructor() { effect(() => { this.syncOwner(); }); }
@@ -79,8 +82,9 @@ export class ScheduledMealService {
     this.remember(date, snapshot.filter(meal => meal.recipes.length).map(meal => ({ ...meal, date })));
   }
 
-  async addRecipe(date: string, slot: MealSlot, servings: number, recipeId: string, mode: PortionMode): Promise<ScheduledRecipeAddition> {
-    const validation = validateDay(date, [{ slot, servings, recipes: [{ recipeId, mode }] }]);
+  async addRecipe(date: string, slot: MealSlot, servings: number, recipeId: string, mode: PortionMode, ingredientChoices: RecipeIngredientChoices = {}): Promise<ScheduledRecipeAddition> {
+    const choices = structuredClone(ingredientChoices);
+    const validation = validateDay(date, [{ slot, servings, recipes: [{ recipeId, mode, ...(Object.keys(choices).length ? { ingredientChoices: choices } : {}) }] }]);
     if (validation) throw new Error(validation);
     const owner = this.syncOwner();
     await this.auth.requireEditor();
@@ -89,6 +93,7 @@ export class ScheduledMealService {
     try {
       const { data, error } = await this.supabase.requireClient().rpc('add_scheduled_recipe', {
         p_date: date, p_slot: slot, p_servings: servings, p_recipe_id: recipeId, p_mode: mode,
+        ...(Object.keys(choices).length ? { p_ingredient_choices: choices } : {}),
       });
       if (this.auth.user()?.id !== owner || !this.auth.canEdit()) throw new Error('La sesión ha cambiado.');
       if (error) {
@@ -120,12 +125,17 @@ export class ScheduledMealService {
     const result: Record<string, RecipeSummary> = {};
     for (let offset = 0; offset < ids.length; offset += 100) {
       signal?.throwIfAborted();
-      let query = this.supabase.requireClient().from('recipes').select('id,name,servings,meal_types,pending')
+      const withAlternatives = this.alternativesAvailable;
+      let query = this.supabase.requireClient().from('recipes').select('id,name,servings,meal_types,pending' + (withAlternatives ? ',recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)' : ''))
         .in('id', ids.slice(offset, offset + 100));
       if (signal) query = query.abortSignal(signal);
-      const { data, error } = await query.returns<(Omit<RecipeSummary, 'mealTypes'> & { meal_types: RecipeSummary['mealTypes'] | null })[]>();
+      const { data, error } = await query.returns<(Omit<RecipeSummary, 'mealTypes'> & { meal_types: RecipeSummary['mealTypes'] | null; recipe_ingredient_alternatives?: { count: number }[] })[]>();
+      if (error && withAlternatives && missingRecipeAlternatives(error)) {
+        this.alternativesAvailable = false;
+        return this.recipeSummaries(ids, signal);
+      }
       if (error) throw error;
-      for (const row of data ?? []) result[row.id] = { id: row.id, name: row.name, servings: row.servings, mealTypes: row.meal_types ?? [], pending: row.pending };
+      for (const row of data ?? []) result[row.id] = { id: row.id, name: row.name, servings: row.servings, mealTypes: row.meal_types ?? [], pending: row.pending, hasAlternatives: !!row.recipe_ingredient_alternatives?.[0]?.count };
     }
     return result;
   }

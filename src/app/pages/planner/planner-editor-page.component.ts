@@ -1,4 +1,6 @@
 import { Component, DestroyRef, HostListener, Injector, afterNextRender, computed, effect, inject, signal } from '@angular/core';
+import { RecipeIngredientChoices } from '../../models/recipe.model';
+import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { FormControl } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RecipePickerComponent } from '../../components/recipe-picker/recipe-picker.component';
@@ -16,7 +18,7 @@ interface EditableRecipe extends ScheduledRecipe { date: string; slot: MealSlot;
 
 @Component({
   selector: 'app-planner-editor-page', standalone: true,
-  imports: [RecipePickerComponent, PlannerDayComponent],
+  imports: [RecipePickerComponent, PlannerDayComponent, RecipeAlternativesDialogComponent],
   templateUrl: './planner-editor-page.component.html', styleUrl: './planner-editor-page.component.css',
 })
 export class PlannerEditorPageComponent {
@@ -68,12 +70,14 @@ export class PlannerEditorPageComponent {
   readonly dirty = computed(() => this.dirtyDates().size > 0);
   readonly activeDay = signal(0);
   readonly picker = signal<{ date: string; slot: MealSlot; label: string } | null>(null);
+  readonly alternativesEntry = signal<EditableRecipe | null>(null);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => { this.alive = false; this.revision++; this.request?.abort(); });
     effect(() => {
       if (!this.auth.canEdit() || this.auth.user()?.id !== this.owner) {
         this.entries.set([]); this.summaries.set({}); this.servings.set({}); this.dirtyDates.set(new Set()); this.picker.set(null);
+        this.alternativesEntry.set(null);
         void this.router.navigate(['/login']);
       }
     });
@@ -99,6 +103,7 @@ export class PlannerEditorPageComponent {
     this.request?.abort();
     const request = this.request = new AbortController();
     this.loading.set(true); this.error.set(false); this.picker.set(null);
+    this.alternativesEntry.set(null);
     try {
       const rows = await (this.todayOnly ? this.meals.getDay(this.start(), request.signal) : this.meals.getWeek(this.start(), request.signal));
       if (!this.active() || revision !== this.revision) return;
@@ -130,7 +135,7 @@ export class PlannerEditorPageComponent {
   mealServings(date: string, slot: MealSlot): number { return this.servings()[`${date}:${slot}`] ?? 2; }
   private dayMeals(date: string) {
     return this.slots.map(slot => ({ slot: slot.id, servings: this.mealServings(date, slot.id), recipes: this.forSlot(date, slot.id).map(entry => ({ recipeId: entry.recipeId, mode: entry.control.value,
-      ...(entry.inventory ? { inventory: entry.inventory } : {}) })) }));
+      ...(entry.inventory ? { inventory: entry.inventory } : {}), ...(entry.ingredientChoices && Object.keys(entry.ingredientChoices).length ? { ingredientChoices: entry.ingredientChoices } : {}) })) }));
   }
   markDirty(date: string): void {
     const changed = dayFingerprint(this.dayMeals(date)) !== this.savedDays.get(date);
@@ -165,6 +170,17 @@ export class PlannerEditorPageComponent {
     const current = this.entries().find(row => row.key === entry.key);
     if (!current) return;
     this.entries.update(rows => rows.filter(row => row.key !== entry.key)); this.markDirty(current.date);
+  }
+  openAlternatives(entry: { key: string | number }): void {
+    if (this.busy() || this.loading()) return;
+    const current = this.entries().find(row => row.key === entry.key);
+    if (current && !current.inventory) this.alternativesEntry.set(current);
+  }
+  applyAlternatives(choices: RecipeIngredientChoices): void {
+    const target = this.alternativesEntry();
+    if (!target || !this.active() || this.busy()) return;
+    this.entries.update(rows => rows.map(row => row.key === target.key ? { ...row, ingredientChoices: structuredClone(choices) } : row));
+    this.alternativesEntry.set(null); this.markDirty(target.date); void this.saveDay(target.date);
   }
   async saveDay(date: string): Promise<void> {
     if (this.busy() || this.loading() || !this.dirtyDates().has(date)) return;

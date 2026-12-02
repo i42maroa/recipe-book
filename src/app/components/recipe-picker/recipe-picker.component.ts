@@ -11,6 +11,7 @@ import { controlValues, isCompleteSearch } from '../../utils/search.utils';
 import { recipeFilterChanges } from '../../utils/recipe-filters.utils';
 import { lockDialogScroll } from '../../utils/dialog-scroll.utils';
 import { PlannerStateService } from '../../services/planner-state.service';
+import { InventoryService } from '../../services/inventory.service';
 import { RecipeCardComponent } from '../recipe-card/recipe-card.component';
 import { RecipeFiltersComponent } from '../shared/filters/recipe-filters/recipe-filters.component';
 import { PlannerInventoryPickerComponent } from '../planner-inventory-picker/planner-inventory-picker.component';
@@ -34,12 +35,13 @@ export class RecipePickerComponent implements OnInit {
   readonly selected = output<RecipeCard>();
   readonly inventorySelected = output<InventoryRecipeSelection>();
   readonly closed = output<void>();
-  readonly source = signal<PickerSource>('inventory');
-  readonly stockOpened = signal(false);
+  readonly source = signal<PickerSource>('stock');
+  readonly stockOpened = signal(true);
   readonly sources: { id: PickerSource; label: string }[] = [
-    { id: 'inventory', label: 'Inventario' }, { id: 'stock', label: 'Recetas por ingredientes del inventario' }, { id: 'recipes', label: 'Recetario' },
+    { id: 'stock', label: 'Recetas por ingredientes del inventario' }, { id: 'recipes', label: 'Recetario' }, { id: 'inventory', label: 'Recetas hechas' },
   ];
   private readonly recipes = inject(RecipeService);
+  readonly inventory = inject(InventoryService);
   private readonly state = inject(PlannerStateService);
   private readonly initialFilters = { ...this.state.pickerFilters, ingredientMatch: undefined };
   private readonly document = inject(DOCUMENT);

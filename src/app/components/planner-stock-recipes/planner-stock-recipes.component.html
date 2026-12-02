@@ -1,5 +1,5 @@
 <section aria-label="Recetas por ingredientes del inventario" [attr.aria-busy]="loading()">
-  <p class="intro">Recetas con al menos un ingrediente disponible de tu inventario, ordenadas por coincidencias. Las especias y los ingredientes planificados no cuentan para buscar ni ordenar las recetas.</p>
+  <p class="intro">Recetas con al menos un ingrediente disponible de tu inventario, ordenadas por coincidencias. Las especias y los ingredientes planificados no cuentan para buscar ni ordenar las recetas. En cada receta, los ingredientes en verde están en tu inventario y los rojos faltan.</p>
   @if (plannedIngredients().length) {
     <details class="planned-ingredients"><summary>{{ plannedIngredients().length }} {{ plannedIngredients().length === 1 ? 'ingrediente en planificación · excluido' : 'ingredientes en planificación · excluidos' }} de la búsqueda</summary>
       <ul>@for (ingredient of plannedIngredients(); track ingredient.id) { <li><strong>{{ ingredient.name }}</strong><span class="planned-badge">En planificación</span>
@@ -18,7 +18,7 @@
     <p class="results-summary">{{ total() }} {{ total() === 1 ? 'receta' : 'recetas' }} · {{ ingredientIds().length }} {{ ingredientIds().length === 1 ? 'ingrediente disponible' : 'ingredientes disponibles' }}</p>
     <div class="recipe-grid">
       @for (recipe of results(); track recipe.id) {
-        <div class="picker-option"><app-recipe-card [recipe]="recipe" [ingredientFilterIds]="ingredientIds()" [disabled]="isAdded(recipe.id) || !ingredientPlanning.ready() || ingredientPlanning.loading()" (selected)="select($event)" />
+        <div class="picker-option"><app-recipe-card [recipe]="recipe" [ingredientFilterIds]="ingredientIds()" [inventoryIngredientIds]="inventoryIngredientIds()" [disabled]="isAdded(recipe.id) || !ingredientPlanning.ready() || ingredientPlanning.loading()" (selected)="select($event)" />
           @if (isAdded(recipe.id)) { <p class="already-added">Ya añadida a esta comida</p> }
         </div>
       } @empty { <p class="status">{{ search.value.trim().length === 1 ? 'Escribe al menos dos letras para buscar.' : 'No hay recetas con tus ingredientes y estos filtros.' }}</p> }
