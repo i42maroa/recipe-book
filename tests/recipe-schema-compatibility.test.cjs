@@ -12,9 +12,9 @@ const missing = { code: 'PGRST200', details: "No relationship between 'recipes' 
 const filters = { search: '', pending: 'all', sort: 'recent', mealType: '', difficulty: '' };
 
 function setup() {
-  const state = { calls: [], missing: true, ambiguous: false, error: null, hold: null, payload: null };
+  const state = { calls: [], missing: true, missingTools: false, ambiguous: false, error: null, hold: null, payload: null };
   const row = { id, name: 'Arroz', minutes: 20, servings: 2, pending: false, meal_types: ['Plato'], rating: null,
-    source_url: '', annotations: '', fitness: false, difficulty: null, recipe_steps: [], recipe_photos: [], recipe_cuisine_types: [],
+    source_url: '', annotations: '', fitness: false, difficulty: null, tools: ['Horno', 'Batidora'], recipe_steps: [], recipe_photos: [], recipe_cuisine_types: [],
     recipe_ingredients: [{ ingredient_id: ingredientId, role: 'main', amount_kind: 'specific', amount_value: 100, amount_unit: 'g' }],
     matched_ingredients: [{ ingredient_id: ingredientId, ingredients: { name: 'Arroz' } }] };
   const client = { rpc(name, args) {
@@ -35,11 +35,16 @@ function setup() {
       const unavailable = state.missing && needsAlternatives, error = state.error, hold = state.hold;
       if (hold) await hold;
       call.signal?.throwIfAborted();
+      if (state.missingTools && /\btools\b/.test(call.select)) {
+        return { error: { code: '42703', message: 'column recipes.tools does not exist' }, data: null };
+      }
       if (state.ambiguous && /\b(?:recipe_ingredients|ingredients)\(/.test(call.select)) {
         return { error: { code: 'PGRST201', message: 'More than one relationship was found' }, data: null };
       }
       if (error || unavailable) return { error: error ?? missing, data: null };
-      return { data: single ? structuredClone(row) : [call.select.startsWith('*') ? structuredClone(row) : { ...row, recipe_ingredients: [{ count: 1 }] }], count: 1, error: null };
+      const current = structuredClone(row);
+      if (state.missingTools) delete current.tools;
+      return { data: single ? current : [call.select.startsWith('*') ? current : { ...current, recipe_ingredients: [{ count: 1 }] }], count: 1, error: null };
     }
     return builder;
   }
@@ -115,5 +120,56 @@ test('network, permission and unrelated schema errors are still reported instead
     const { service, state } = setup(); state.error = error;
     await assert.rejects(service.getBatch(filters), caught => caught === error);
     assert.equal(state.calls.length, 1); assert.equal(service.alternativesAvailable(), true);
+  }
+});
+
+test('tools are read on list cards, planning cards and recipe details and included in saves', async () => {
+  const { service, state } = setup(); state.missing = false;
+  for (const recipe of [(await service.getBatch(filters)).items[0], (await service.getCardsByIds([id]))[0], await service.loadRecipe(id)]) {
+    assert.deepEqual(Array.from(recipe.tools), ['Horno', 'Batidora']);
+  }
+  const recipe = await service.loadRecipe(id);
+  await service.update(id, { ...recipe, tools: ['Olla', 'Sartén'] });
+  assert.deepEqual(Array.from(state.payload.tools), ['Olla', 'Sartén']);
+  await service.update(id, { ...recipe, tools: [] });
+  assert.equal(state.payload.tools.length, 0);
+});
+
+test('unmigrated tools and alternatives never block concurrent recipe lists, ingredient filters or cards', async () => {
+  const { service, state } = setup(); state.missingTools = true;
+  const signal = new AbortController().signal;
+  const [page, cards] = await Promise.all([
+    service.getBatch({ ...filters, ingredientIds: [ingredientId] }, 0, 20, signal), service.getCardsByIds([id], signal),
+  ]);
+  assert.equal(page.items.length, 1); assert.equal(cards.length, 1);
+  assert.equal(page.items[0].matchedIngredients[0].id, ingredientId);
+  assert.equal(page.items[0].tools.length, 0);
+  assert.equal(service.toolsAvailable(), false); assert.equal(service.alternativesAvailable(), false);
+  assert.ok(state.calls.every(call => call.signal === signal));
+  await service.getBatch(filters);
+  assert.ok(!state.calls.at(-1).select.includes('tools'));
+});
+
+test('details detect old schemas and empty tools are omitted while configured tools require the migration', async () => {
+  const { service, state } = setup(); state.missing = false; state.missingTools = true;
+  const recipe = await service.loadRecipe(id);
+  assert.equal(service.toolsAvailable(), false); assert.equal(recipe.tools.length, 0);
+  await service.update(id, { ...recipe, tools: [] });
+  assert.equal(Object.hasOwn(state.payload, 'tools'), false);
+  await assert.rejects(service.update(id, { ...recipe, tools: ['Horno'] }), /20261204000100/);
+});
+
+test('a save from cached data probes tools support before attempting to save selected tools', async () => {
+  const { service, state } = setup(); state.missingTools = true;
+  await assert.rejects(service.update(id, { name: 'Receta', ingredientIds: [ingredientId], tools: ['Horno'] }), /20261204000100/);
+  assert.equal(state.payload, null); assert.equal(service.toolsAvailable(), false);
+  assert.equal(state.calls.length, 1);
+});
+
+test('only missing tools columns activate the tools compatibility path', () => {
+  assert.equal(schema.missingRecipeTools({ code: '42703', message: 'column search_recipes_by_ingredients.tools does not exist' }), true);
+  assert.equal(schema.missingRecipeTools({ code: 'PGRST204', message: "Could not find the 'tools' column of 'recipes' in the schema cache" }), true);
+  for (const error of [{ code: '42501', message: 'recipes.tools access denied' }, { code: '42703', message: 'column other.tools does not exist' }, { code: '42703', message: 'column recipes.name does not exist' }]) {
+    assert.equal(schema.missingRecipeTools(error), false);
   }
 });

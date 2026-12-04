@@ -1,7 +1,7 @@
 import { AuthService } from '../../services/auth.service';
 import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 import { environment } from '../../../environments/environment';
-﻿import { cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
+﻿import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
 import { AsyncPipe } from '@angular/common';
 import { FormBuilder } from '@angular/forms';
 import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
@@ -34,6 +34,7 @@ import { MEAL_SLOTS, ScheduledRecipeAddition } from '../../models/scheduled-meal
   styleUrl: './recipe-detail-page.component.css',
 })
 export class RecipeDetailPageComponent {
+  readonly toolIcon = recipeToolIcon;
   activePhotoIndex = 0;
   lightboxOpen = false;
   readonly sharing = signal(false);

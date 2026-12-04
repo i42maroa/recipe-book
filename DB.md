@@ -39,6 +39,7 @@ Referencias oficiales:
 - Indicador fitness.
 - Dificultad opcional.
 - Uno o varios estilos/cocinas opcionales: española, mexicana, italiana, japonesa, etc.
+- Herramientas necesarias opcionales: horno, batidora, sartén y olla. Se guardan en `recipes.tools` (`text[] NOT NULL DEFAULT '{}'`), con valores del catálogo `RECIPE_TOOLS`, sin duplicados. La migración [20261204000100_recipe_tools.sql](supabase/migrations/20261204000100_recipe_tools.sql) amplía `save_recipe_optimized` para guardarlas en la misma transacción; omitir el campo conserva la selección y `[]` la elimina. No asigna herramientas a recetas existentes. Después, [20261204000200_recipe_tools_catalog.sql](supabase/migrations/20261204000200_recipe_tools_catalog.sql) limita la validación a esas cuatro opciones y normaliza selecciones anteriores.
 
 ### Ingrediente
 

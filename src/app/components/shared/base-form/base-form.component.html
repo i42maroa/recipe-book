@@ -110,6 +110,9 @@
 
   @if (activeRecipeTab === 2) {
     <section class="recipe-tab-panel" role="tabpanel" aria-label="Pasos de preparación">
+  @if (recipeService.toolsAvailable()) {
+    <fieldset class="field-set"><legend>Herramientas necesarias <span>(puedes elegir varias)</span></legend><div class="chip-options">@for (tool of tools; track tool) { <label class="check-chip"><input type="checkbox" [checked]="hasTool(tool)" (change)="toggleTool(tool)"><span><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span></label> }</div></fieldset>
+  }
   <label class="field-label"><span class="field-label-title">Preparación <small>(un paso por línea)</small></span><textarea formControlName="steps" rows="7"></textarea></label>
   <label class="field-label"><span class="field-label-title">Anotaciones</span><textarea formControlName="annotations" rows="4"></textarea></label>
 </section>

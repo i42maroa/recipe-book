@@ -35,7 +35,7 @@ function setup(recipe) {
   const index = new BehaviorSubject(ingredientIndex.indexIngredients(catalog));
   const ingredients = new BehaviorSubject(catalog);
   const injections = {
-    RecipeService: { alternativesAvailable: () => true },
+    RecipeService: { alternativesAvailable: () => true, toolsAvailable: () => true },
     FormBuilder: new forms.FormBuilder(), DestroyRef: { destroyed: false, onDestroy() {} },
     IngredientService: { ingredientIndex$: index, ingredients$: ingredients,
       ensureLoaded: async () => {}, loaded: () => true, error: () => false, getById: id => catalog.find(item => item.id === id) },
@@ -113,4 +113,20 @@ test('recipe forms save alternatives separately from original ingredients and re
   assert.deepEqual(plain(component.recipeForm.controls.ingredientAlternatives.value), {});
   component.setAlternatives('tomato', [{ ingredientId: 'rice', amount: { kind: 'specific', value: 150, unit: 'ml' } }]);
   component.saveRecipe(); assert.equal(state.outputs.length, 1); assert.equal(state.errors.length, 1);
+});
+
+test('recipe forms select multiple tools, restore saved tools and allow clearing them', () => {
+  const { component, state } = setup();
+  assert.deepEqual(plain(component.tools), ['Horno', 'Batidora', 'Sartén', 'Olla']);
+  assert.equal(component.recipeForm.controls.tools.value.length, 0);
+  component.recipeForm.controls.name.setValue('Receta'); component.addRecipeIngredient('tomato');
+  component.toggleTool('Horno'); component.toggleTool('Batidora');
+  assert.equal(component.hasTool('Horno'), true);
+  component.saveRecipe();
+  assert.deepEqual(plain(state.outputs[0].tools), ['Horno', 'Batidora']);
+  const edited = setup({ ...state.outputs[0], id: 'recipe', pending: true }).component;
+  assert.deepEqual(plain(edited.recipeForm.controls.tools.value), ['Horno', 'Batidora']);
+  edited.toggleTool('Horno'); edited.toggleTool('Batidora');
+  assert.equal(edited.hasTool('Horno'), false);
+  assert.deepEqual(plain(edited.recipeForm.controls.tools.value), []);
 });

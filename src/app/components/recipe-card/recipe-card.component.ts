@@ -1,4 +1,4 @@
-﻿import { cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
+﻿import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
 import { Component, computed, input, output } from '@angular/core';
 import { CuisineType, RecipePhoto, RecipeIngredientChoices } from '../../models/recipe.model';
 import { RecipeCard } from '../../models/recipe-card.model';
@@ -13,6 +13,7 @@ import { IngredientTagComponent } from '../shared/ingredient-tag/ingredient-tag.
   styleUrl: './recipe-card.component.css'
 })
 export class RecipeCardComponent {
+  readonly toolIcon = recipeToolIcon;
   readonly recipe = input.required<RecipeCard>();
   readonly selected = output<RecipeCard>();
   readonly priority = input(false);

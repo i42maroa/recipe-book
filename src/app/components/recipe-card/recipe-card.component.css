@@ -123,6 +123,7 @@
   white-space: nowrap;
 }
 .cuisine-flag { font-size: 10px; line-height: 1; }
+.tool-icon { width: 12px; height: 12px; }
 .recipe-card-classification .difficulty-badge {
   flex: 0 0 auto;
   padding: 5px 10px;
