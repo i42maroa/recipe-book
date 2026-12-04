@@ -104,6 +104,7 @@
 .recipe-facts-primary { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 10px; }
 .recipe-facts-row .difficulty-badge { padding: 7px 13px; font-size: 14px; font-weight: 600; }
 .recipe-cuisine-types { display: flex; min-width: 0; flex-wrap: wrap; gap: 7px; }
+.tool-icon { width: 14px; height: 14px; }
 .recipe-cuisine-types .cuisine-label { white-space: nowrap; }
 .recipe-duration { display: inline-flex; align-items: center; gap: 5px; color: var(--color-text-secondary); font-size: 12px; }
 .recipe-duration app-icon { width: 16px; height: 16px; }

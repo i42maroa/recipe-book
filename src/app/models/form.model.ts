@@ -14,6 +14,7 @@ export interface RecipeFormValue {
   pending: string;
   mealTypes: MealType[];
   cuisineTypes: CuisineType[];
+  tools: import('./recipe.model').RecipeTool[];
   rating: number | null;
   sourceUrl: string;
   annotations: string;

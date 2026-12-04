@@ -1,4 +1,8 @@
-import { CuisineType, IngredientCategory, MealType } from '../models/recipe.model';
+import { CuisineType, IngredientCategory, MealType, RecipeTool } from '../models/recipe.model';
+
+const TOOL_ICONS = { Horno: 'oven', Batidora: 'blender', Sartén: 'pan', Olla: 'pot' } as const satisfies Record<RecipeTool, string>;
+
+export function recipeToolIcon(tool: RecipeTool) { return TOOL_ICONS[tool]; }
 
 const CUISINE_FLAGS: Record<CuisineType, string> = {
   Española: '🇪🇸', Italiana: '🇮🇹', Mexicana: '🇲🇽', Japonesa: '🇯🇵', China: '🇨🇳',

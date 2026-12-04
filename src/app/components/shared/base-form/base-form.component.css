@@ -281,6 +281,7 @@ input[type='number']::-webkit-outer-spin-button { margin: 0; -webkit-appearance:
   padding: 0 12px;
 }
 .cuisine-chip-flag { margin-right: 5px; font-size: 13px; font-style: normal; line-height: 1; }
+.tool-icon { width: 16px; height: 16px; margin-right: 5px; }
 .ingredient-picker {
   display: grid;
   max-height: 190px;

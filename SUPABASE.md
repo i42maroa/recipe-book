@@ -1,5 +1,15 @@
 # Configurar Supabase
 
+## Herramientas necesarias de las recetas
+
+Para activar las herramientas, aplica [20261204000100_recipe_tools.sql](supabase/migrations/20261204000100_recipe_tools.sql) después de las migraciones anteriores y recarga la aplicación. Esta tarea no la ha aplicado al proyecto remoto.
+
+Aplica después [20261204000200_recipe_tools_catalog.sql](supabase/migrations/20261204000200_recipe_tools_catalog.sql) para limitar las opciones a **Horno, Batidora, Sartén y Olla**. Si la primera ya está aplicada, basta con esta segunda. Convierte las selecciones anteriores de olla a presión en olla y de batidora de varillas en batidora, elimina duplicados y retira las demás opciones del catálogo. El selector permanece en Preparación; las etiquetas con iconos del detalle se muestran en la cabecera junto a las demás etiquetas. Esta segunda migración tampoco se ha aplicado al proyecto remoto.
+
+Añade `recipes.tools`, una lista opcional de valores del catálogo sin duplicados, inicialmente vacía en todas las recetas. Actualiza `save_recipe_optimized` para guardar las herramientas junto al resto de la receta, conservando RLS y los permisos de edición. Los clientes que omiten `tools`, incluidos los cambios parciales MCP, conservan las herramientas guardadas; enviar `[]` las elimina. Las cantidades, alternativas e importancia de ingredientes mantienen su guardado existente.
+
+Mientras la columna no está disponible, los listados y las tarjetas reintentan sin ella y el editor oculta el selector. Un guardado desde caché comprueba el esquema antes de aceptar herramientas. Las pruebas SQL locales verifican migración de recetas existentes, guardado, borrado, conservación desde clientes anteriores, valores inválidos y permisos.
+
 ## Acceso
 
 Las recetas, ingredientes, relaciones, pasos y fotos son públicos para consultar. Crear, modificar o eliminar exige una sesión de Supabase Auth y pertenecer a `private.recipe_editors`. Todos los editores gestionan el mismo recetario.

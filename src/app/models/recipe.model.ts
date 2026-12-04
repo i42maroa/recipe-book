@@ -1,5 +1,7 @@
 export type MealType = 'Desayuno' | 'Entrante' | 'Plato' | 'Postre';
 export type CuisineType = 'Española' | 'Italiana' | 'Mexicana' | 'Japonesa' | 'China' | 'India' | 'Francesa' | 'Peruana' | 'Árabe' | 'Otra';
+export const RECIPE_TOOLS = ['Horno', 'Batidora', 'Sartén', 'Olla'] as const;
+export type RecipeTool = typeof RECIPE_TOOLS[number];
 export const INGREDIENT_CATEGORIES = ['Verdura', 'Fruta', 'Legumbre', 'Pescado', 'Carne', 'Lacteo', 'Cereal', 'Liquidos', 'FrutosSecos', 'Especia', 'Elaboracion', 'Otro'] as const;
 export type IngredientCategory = typeof INGREDIENT_CATEGORIES[number];
 export type IngredientBaseUnit = 'g' | 'ml';
@@ -42,6 +44,7 @@ export interface Recipe {
   pending: boolean;
   mealTypes: MealType[];
   cuisineTypes?: CuisineType[];
+  tools?: RecipeTool[];
   rating: number | null;
   sourceUrl: string;
   annotations?: string;

@@ -60,7 +60,7 @@
             {{ sharing() ? 'Compartiendo…' : 'Compartir' }}
           </app-button>
         </div>
-      @if ((recipe.cuisineTypes?.length ?? 0) > 0 || recipe.pending || recipe.fitness) {
+      @if ((recipe.cuisineTypes?.length ?? 0) > 0 || (recipe.tools?.length ?? 0) > 0 || recipe.pending || recipe.fitness) {
         <div class="recipe-detail-tags">
           @if ((recipe.cuisineTypes?.length ?? 0) > 0) {
             <div class="recipe-cuisine-types">
@@ -70,6 +70,7 @@
             </div>
           }
           @if (recipe.pending) { <span class="pending-badge"><i></i> Por probar</span> }
+          @for (tool of recipe.tools ?? []; track tool) { <span class="cuisine-label" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
           @if (recipe.fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
         </div>
       }

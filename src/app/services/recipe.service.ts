@@ -14,7 +14,7 @@ import { RecipeCardRow, RecipeRow } from '../models/database.model';
 import { mapIngredientAmounts } from '../utils/ingredient-amount.utils';
 import { mapRecipeIngredientRoles } from '../utils/recipe-ingredients.utils';
 import { mapRecipeAlternatives } from '../utils/recipe-alternatives.utils';
-import { missingRecipeAlternatives } from '../utils/recipe-schema.utils';
+import { missingRecipeAlternatives, missingRecipeTools } from '../utils/recipe-schema.utils';
 
 const ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
 const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,position,alt_text)';
@@ -50,6 +50,8 @@ export class RecipeService {
   readonly pageSize = 20;
   readonly alternativesAvailable = signal(true);
   private alternativesChecked = false;
+  readonly toolsAvailable = signal(true);
+  private toolsChecked = false;
   private readonly recipesSubject = new BehaviorSubject<Recipe[]>([]);
   readonly recipes$ = this.recipesSubject.asObservable();
   private readonly statsSubject = new BehaviorSubject({ total: 0, pending: 0 });
@@ -106,7 +108,8 @@ export class RecipeService {
     const ingredientIds = [...new Set(filters.ingredientIds ?? [])];
     // With one ingredient, any-match and all-match are the same query.
     const allIngredients = filters.ingredientMatch === 'all' && ingredientIds.length > 1;
-    const selection = this.alternativesAvailable() ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT;
+    const withAlternatives = this.alternativesAvailable(), withTools = this.toolsAvailable();
+    const selection = (withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT) + (withTools ? ',tools' : '');
     let query = ingredientIds.length
       ? client.rpc(allIngredients ? 'search_recipes_with_all_ingredients' : 'search_recipes_by_ingredients', { p_ingredient_ids: ingredientIds, p_sort: filters.sort }, { count: 'exact' }).returns<RecipeCardRow[]>()
         .select(selection)
@@ -131,7 +134,11 @@ export class RecipeService {
     if (signal) query = query.abortSignal(signal);
     const { data, count, error } = await query.range(from, from + batchSize - 1).returns<RecipeCardRow[]>();
     if (error) {
-      if (selection === RECIPE_CARD_SELECT && missingRecipeAlternatives(error)) {
+      if (withTools && missingRecipeTools(error)) {
+        this.toolsChecked = true; this.toolsAvailable.set(false);
+        return this.getBatch(filters, from, batchSize, signal);
+      }
+      if (withAlternatives && missingRecipeAlternatives(error)) {
         this.alternativesChecked = true;
         this.alternativesAvailable.set(false);
         return this.getBatch(filters, from, batchSize, signal);
@@ -148,7 +155,8 @@ export class RecipeService {
       throw error;
     }
     const total = count ?? 0;
-    if (selection === RECIPE_CARD_SELECT) this.alternativesChecked = true;
+    if (withAlternatives) this.alternativesChecked = true;
+    if (withTools) this.toolsChecked = true;
     if (data && !Array.isArray(data)) throw new Error('La consulta de recetas no devolvió una lista.');
     const items = this.mapCardRows(data ?? [], ingredientIds);
     return { items, total, offset: from };
@@ -183,10 +191,15 @@ export class RecipeService {
     for (let offset = 0; offset < uniqueIds.length; offset += 100) {
       signal?.throwIfAborted();
       const withAlternatives = this.alternativesAvailable();
-      let query = this.supabase.requireClient().from('recipes').select(withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT)
+      const withTools = this.toolsAvailable();
+      let query = this.supabase.requireClient().from('recipes').select((withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT) + (withTools ? ',tools' : ''))
         .in('id', uniqueIds.slice(offset, offset + 100));
       if (signal) query = query.abortSignal(signal);
       const { data, error } = await query.returns<RecipeCardRow[]>();
+      if (error && withTools && missingRecipeTools(error)) {
+        this.toolsChecked = true; this.toolsAvailable.set(false);
+        return this.getCardsByIds(ids, signal);
+      }
       if (error && withAlternatives && missingRecipeAlternatives(error)) {
         this.alternativesChecked = true;
         this.alternativesAvailable.set(false);
@@ -194,6 +207,7 @@ export class RecipeService {
       }
       if (error) throw error;
       if (withAlternatives) this.alternativesChecked = true;
+      if (withTools) this.toolsChecked = true;
       cards.push(...this.mapCardRows(data ?? []));
     }
     return cards;
@@ -231,6 +245,7 @@ export class RecipeService {
       return this.fetchRecipeFromServer(id, generation);
     }
     if (!error && withAlternatives) this.alternativesChecked = true;
+    if (!error && data) { this.toolsChecked = true; this.toolsAvailable.set(Object.hasOwn(data, 'tools')); }
     if (generation !== (this.detailGenerations.get(id) ?? 0)) return this.removedIds.has(id) ? null : this.loadRecipe(id);
     if (error) throw error;
     const recipe = data ? this.mapRows([data])[0] : null;
@@ -309,6 +324,7 @@ export class RecipeService {
       pending: row.pending, mealTypes: row.meal_types ?? [], rating: row.rating,
       fitness: row.fitness, difficulty: row.difficulty ?? undefined,
       cuisineTypes: (row.recipe_cuisine_types ?? []).flatMap(item => item.cuisine_types ? [item.cuisine_types.name] : []),
+      tools: [...(row.tools ?? [])],
       photos: [...(row.recipe_photos ?? [])].sort((a, b) => a.position - b.position).map((photo) => ({
         id: photo.id, storagePath: photo.storage_path, url: this.photoService.publicUrl(photo.storage_path), position: photo.position, altText: photo.alt_text,
       })),
@@ -336,6 +352,11 @@ export class RecipeService {
   }
 
   private async save(id: string | null, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> {
+    if (recipe.tools !== undefined && !this.toolsChecked) {
+      const { error } = await this.supabase.requireClient().from('recipes').select('tools').limit(0);
+      if (error && !missingRecipeTools(error)) throw error;
+      this.toolsChecked = true; this.toolsAvailable.set(!error);
+    }
     if (recipe.ingredientAlternatives !== undefined && !this.alternativesChecked) {
       const { error } = await this.supabase.requireClient().from('recipes').select('id,recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)').limit(0);
       if (error && !missingRecipeAlternatives(error)) throw error;
@@ -349,6 +370,11 @@ export class RecipeService {
         throw new Error('Las alternativas no están disponibles todavía. Aplica la migración 20261201000400_recipe_ingredient_alternatives.sql y recarga la página.');
       }
       payload = withoutAlternatives;
+    }
+    if (!this.toolsAvailable()) {
+      const { tools, ...withoutTools } = payload;
+      if (tools?.length) throw new Error('Las herramientas requieren aplicar la migración 20261204000100_recipe_tools.sql en Supabase y recargar la página.');
+      payload = withoutTools;
     }
     await this.auth.requireEditor();
     const { data, error } = await this.supabase.requireClient().rpc('save_recipe_optimized', { p_id: id, p_recipe: payload });

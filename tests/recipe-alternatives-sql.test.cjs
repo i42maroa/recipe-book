@@ -44,6 +44,47 @@ test('recipe alternatives persist independently and planning uses only the chose
     const planning = async () => (await db.query('select slot,servings,recipes from public.scheduled_meals where owner_id=auth.uid() order by slot')).rows;
     const shopping = async () => (await db.query('select source,id,amount,factor from public.shopping_plan_amounts($1,$1) order by source', [date])).rows;
     await save();
+    await db.exec('reset role');
+    await db.exec(fs.readFileSync('supabase/migrations/20261204000100_recipe_tools.sql', 'utf8'));
+    await db.exec('set role authenticated');
+    const tools = async () => (await db.query('select tools from public.recipes where id=$1', [rid])).rows[0].tools;
+    await t.test('existing recipes have no tools and atomic saves persist or clear multiple tools', async () => {
+      assert.deepEqual(await tools(), []);
+      const saved = await save({ ...base, tools: ['Horno', 'Batidora'] });
+      assert.equal(saved.rows[0].stats_changed, false);
+      assert.deepEqual(await tools(), ['Horno', 'Batidora']);
+      assert.equal((await readAlternatives()).length, 2);
+      await save(base); assert.deepEqual(await tools(), ['Horno', 'Batidora']);
+      const version = (await db.query('select updated_at::text as version from public.recipes where id=$1', [rid])).rows[0].version;
+      await db.query('select public.update_mcp_recipe($1,$2,$3)', [rid, JSON.stringify({ annotations: 'Keep tools' }), version]);
+      assert.deepEqual(await tools(), ['Horno', 'Batidora']);
+      await save({ ...base, tools: [] }); assert.deepEqual(await tools(), []);
+      await save({ ...base, tools: ['Olla a presión'] }); assert.deepEqual(await tools(), ['Olla a presión']);
+    });
+    await db.exec('reset role');
+    await db.exec(fs.readFileSync('supabase/migrations/20261204000200_recipe_tools_catalog.sql', 'utf8'));
+    await db.exec('set role authenticated');
+    await t.test('the reduced tools catalog migrates existing pots and accepts exactly the four requested tools', async () => {
+      assert.deepEqual(await tools(), ['Olla']);
+      await save({ ...base, tools: ['Horno', 'Batidora', 'Sartén', 'Olla'] });
+      assert.deepEqual(await tools(), ['Horno', 'Batidora', 'Sartén', 'Olla']);
+      for (const removed of ['Microondas', 'Olla a presión', 'Robot de cocina']) {
+        await assert.rejects(save({ ...base, tools: [removed] }), error => error.code === '22023');
+      }
+      await save({ ...base, tools: ['Olla'] });
+    });
+    await t.test('invalid tools roll back saves and the column rejects invalid direct writes', async () => {
+      for (const invalid of [null, 'Horno', [null], [2], ['Desconocida'], ['Horno', 'Horno']]) {
+        await assert.rejects(save({ ...base, name: 'Must not save', tools: invalid }), error => error.code === '22023');
+        assert.deepEqual(await tools(), ['Olla']);
+        assert.equal((await db.query('select name from public.recipes where id=$1', [rid])).rows[0].name, base.name);
+      }
+      await assert.rejects(db.query('update public.recipes set tools=$1 where id=$2', [['Unknown'], rid]), error => error.code === '23514');
+      await db.exec('set test.editor=\'false\'');
+      await assert.rejects(save({ ...base, tools: ['Horno'] }), error => error.code === '42501');
+      await db.exec('set test.editor=\'true\'');
+      assert.deepEqual(await tools(), ['Olla']);
+    });
     await t.test('alternative quantities and order persist without changing the original or its importance', async () => {
       assert.deepEqual((await readAlternatives()).map(row => [row.alternative_ingredient_id, Number(row.amount_value), row.amount_unit]), [[oat, 200, 'ml'], [yogurt, 150, 'g']]);
       assert.equal((await db.query('select role from public.recipe_ingredients where recipe_id=$1 and ingredient_id=$2', [rid, milk])).rows[0].role, 'secondary');

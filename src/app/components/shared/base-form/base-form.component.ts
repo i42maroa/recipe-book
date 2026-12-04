@@ -1,4 +1,4 @@
-﻿import { cuisineFlag, ingredientCategoryLabel } from '../../../utils/recipe-display.utils';
+﻿import { recipeToolIcon, cuisineFlag, ingredientCategoryLabel } from '../../../utils/recipe-display.utils';
 import { AsyncPipe } from '@angular/common';
 import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -25,6 +25,7 @@ import { groupIngredients, selectedIngredients } from '../../../utils/ingredient
 import { RECIPE_INGREDIENT_ROLES, groupRecipeIngredients, recipeIngredientRole } from '../../../utils/recipe-ingredients.utils';
 import { RecipeIngredientAlternative } from '../../../models/recipe.model';
 import { IngredientAlternativesEditorComponent } from '../../ingredient-alternatives-editor/ingredient-alternatives-editor.component';
+import { RECIPE_TOOLS, RecipeTool } from '../../../models/recipe.model';
 
 interface IngredientGroup { category: IngredientCategory; ingredients: Ingredient[] }
 
@@ -34,6 +35,7 @@ interface IngredientGroup { category: IngredientCategory; ingredients: Ingredien
   styleUrl: './base-form.component.css'
 })
 export class BaseFormComponent implements OnInit {
+  readonly toolIcon = recipeToolIcon;
   @Input() formType: BaseFormType = 'recipe';
   @Input() savingRecipe = false;
   readonly savingIngredient = signal(false);
@@ -91,6 +93,7 @@ export class BaseFormComponent implements OnInit {
   readonly mealTypes = RECIPE_MEAL_TYPES;
   readonly ratingOptions = Array.from({ length: 10 }, (_, index) => index + 1);
   readonly cuisineTypes: CuisineType[] = ['Española', 'Italiana', 'Mexicana', 'Japonesa', 'China', 'India', 'Francesa', 'Peruana', 'Árabe', 'Otra'];
+  readonly tools = RECIPE_TOOLS;
   cuisineFlag(cuisine: CuisineType): string { return cuisineFlag(cuisine); }
   readonly difficulties = RECIPE_DIFFICULTIES;
   readonly categories: IngredientCategory[] = [...INGREDIENT_CATEGORIES];
@@ -124,6 +127,7 @@ export class BaseFormComponent implements OnInit {
     }),
   );
   readonly recipeForm = this.fb.nonNullable.group({
+    tools: this.fb.nonNullable.control<RecipeTool[]>([]),
     name: ['', [Validators.required, Validators.pattern(/\S/)]], ingredientIds: this.fb.nonNullable.control<string[]>([]),
     ingredientRoles: this.fb.nonNullable.control<Record<string, RecipeIngredientRole>>({}),
     ingredientAlternatives: this.fb.nonNullable.control<Record<string, RecipeIngredientAlternative[]>>({}),
@@ -207,6 +211,7 @@ export class BaseFormComponent implements OnInit {
         steps: this.recipeToEdit.steps.join('\n'),
         pending: this.recipeToEdit.pending ? 'yes' : 'no',
         cuisineTypes: this.recipeToEdit.cuisineTypes ?? [],
+        tools: [...(this.recipeToEdit.tools ?? [])],
         annotations: this.recipeToEdit.annotations ?? '',
         fitness: this.recipeToEdit.fitness ?? false,
       });
@@ -331,6 +336,12 @@ export class BaseFormComponent implements OnInit {
   categoryLabel(category: IngredientCategory): string { return ingredientCategoryLabel(category); }
   hasMealType(type: MealType): boolean { return this.recipeForm.controls.mealTypes.value.includes(type); }
   hasCuisineType(type: CuisineType): boolean { return this.recipeForm.controls.cuisineTypes.value.includes(type); }
+  hasTool(tool: RecipeTool): boolean { return this.recipeForm.controls.tools.value.includes(tool); }
+  toggleTool(tool: RecipeTool): void {
+    const selected = this.recipeForm.controls.tools.value;
+    this.recipeForm.controls.tools.setValue(selected.includes(tool) ? selected.filter(value => value !== tool) : [...selected, tool]);
+    this.recipeForm.controls.tools.markAsDirty();
+  }
   toggleCuisineType(type: CuisineType): void {
     const selected = this.recipeForm.controls.cuisineTypes.value;
     this.recipeForm.controls.cuisineTypes.setValue(selected.includes(type) ? selected.filter((value) => value !== type) : [...selected, type]);
