@@ -9,18 +9,30 @@
     <button class="floating-add-button" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
   }
 
-  <div class="recipe-stats" [attr.aria-busy]="loading.isLoading('recipe-stats')">
-    <article class="saved-stat" role="button" tabindex="0" (click)="showAllRecipes()" (keydown.enter)="showAllRecipes()" (keydown.space)="$event.preventDefault(); showAllRecipes()" aria-label="Mostrar todas las recetas"><span class="stat-icon stat-green"><app-icon name="recipes" /></span><div>@if (loading.isLoading('recipe-stats')) { <app-skeleton class="stat-skeleton" variant="title" /> } @else { <strong>{{ statsError() ? '—' : (recipeCount$ | async) }}</strong> }<small>Recetas guardadas</small></div></article>
-    <article class="pending-stat" [attr.aria-pressed]="statusFilter.value === 'pending'" role="button" tabindex="0" (click)="showPendingRecipes()" (keydown.enter)="showPendingRecipes()" (keydown.space)="$event.preventDefault(); showPendingRecipes()" aria-label="Filtrar las recetas por probar"><span class="stat-icon stat-peach"><app-icon name="pending" /></span><div>@if (loading.isLoading('recipe-stats')) { <app-skeleton class="stat-skeleton" variant="title" /> } @else { <strong>{{ statsError() ? '—' : (pendingCount$ | async) }}</strong> }<small>Por probar</small></div></article>
-  </div>
-  @if (loading.isLoading('recipe-stats')) { <p class="loading-status" role="status">Cargando los contadores de recetas…</p> }
-
-  @if (statsError()) { <p role="alert">No se pudieron cargar los contadores. <button type="button" (click)="retryStats()">Reintentar</button></p> }
+  @if (auth.canEdit()) {
+    <div class="recipe-stats" [attr.aria-busy]="loading.isLoading('recipe-stats')">
+      @if (stats$ | async; as stats) {
+        @for (stat of statusStats; track stat.value) {
+          <button type="button" [attr.aria-pressed]="statusFilter.value === stat.value" aria-controls="recipe-results" (click)="showRecipes(stat.value)">
+            <span [class]="'stat-icon ' + stat.tone"><app-icon [name]="stat.icon" /></span>
+            <span class="stat-content">
+              @if (loading.isLoading('recipe-stats')) { <app-skeleton class="stat-skeleton" variant="title" /> }
+              @else { <strong>{{ statsError() ? '—' : stats[stat.value] }}</strong> }
+              <small>{{ stat.label }}</small>
+            </span>
+          </button>
+        }
+      }
+    </div>
+    @if (loading.isLoading('recipe-stats')) { <p class="loading-status" role="status">Cargando los contadores de recetas…</p> }
+    @if (statsError()) { <p role="alert">No se pudieron cargar los contadores. <button type="button" (click)="retryStats()">Reintentar</button></p> }
+  }
   <div class="recipe-list-header">
-    <h2>Tu colección</h2>     
+    <h2>El recetario</h2>
   </div>
 
   <app-recipe-filters [search]="search" [sort]="sortFilter" [mealType]="mealTypeFilter" [difficulty]="difficultyFilter" [status]="statusFilter" [ingredientIds]="ingredientFilter" />
+  @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }
 
   @if (page$ | async; as page) {
   @if (page.error && page.items.length === 0) {
@@ -29,7 +41,11 @@
   @if (page.loading) { <p class="loading-status" role="status">Cargando recetas…</p> }
   <div class="recipe-grid" [attr.aria-busy]="page.loading" id="recipe-results">
     @for (recipe of page.items; track recipe.id; let index = $index) {
-      <app-recipe-card [recipe]="recipe" [priority]="index < 2" [ingredientFilterIds]="ingredientFilter.value" (selected)="showRecipe($event)"></app-recipe-card>
+      <app-recipe-card [recipe]="recipe" [priority]="index < 2" [ingredientFilterIds]="ingredientFilter.value"
+        [showFavorite]="!!auth.user() && recipe.status === 'published' && community.preference(recipe.id).favorite" [favorite]="!!auth.user() && community.preference(recipe.id).favorite"
+        [favoriteDisabled]="!!auth.user() && (!preferencesReady() || community.busy())" (favoriteToggled)="togglePreference($event, 'favorite')"
+        [pending]="!!auth.user() && community.preference(recipe.id).to_cook"
+        (selected)="showRecipe($event)"></app-recipe-card>
     }
     @if (page.loading) {
       @for (placeholder of [0, 1, 2, 3, 4, 5]; track placeholder) { <app-skeleton variant="recipe-card" /> }

@@ -40,8 +40,3 @@
   min-width: 137px;
   margin-bottom: 3px;
 }
-.session-signout:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-.session-signout { min-height: 44px; padding: 0 8px; gap: 6px; }

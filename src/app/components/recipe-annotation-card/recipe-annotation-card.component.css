@@ -1,0 +1,9 @@
+:host { display: block; }
+.annotation-card { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 16px; margin: 14px 0; padding: 20px; border: 0; border-left: 3px solid var(--color-secondary); border-radius: 0 7px 7px 0; background: var(--color-surface-soft); }
+.annotation-text { min-width: 0; }
+.annotation-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.annotation-author { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--color-border); text-align: center; }
+.annotation-author strong { max-width: 100%; color: var(--color-primary); font-size: 11px; overflow-wrap: anywhere; }
+.author-avatar { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface-soft); color: var(--color-text-secondary); }
+.author-avatar app-icon { width: 18px; height: 18px; }
+@media (max-width: 460px) { .annotation-card { grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; padding: 16px; } .annotation-author { padding-left: 10px; } .author-avatar { width: 32px; height: 32px; } }

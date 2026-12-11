@@ -1,6 +1,6 @@
 # Configurar Supabase
 
-Para instalar o actualizar, comienza por [las dos migraciones activas](#1-aplicar-las-migraciones). El esquema consolidado ya incluye las funcionalidades descritas a continuación.
+Para instalar o actualizar, comienza por [las tres migraciones activas](#1-aplicar-las-migraciones). El esquema consolidado ya incluye las funcionalidades descritas a continuación.
 
 ## Herramientas necesarias de las recetas
 
@@ -14,23 +14,19 @@ Mientras la columna no está disponible, los listados y las tarjetas reintentan 
 
 ## Acceso
 
-Las recetas, ingredientes, relaciones, pasos y fotos son públicos para consultar. Crear, modificar o eliminar exige una sesión de Supabase Auth y pertenecer a `private.recipe_editors`. Todos los editores gestionan el mismo recetario.
-
-La página `/login` permite entrar con Google o correo y contraseña, comprobar permisos y cerrar sesión. No hay enlaces ni botones hacia `/login` en el resto de la aplicación: escribe el path en el navegador. La protección está en las políticas de la base de datos y Storage.
+Consulta [Perfiles, permisos y publicación](PROFILES.md) para el comportamiento vigente: visitantes ven solo recetas Hechas; miembros gestionan su perfil, preferencias, votos, aportaciones y compra local; administradores editan y planifican. El bucket de fotos es privado y se utilizan enlaces firmados. La navegación incluye acceso al registro y al perfil.
 
 ## 1. Aplicar las migraciones
 
-Hay dos migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
+Hay tres migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
 
-- **Proyecto nuevo:** ejecuta [20261211000000_baseline.sql](supabase/migrations/20261211000000_baseline.sql) y después [20261211000100_remove_inventory.sql](supabase/migrations/20261211000100_remove_inventory.sql). La primera instala el esquema final, sus permisos, RLS y el bucket de fotos, sin crear inventario. La segunda mantiene el mismo resultado.
-- **Proyecto existente actualizado hasta las herramientas de recetas:** ejecuta únicamente la retirada del inventario si sigue pendiente. Conserva recetas, ingredientes, fotos, usuarios y planes. Si ya está aplicada, no hace falta ejecutar SQL por esta consolidación.
-- **Proyecto antiguo incompleto:** aplica solo los cambios que falten desde [supabase/history/](supabase/history/README.md), en orden, antes de retirar el inventario.
+- **Esta base existente, actualizada hasta la 005:** ejecuta [20261211010100_logic_fixes.sql](supabase/migrations/20261211010100_logic_fixes.sql) si falta y después [20261211010200_legacy_recipe_annotations.sql](supabase/migrations/20261211010200_legacy_recipe_annotations.sql). Esta última importa las notas como aportaciones de @marinerito y no repite notas ya migradas.
+- **Proyecto vacío:** ejecuta [20261211010000_baseline.sql](supabase/migrations/20261211010000_baseline.sql) y después las migraciones 101 y 102 en orden. La instalación completa ya contiene las definiciones actuales; la importación no requiere que exista @marinerito mientras no haya notas antiguas pendientes.
+- **Proyecto antiguo incompleto:** aplica únicamente los archivos históricos pendientes antes de la actualización vigente.
 
-No ejecutes la instalación inicial sobre una base con tablas existentes. No añade usuarios al grupo de editores ni configura clientes OAuth; esos pasos se realizan después.
+No ejecutes la instalación completa sobre tablas existentes. Las seis migraciones anteriores se conservan sin cambios en [el archivo del 11 de diciembre](supabase/history/20261211/README.md). La consolidación no modifica el esquema ni el historial remoto. Esta revisión no ha ejecutado la nueva actualización en Supabase.
 
-Si utilizas Supabase CLI, revisa y reconcilia su historial antes del siguiente despliegue, según [la guía de migraciones](supabase/README.md#historial-de-supabase-cli). Esta tarea no ha modificado el proyecto remoto.
-
-Las secciones por funcionalidad que siguen describen la evolución anterior. Sus archivos enlazados en `history/` sirven para actualizar instalaciones antiguas, no son pasos adicionales para una instalación nueva.
+Las secciones sobre migraciones históricas sirven para instalaciones antiguas incompletas; sus cambios ya están incluidos en la instalación vigente.
 
 ## 2. Configurar Google
 
@@ -58,7 +54,7 @@ Referencias oficiales: [Login con Google](https://supabase.com/docs/guides/auth/
 
 ## 3. Crear cuentas y autorizar editores
 
-Para Google, entra una primera vez desde `/login` y localiza el usuario creado en **Authentication → Users**. Para correo y contraseña, puedes crear la cuenta desde **Authentication → Users → Add user**, con correo confirmado y contraseña, y habilitar el proveedor Email. El front no tiene formulario de registro ni de recuperación de contraseña.
+Para Google, entra una primera vez desde `/login` y localiza el usuario creado en **Authentication → Users**. Para correo y contraseña, el formulario de registro de `/login` pide nombre público, @usuario único, correo y contraseña. Habilita el proveedor Email y configura la confirmación de correo en Supabase; el enlace vuelve a `/login`. El front no incluye recuperación de contraseña.
 
 Desde SQL Editor, busca el UUID del usuario:
 
@@ -76,7 +72,7 @@ values ('00000000-0000-0000-0000-000000000000'::uuid)
 on conflict (user_id) do nothing;
 ```
 
-Usa el UUID de la cuenta que aparece realmente al entrar. Después pulsa **Comprobar permisos** en `/login` o recarga la página. No necesitas añadir roles a JWT, `user_metadata` ni listas de correos al código Angular. Ni los usuarios autorizados pueden gestionar miembros desde la API pública.
+Usa el UUID de la cuenta que aparece realmente al entrar. Después recarga la página para comprobar sus permisos. No necesitas añadir roles a JWT, `user_metadata` ni listas de correos al código Angular. Los administradores pueden gestionar roles desde `/profile/users`; las cuentas registradas no pueden concederse permisos.
 
 Para ver los miembros:
 
@@ -110,17 +106,9 @@ Ejecuta `npm install` si faltan dependencias y `npm start`. La CLI instalada req
 
 ## 5. Comprobar el resultado
 
-| Caso | Consulta de recetas y fotos | Crear, editar, puntuar, borrar o subir fotos |
-| --- | --- | --- |
-| Sin sesión | Permitida | Denegado |
-| Con sesión, fuera del grupo | Permitida | Denegado |
-| Con sesión y dentro del grupo | Permitida | Permitido |
+Comprueba con tres sesiones reales: visitante, miembro y administrador. El visitante debe ver solo Hechas y no poder obtener borradores ni sus fotos; el miembro solo debe modificar su perfil, preferencias y aportaciones; el administrador debe editar, publicar con foto, planificar y moderar. Verifica los datos también mediante la API, no solo ocultando botones.
 
-Comprueba que abrir `/login` directamente funciona y que no existe ningún enlace hacia esa ruta. Prueba Google con una cuenta permitida por el consentimiento OAuth. Autoriza su UUID en SQL y comprueba la edición. Retira el UUID y comprueba que la siguiente escritura falla. Prueba también las RPC `save_recipe` y `save_ingredient`, relaciones de receta y operaciones de Storage; no basta con comprobar que los botones están ocultos.
-
-Una actualización o borrado rechazado por RLS puede afectar cero filas sin devolver error. Confirma que no cambió el dato. Las inserciones no autorizadas deben fallar. No compruebes RLS con el rol administrador de SQL Editor ni con `service_role`: tienen privilegios elevados. Usa peticiones de navegador con la clave pública y las sesiones de cada caso.
-
-Al añadir tablas, vistas, RPC o buckets, configura sus permisos expresamente. La migración cubre las tablas listadas que existan al ejecutarla; no aplica políticas automáticamente a futuras tablas.
+Comprueba desde dos cuentas el aislamiento de preferencias y compra local. No pruebes RLS como administrador de SQL Editor ni con `service_role`. Las pruebas locales se describen en [PROFILES.md](PROFILES.md).
 
 ## Comidas privadas por fecha
 
@@ -136,13 +124,9 @@ Comprueba con sesiones reales de dos editores que puedan consultar y guardar sus
 
 ## Lista de la compra
 
-Antes de desplegar la página **Compra**, ejecuta [20261020000400_shopping_lists.sql](supabase/history/20261020000400_shopping_lists.sql) en **SQL Editor → New query**, después de las anteriores. Si ya están aplicadas, solo necesitas esta nueva migración. No se ha ejecutado contra Supabase remoto desde el repositorio.
+La lista actual vive exclusivamente en `localStorage`, con guardado automático por cuenta y navegador. Cualquier cuenta registrada puede usarla. No se guarda ni carga una lista desde Supabase. Los administradores pueden calcular ingredientes consultando su planificación mediante `shopping_plan_amounts`.
 
-Crea `shopping_lists`, con una fila privada por usuario, y las RPC `save_shopping_list(jsonb,bigint)` y `shopping_ingredients_from_plan(date,date)`. Ambas requieren sesión y permiso de editor y usan `SECURITY INVOKER`; no reciben un propietario arbitrario. RLS impide consultar o modificar listas ajenas. El guardado valida los elementos y compara la versión esperada para evitar reemplazar cambios de otra pestaña o dispositivo.
-
-El cálculo usa únicamente las comidas guardadas del usuario entre ambas fechas incluidas. Cuenta ingredientes directos por aparición de receta, sin calcular cantidades ni expandir elaboraciones. La lista guardada conserva una instantánea de nombres y categorías. Compartir envía texto desde el navegador, sin hacer pública la tabla.
-
-Las diez pruebas SQL locales validan las migraciones reales de compra y categorías en PostgreSQL/WASM con identidades de prueba. Tras aplicarlas, comprueba con dos sesiones reales que cada editor conserva su propia lista y que anónimos o usuarios sin permiso no pueden acceder. Si falta la migración inicial de compra, la página mostrará el archivo que debe aplicarse.
+La migración de perfiles elimina `shopping_lists` y `save_shopping_list`. Comparte o exporta las listas anteriores antes de aplicarla si quieres conservarlas. No hay conversión automática ni sincronización entre dispositivos. Consulta [PROFILES.md](PROFILES.md).
 
 ## Añadir una receta a Planificación desde su detalle
 
@@ -210,6 +194,6 @@ La generación de compra ajusta cantidades a los comensales y al modo de prepara
 
 ## Retirada del inventario
 
-Aplica [20261211000100_remove_inventory.sql](supabase/migrations/20261211000100_remove_inventory.sql) después de las migraciones anteriores y antes de desplegar esta versión. Elimina las existencias actuales y archivadas, lugares, congeladores, comprobantes de compra y sus RPC, sin guardar una copia. Retira los vínculos de los planes conservando sus recetas, orden, comensales, modos y alternativas. La generación de compra incluye todos los platos y los planes rechazan nuevos campos de inventario.
+Aplica [20261211000100_remove_inventory.sql](supabase/history/20261211/20261211000100_remove_inventory.sql) después de las migraciones anteriores y antes de desplegar esta versión. Elimina las existencias actuales y archivadas, lugares, congeladores, comprobantes de compra y sus RPC, sin guardar una copia. Retira los vínculos de los planes conservando sus recetas, orden, comensales, modos y alternativas. La generación de compra incluye todos los platos y los planes rechazan nuevos campos de inventario.
 
 La interfaz y el MCP dejan de ofrecer esta funcionalidad; actualiza también las herramientas del cliente MCP. La prueba tests/remove-inventory-sql.test.cjs ejecuta la transición con datos en PostgreSQL local. La migración no se ha aplicado al proyecto remoto desde esta tarea.

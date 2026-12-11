@@ -10,6 +10,8 @@ Si la herramienta aparece pero no guarda, comprueba también la función SQL. En
 
 La versión 0.5.0 retira las dos herramientas de inventario. Requiere desplegar el servidor, actualizar las herramientas del cliente y aplicar `20261211000100_remove_inventory.sql`, que elimina su almacenamiento y permite guardar los días migrados. Las diez herramientas restantes conservan sus permisos.
 
+La versión 0.6.0 requiere además `20261211000200_profiles_publication.sql`. Las consultas públicas devuelven solo Hechas; los administradores también pueden consultar borradores y recetas Por probar. `create_recipe` usa `status: draft` por defecto y permite recetas incompletas. `update_recipe` utiliza `status` (draft/testing/published) y la versión exacta. Publicar requiere ingredientes, pasos, comensales y una foto final subida desde la web. Las puntuaciones y preferencias son personales y se gestionan en la web. Actualiza las definiciones de herramientas después del despliegue. Ver [PROFILES.md](PROFILES.md).
+
 ## Arquitectura
 
 Angular continúa conectado directamente a Supabase. El endpoint `/mcp` añade una vía de acceso con el SDK oficial de MCP para TypeScript, Streamable HTTP y compatibilidad con clientes de protocolo 2025 y 2026. Se crea un cliente de Supabase por petición; los clientes autenticados envían el JWT del usuario a la API de datos y conservan RLS. No se usa `service_role`.
@@ -24,14 +26,14 @@ Las funciones usan `api/tsconfig.json`, que hereda la configuración NodeNext de
 | --- | --- | --- |
 | `search_recipes` | Público | Nombre, ingredientes, estado, dificultad y tipo. Paginación de hasta 50 resultados. |
 | `get_recipe` | Público | Ingredientes, cantidades, pasos ordenados y enlace a la receta. |
-| `update_recipe` | Editor autenticado | Modifica una receta existente con cambios parciales y la versión obtenida de `get_recipe`. Conserva los campos omitidos y las fotos. |
+| `update_recipe` | Administrador autenticado | Modifica una receta existente con cambios parciales y la versión obtenida de `get_recipe`. Conserva los campos omitidos y las fotos. |
 | `search_ingredients` | Público | Ingredientes existentes con ID, categoría, medida base y equivalencia por unidad. |
 | `get_ingredient` | Público | Detalle del ingrediente, componentes, cantidades y versión exacta para editar. |
-| `create_ingredient` | Editor autenticado | Crea un ingrediente con nombre, categoría, medida base y componentes opcionales; el servidor genera su ID. |
-| `update_ingredient` | Editor autenticado | Edita solo los campos enviados y comprueba la versión de `get_ingredient`. Conserva los componentes y cantidades omitidos. |
-| `create_recipe` | Editor autenticado | Crea una receta compartida mediante `save_recipe_optimized`, con `p_id = null`. |
-| `get_daily_plan` | Editor autenticado | Devuelve fecha, comidas y una versión del día privado del usuario. |
-| `save_daily_plan` | Editor autenticado | Reemplaza el día completo en una transacción y comprueba la versión anterior. |
+| `create_ingredient` | Administrador autenticado | Crea un ingrediente con nombre, categoría, medida base y componentes opcionales; el servidor genera su ID. |
+| `update_ingredient` | Administrador autenticado | Edita solo los campos enviados y comprueba la versión de `get_ingredient`. Conserva los componentes y cantidades omitidos. |
+| `create_recipe` | Administrador autenticado | Crea una receta compartida mediante `save_recipe_optimized`, con `p_id = null`. |
+| `get_daily_plan` | Administrador autenticado | Devuelve fecha, comidas y una versión del día privado del usuario. |
+| `save_daily_plan` | Administrador autenticado | Reemplaza el día completo en una transacción y comprueba la versión anterior. |
 
 Las escrituras y los datos privados requieren OAuth. Las herramientas indican su esquema de autorización y sus efectos; las llamadas privadas sin sesión devuelven el desafío `mcp/www_authenticate` que permite al cliente iniciar la conexión. Un token incorrecto recibe HTTP 401 con `WWW-Authenticate`.
 
@@ -131,7 +133,7 @@ Las pruebas ejecutan llamadas reales al SDK MCP, verifican una firma JWT con JWK
 
 ## Reglas de esta primera versión
 
-- La creación acepta ingredientes ya existentes, cantidades válidas y pasos; no crea ingredientes ni sube fotografías. El estado predeterminado es pendiente y los comensales predeterminados son 2. Las cantidades reutilizan las reglas de medidas de la aplicación; Supabase vuelve a validarlas al guardar.
+- La creación utiliza ingredientes existentes y cantidades válidas; puede guardar borradores sin ingredientes ni pasos. No sube fotografías. El estado predeterminado es Creada (`draft`) y los comensales predeterminados son 2. Las cantidades reutilizan las reglas de medidas de la aplicación; Supabase vuelve a validarlas al guardar.
 - La edición requiere consultar `get_recipe` y enviar `update_recipe` con `id`, `expectedVersion` (copia exacta de `version`, sin redondear la fecha) y `changes`. Solo se modifican los campos presentes. `ingredientIds`, `steps`, `mealTypes` y `cuisineTypes` reemplazan sus listas completas. `ingredientAmounts` modifica únicamente las cantidades indicadas y admite `null` para eliminar una cantidad. Si cambias los ingredientes, conserva en `ingredientIds` los que no quieras quitar. Los ingredientes nuevos deben existir previamente. Cambiar `servings` no escala automáticamente las cantidades. La operación no crea recetas ausentes, no modifica fotos ni admite cambiar el ID. Mantiene las medidas históricas y sus equivalencias cuando no se cambian. Un `CONFLICT` exige consultar de nuevo antes de guardar; una respuesta perdida exige comprobar la receta antes de repetir la edición.
 - Para crear un ingrediente del catálogo busca primero posibles duplicados y usa `create_ingredient` con `name`, `category` y `baseUnit` (`g` o `ml`; las especias usan gramos). `unitQuantity` indica el contenido de una unidad en la medida base y se omite o envía como `null` cuando no hay equivalencia. `derivedFromIds` y `derivedFromAmounts` permiten indicar componentes existentes y cantidades de una elaboración; sus medidas se validan en Supabase. El ID lo genera el servidor.
 - Para editar el catálogo consulta `get_ingredient` y envía `update_ingredient` con su `id`, la `version` exacta como `expectedVersion` y los campos solicitados en `changes`. Los campos omitidos se conservan. `derivedFromIds` reemplaza la lista completa de componentes; `[]` la vacía. `derivedFromAmounts` modifica solo las cantidades indicadas y `null` elimina una cantidad. `unitQuantity: null` desactiva unidades. Cambiar únicamente nombre, categoría o medidas conserva las cantidades y equivalencias históricas de los componentes. Ante `CONFLICT` vuelve a consultar. Ante una respuesta incierta busca o consulta antes de repetir la escritura. Si falta la función de edición, el MCP devuelve `MIGRATION_REQUIRED` con el nombre de la migración necesaria.

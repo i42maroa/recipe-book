@@ -46,8 +46,9 @@ export class FormService {
     this.saving.set(true);
     const wasEditing = !!state?.recipeToEdit;
     const { photos, photoFiles, ...recipeValue } = value;
-    const pending = value.pending === 'yes';
-    const recipe = { ...recipeValue, pending, rating: pending ? null : value.rating };
+    const status = value.pending as import('../models/recipe.model').RecipeStatus;
+    const pending = status !== 'published';
+    const recipe = { ...recipeValue, status, pending, rating: null };
     const photoChanges = { originalPhotos: state?.recipeToEdit?.photos ?? [], retainedPhotos: photos, files: photoFiles };
     try {
       if (state?.recipeToEdit) await this.recipes.update(state.recipeToEdit.id, recipe, photoChanges);

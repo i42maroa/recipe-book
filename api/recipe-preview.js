@@ -13,7 +13,7 @@ function renderPreview(html, recipe, config, id) {
     recipe.servings > 0 ? `${recipe.servings} comensales` : '', recipe.difficulty || '',
     'Consulta los ingredientes y la preparación en Laurel.'].filter(Boolean).join(' · ');
   const photo = [...(recipe.recipe_photos || [])].sort((a, b) => a.position - b.position)[0];
-  const image = photo ? `${config.supabaseUrl}/storage/v1/object/public/recipe-photos/${photo.storage_path.split('/').map(encodeURIComponent).join('/')}`
+  const image = photo?.signedUrl ? photo.signedUrl
     : new URL('/assets/brand/social-preview.png', config.publicSiteUrl).href;
   const alt = photo?.alt_text || recipe.name;
   // Replace, rather than duplicate, the generic metadata. Keep Angular's built scripts intact.
@@ -22,7 +22,7 @@ function renderPreview(html, recipe, config, id) {
     .replace(/\s*<link\b[^>]*rel="canonical"[^>]*>/gi, '');
   const properties = { 'og:type': 'article', 'og:site_name': 'Laurel', 'og:locale': 'es_ES',
     'og:url': url, 'og:title': title, 'og:description': description, 'og:image': image, 'og:image:alt': alt };
-  if (!photo) Object.assign(properties, { 'og:image:width': '1200', 'og:image:height': '630', 'og:image:type': 'image/png' });
+  if (!photo?.signedUrl) Object.assign(properties, { 'og:image:width': '1200', 'og:image:height': '630', 'og:image:type': 'image/png' });
   const names = { description, 'twitter:card': 'summary_large_image', 'twitter:title': title,
     'twitter:description': description, 'twitter:image': image, 'twitter:image:alt': alt };
   const tags = [
@@ -43,6 +43,7 @@ function createHandler({ loadResources, fetchRecipe = fetch }) {
       try {
         const query = new URL('/rest/v1/recipes', config.supabaseUrl);
         query.searchParams.set('id', `eq.${id.toLowerCase()}`);
+        query.searchParams.set('status', 'eq.published');
         query.searchParams.set('select', 'name,minutes,servings,difficulty,recipe_photos(storage_path,position,alt_text)');
         query.searchParams.set('limit', '1');
         const result = await fetchRecipe(query, {
@@ -51,8 +52,18 @@ function createHandler({ loadResources, fetchRecipe = fetch }) {
         if (!result.ok) throw new Error('Recipe preview unavailable');
         const recipes = await result.json();
         if (recipes[0]) {
+          const photo = [...(recipes[0].recipe_photos || [])].sort((a, b) => a.position - b.position)[0];
+          if (photo) {
+            try {
+              const signed = await fetchRecipe(new URL('/storage/v1/object/sign/recipe-photos/' + photo.storage_path.split('/').map(encodeURIComponent).join('/'), config.supabaseUrl), {
+                method: 'POST', headers: { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expiresIn: 3600 }), signal: AbortSignal.timeout(4000),
+              });
+              if (signed.ok) { const data = await signed.json(); if (typeof data.signedURL === 'string') photo.signedUrl = new URL('/storage/v1' + data.signedURL, config.supabaseUrl).href; }
+            } catch { /* The generic image is available when Storage cannot authorize a preview. */ }
+          }
           body = renderPreview(html, recipes[0], config, id);
-          cache = 'public, max-age=0, s-maxage=60';
+          cache = 'no-store';
         }
       } catch {
         // A preview lookup failure must not prevent Angular from loading the recipe.

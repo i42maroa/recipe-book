@@ -1,0 +1,18 @@
+<section class="profile-page">
+  <header><p class="eyebrow">TUS DATOS</p><h1>Editar perfil</h1></header>
+  @if (loading()) { <p role="status">Cargando tu perfil…</p> }
+  @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" [disabled]="saving()" (click)="load()">Recargar perfil</button></p> }
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  <form class="profile-form" (submit)="$event.preventDefault(); save()">
+    <fieldset [disabled]="loading() || saving()">
+      <label for="profile-name">Nombre<input id="profile-name" [formControl]="name" maxlength="80" autocomplete="name" aria-describedby="profile-name-help"></label>
+      <small id="profile-name-help">Este es el nombre que aparece en tu perfil y en tus anotaciones.</small>
+      @if (name.touched && name.invalid) { <small class="notice">Indica un nombre de hasta 80 caracteres.</small> }
+      <label for="profile-username">Nombre de usuario</label>
+      <div class="username-input"><span aria-hidden="true">@</span><input id="profile-username" [formControl]="username" minlength="3" maxlength="40" autocomplete="username" autocapitalize="none" [spellcheck]="false" aria-describedby="profile-username-help"></div>
+      <small id="profile-username-help">Entre 3 y 40 letras, números o guiones bajos. Debe ser único y se guarda en minúsculas.</small>
+      @if (username.touched && username.invalid) { <small class="notice">Revisa el formato del nombre de usuario.</small> }
+      <button type="submit" class="primary" [disabled]="name.invalid || username.invalid">{{ saving() ? 'Guardando…' : 'Guardar cambios' }}</button>
+    </fieldset>
+  </form>
+</section>

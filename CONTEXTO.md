@@ -1,12 +1,14 @@
 # Contexto del proyecto
 
-Laurel gestiona recetas e ingredientes compartidos, planificación diaria y semanal y listas de compra privadas. Angular consulta Supabase directamente con RLS; el MCP permite consultar y editar recetas e ingredientes y gestionar la planificación diaria con OAuth.
+Laurel gestiona recetas e ingredientes compartidos, planificación diaria y semanal y listas de compra locales por cuenta y navegador. Angular consulta Supabase directamente con RLS; el MCP permite consultar y editar recetas e ingredientes y gestionar la planificación diaria con OAuth.
 
 Actualizado el 11 de diciembre de 2026. Este documento describe lo implementado en el repositorio y las decisiones vigentes. Las migraciones de Supabase y la publicación de cada versión en Vercel se realizan por separado; este documento no confirma su estado remoto.
 
 La retirada del inventario requiere aplicar `20261211000100_remove_inventory.sql` antes de desplegar esta versión. Elimina las existencias y sus archivos históricos, conservando las recetas de los planes. Los detalles de aplicación están en [SUPABASE.md](SUPABASE.md).
 
-Las migraciones activas se han consolidado en dos archivos: instalación inicial con el esquema actual y actualización para retirar el inventario. El histórico original está en `supabase/history/` y las instrucciones para proyectos nuevos o existentes en [supabase/README.md](supabase/README.md). La consolidación local no modifica la base remota ni su historial de migraciones.
+Hay tres migraciones activas: `20261211010000_baseline.sql`, instalación completa para proyectos vacíos; `20261211010100_logic_fixes.sql`, correcciones para esta base ya migrada hasta la 005; y `20261211010200_legacy_recipe_annotations.sql`, importación de las notas antiguas como aportaciones de @marinerito. El histórico original está en `supabase/history/` y la consolidación anterior en `supabase/history/20261211/`. Las instrucciones están en [supabase/README.md](supabase/README.md). La consolidación local no modifica la base remota ni su historial.
+
+La funcionalidad de perfiles, roles y publicación requiere además aplicar `20261211000200_profiles_publication.sql` antes de desplegar. [PROFILES.md](PROFILES.md) detalla migración, estados, permisos, compra local y pruebas.
 
 ## Propósito y estado actual
 
@@ -17,7 +19,7 @@ Las migraciones activas se han consolidado en dos archivos: instalación inicial
 - **Frontend:** Angular 22, componentes standalone, formularios reactivos, signals y RxJS.
 - **Persistencia:** PostgreSQL en Supabase, consultado directamente desde Angular mediante `supabase-js` y la API PostgREST.
 - **Autenticación:** Supabase Auth, con Google y correo/contraseña.
-- **Fotografías:** Supabase Storage, bucket público `recipe-photos`.
+- **Fotografías:** Supabase Storage, bucket privado `recipe-photos`, con enlaces firmados.
 - **Alojamiento configurado:** Vercel, con salida estática en `dist/recetario/browser` y reescritura SPA en `vercel.json`.
 - **Comprobaciones:** Angular CLI, ESLint y pruebas de servicios con `node:test`.
 
@@ -47,7 +49,11 @@ Las migraciones activas se han consolidado en dos archivos: instalación inicial
 | `/planner` | Consulta de las comidas de hoy con tarjetas completas y Editar; si no hay comidas, muestra un contenedor independiente con Planificar Día. El acceso semanal está en el navbar. Exclusiva de editores autenticados. |
 | `/planner/day` | Editor de las comidas de hoy, con breadcrumb Planificación / Día. Exclusiva de editores autenticados. |
 | `/planner/week` | Calendario de siete días desde hoy, navegación por bloques de siete días y guardado por día. Exclusiva de editores autenticados. |
-| `/shopping` | Lista de la compra personal, ingredientes manuales o calculados desde el planning, guardado y texto para compartir. Exclusiva de editores autenticados. |
+| `/shopping` | Compra local con guardado automático para cualquier cuenta registrada; cálculo desde planificación solo para administradores. |
+| `/profile` | Nombre guardado como título y @usuario, con subcategorías en el navbar. |
+| `/profile/edit` | Formulario para editar nombre y @usuario único. |
+| `/profile/interactions` | Tres pestañas: Favoritas, Pendientes y Anotaciones. |
+| `/profile/users` | Directorio de @usuarios, nombres, correos y roles, exclusivo de administradores. |
 | `/login` | Acceso con Google o correo/contraseña y comprobación de permisos. |
 | Cualquier ruta desconocida | Página 404, conservando la URL introducida. |
 
@@ -56,8 +62,8 @@ El componente raíz compone el navbar, el breadcrumb, el `router-outlet`, las no
 - En escritorio, el navbar se presenta como una barra lateral.
 - En tablet y móvil, hasta 1120 px, un botón hamburguesa abre el menú sobre el contenido y ocupa la pantalla completa. Abrirlo no empuja el detalle hacia abajo y bloquea el scroll del fondo.
 - El menú se cierra al navegar o pulsar Escape y contiene el foco del teclado mientras está abierto en estas resoluciones.
-- Las acciones **Editar** y **Eliminar** aparecen en el navbar, en filas separadas bajo las opciones principales, con iconos y solo para editores autorizados cuando hay un detalle cargado. Forman un grupo de edición separado por otra línea horizontal. En el detalle de receta, **Puntuar** aparece encima de ese grupo y abre el formulario de estrellas en el encabezado; en móvil cierra el menú y lleva el foco al formulario.
-- El navbar muestra el usuario conectado y **Cerrar sesión**. En escritorio están en filas diferentes; en tablet y móvil comparten fila.
+- Las acciones **Editar** y **Eliminar** aparecen en el navbar, en filas separadas bajo las opciones principales, con iconos y solo para editores autorizados cuando hay un detalle cargado. Forman un grupo de edición separado por otra línea horizontal. Las puntuaciones personales se gestionan desde el bloque de comunidad del detalle.
+- El acceso al perfil está al pie del navbar, en el lugar del correo, y muestra nombre y correo de la cuenta. **Cerrar sesión** aparece en las acciones del perfil y, al completarse, lleva al listado público de recetas.
 - Se mantienen el breadcrumb y los accesos contextuales entre recetas e ingredientes. Hay accesos flotantes de creación en resoluciones pequeñas para los editores.
 - El acceso del menú se llama **Planificación** y apunta a `/planner`. El calendario semanal está en `/planner/week`, con título **Planificación semanal** y breadcrumb **Planificación / Semanal**. El editor diario está en `/planner/day`, con título **Planificación del día** y breadcrumb **Planificación / Día**. La antigua ruta `/planner/new` no tiene un alias ni redirección configurados y se resuelve como ruta desconocida.
 - **Compra** enlaza con `/shopping` para editores autorizados y tiene su propio breadcrumb. Planificación y Compra son secciones privadas; sus datos y borradores no se comparten con otros editores.
@@ -76,10 +82,10 @@ La página 404 adapta su diseño a móvil, cambia el título del documento y est
 
 El modelo completo `Recipe` contiene identificador, nombre, ingredientes y cantidades, minutos, comensales, pasos ordenados, estado pendiente, tipos de plato, cocinas, valoración, URL de origen, anotaciones, indicador fitness, dificultad y fotografías.
 
-- Son obligatorios el nombre sin espacios vacíos, al menos un ingrediente y el estado pendiente o elaborada.
-- El formulario valida un tiempo positivo cuando se indica, comensales enteros mayores que cero y valoración entera del 1 al 10.
+- Creada (`draft`) solo requiere nombre; Por probar (`testing`) requiere ingredientes, pasos y comensales; Hecha (`published`) requiere además una foto final. Solo Hecha es pública. Las publicaciones antiguas se conservan aunque carezcan de foto.
+- El formulario valida tiempo positivo y comensales enteros. La puntuación entera de 1 a 10 pertenece al usuario y se gestiona por separado.
 - Al crear una receta, el campo **Comensales** aparece con **2** por defecto y puede modificarse. Al editar se conserva el valor guardado, incluido el campo vacío de las recetas antiguas sin comensales indicados.
-- Una receta pendiente se guarda sin valoración. Puntuar desde el detalle la marca como preparada.
+- Puntuar no cambia el estado editorial. Favoritas y pendientes de hacer son preferencias privadas por usuario. El detalle muestra la media pública y su número de votos.
 - Los tipos de plato son `Desayuno`, `Entrante`, `Plato` y `Postre`; se puede seleccionar más de uno.
 - Las dificultades son `Fácil`, `Media` y `Difícil`.
 - La dificultad **Fácil** se muestra con fondo azul claro y texto azul en las tarjetas y el detalle, mediante las variables compartidas `--color-info-soft` y `--color-info`.
@@ -100,12 +106,12 @@ El modelo completo `Recipe` contiene identificador, nombre, ingredientes y canti
 - La consulta filtrada incluye `matched_ingredients:recipe_ingredients(ingredient_id,ingredients(name))` y selecciona en Angular las coincidencias con los IDs del filtro. La RPC mantiene la búsqueda, el orden y la paginación de las recetas en el servidor; solo las etiquetas se calculan en el cliente. No aplicar `.in('matched_ingredients.ingredient_id', ...)`: el proyecto remoto devuelve HTTP 400 / PostgreSQL `42703` (`column pgrst_call.ingredient_id does not exist`) con ese filtro embebido en la RPC. La selección sin ese filtro fue comprobada mediante una consulta pública real y devuelve HTTP 200. Se conserva independiente `recipe_ingredients(count)` para el total de ingredientes, sin cantidades ni detalles completos y sin migración nueva. Las consultas sin filtro de ingredientes mantienen la selección resumida anterior.
 - Se mantiene un mínimo de dos caracteres, una espera de 300 ms y el escape de comodines. Vaciar el buscador elimina la búsqueda.
 - El buscador y **Orden** comparten una fila en escritorio, tablet y móvil. El select **Orden** adapta su ancho al texto seleccionado. Tipo de plato, dificultad y búsqueda por ingredientes con sus etiquetas aparecen siempre debajo, sin botón Filtros ni panel plegable.
-- Un único contenedor con fondo verde suave, borde y esquinas redondeadas reúne el buscador por nombre, el orden y el resto de filtros siempre visibles. Los contadores **Recetas guardadas** y **Por probar** presentan número y texto en la misma fila, alineados por su línea base. **Por probar** mantiene `aria-pressed` para accesibilidad sin resaltado visual de selección.
-- La fila de **Tipo de plato** y **Dificultad** incluye un selector **Estado** con **Todas**, **Hechas** y **Pendientes**. Filtra por `pending` en Supabase y se combina con nombre, ingredientes y los demás criterios. El contador **Por probar** selecciona Pendientes en el mismo control, manteniendo el resto de criterios. **Recetas guardadas** vuelve a Todas: limpia búsqueda, estado, tipo de plato, dificultad e ingredientes, y conserva el orden elegido. Ambos contadores admiten clic, Enter y Espacio.
+- Un único contenedor con fondo verde suave, borde y esquinas redondeadas reúne el buscador por nombre, el orden y el resto de filtros siempre visibles. Solo los administradores ven los tres contadores **Creadas**, **Por probar** y **Hechas**, como botones con `aria-pressed` y resaltado del estado seleccionado.
+- El selector administrativo **Estado** ofrece **Todas**, **Creadas**, **Por probar** y **Hechas**. Filtra por `status` en Supabase y se combina con los otros criterios. Cada contador selecciona su estado, limpia búsqueda, tipo de plato, dificultad e ingredientes y conserva el orden. Los botones admiten clic, Enter y Espacio.
 - El restablecimiento de filtros se procesa en una sola actualización de `RecipeListService`. Se reinician las suscripciones de controles mediante `filtersReset` para cancelar búsquedas que aún estuvieran esperando los 300 ms y evitar consultas intermedias o que reaparezcan filtros antiguos. Si los criterios ya son los mismos, no se fuerza otra consulta.
 - `RecipeFiltersComponent`, en `components/shared/filters/recipe-filters/`, reúne el buscador por nombre, orden compacto, tipo de plato, dificultad, estado e ingredientes en un único contenedor verde adaptable. Los tres selects Tipo de plato, Dificultad y Estado comparten fila. Se reutiliza en el listado principal y al añadir recetas a la planificación diaria o semanal. Recibe controles reactivos de cada pantalla y conserva sus respectivas suscripciones, cancelación y restablecimiento. El selector del planner permite también Todas, Hechas y Pendientes, conserva el estado al reabrirse y mantiene sus criterios, etiquetas y resultados independientes del listado principal. La caché distingue estado y conjuntos de ingredientes sin depender del orden de selección y se limpia al cambiar de cuenta.
 - La ordenación permite más recientes, nombre A–Z, mejor puntuación o menor tiempo.
-- Los contadores muestran el total de recetas guardadas y pendientes del recetario, no el número de resultados de la búsqueda actual. Son acciones de filtrado y se cargan independientemente de las tarjetas.
+- Los contadores administrativos muestran los totales por estado del recetario, no el número de resultados de la búsqueda actual. Se obtienen juntos mediante `get_recipe_stats`, con caché por audiencia. Requieren `20261211000300_recipe_status_stats.sql`; miembros y visitantes no muestran ni solicitan este bloque.
 - `RecipeCard` es un modelo resumido para tarjetas: incluye los campos visibles, el número de ingredientes y los metadatos de fotos. El listado no descarga pasos, cantidades, anotaciones ni URL de origen y no guarda tarjetas como si fueran detalles completos.
 
 ### Conservación del listado al navegar
@@ -128,7 +134,8 @@ Este estado no se guarda en `localStorage` y se pierde al recargar la web. No re
 - El encabezado del detalle reúne la puntuación y los metadatos antes de Ingredientes y Preparación, también en escritorio. La puntuación está centrada horizontalmente en su fila, con 8 px de padding superior, y ya no aparece al final de la receta. Las recetas sin puntuación muestran **Sin valorar**.
 - Si no hay pasos con contenido, no se muestra la sección Preparación ni el texto Sin pasos. Ingredientes ocupa entonces una sola columna a todo el ancho, sin reservar una columna vacía. Los pasos vacíos o compuestos solo por espacios se omiten; los demás mantienen su orden y se numeran consecutivamente.
 - En móvil (hasta 760 px), el encabezado tiene cuatro filas: nombre y tipos de plato a la derecha; dificultad ampliada a 16 px, tiempo y Compartir a la derecha; cocinas, Fitness y Por probar cuando correspondan; y puntuación con estrella o Sin valorar. Los nombres largos y las etiquetas admiten varias líneas dentro de su fila sin desbordar.
-- **Puntuar** se encuentra exclusivamente en el navbar para editores, encima de Editar y del separador del grupo de edición. Abre el formulario de estrellas justo bajo la puntuación del encabezado y lo enfoca. Durante el guardado se bloquean las estrellas, Puntuar, Editar y Eliminar; un error conserva la selección para reintentar. Se mantiene `rate_recipe` como escritura parcial de puntuación y estado pendiente, sin reescribir el resto de la receta. La precarga también presenta las filas del encabezado sin una puntuación ficticia.
+- **Puntuar** aparece en las acciones del navbar para cualquier cuenta registrada en recetas publicadas. Recupera el formulario anterior de diez estrellas bajo la puntuación del encabezado, con Guardar y Cancelar, y lo enfoca al abrirlo. Carga el voto propio, lo guarda en `recipe_preferences` y refresca la media pública sin cambiar el estado editorial. Durante el guardado se bloquean las acciones y un error conserva la selección.
+- La estrella de la esquina superior derecha de la foto añade o quita favoritas. Las acciones del navbar permiten marcar pendientes de hacer y abrir un diálogo para **Añadir anotación** o **Modificar anotación** si ya hay una propia; la eliminación está dentro del modal. Las anotaciones públicas aparecen bajo la receta en tarjetas, con el texto a la izquierda y un círculo de avatar y @usuario a la derecha, sin botones de editar o eliminar en las listas. Los detalles están en [PROFILES.md](PROFILES.md#interacciones-en-el-detalle-de-una-receta).
 - **Añadir a planificación** aparece en el navbar del detalle de receta para editores, debajo de Puntuar y antes del grupo de edición. Abre un modal sin salir del detalle y cierra el menú móvil. La fecha comienza vacía y no se consulta ni muestra ningún día hasta elegir una fecha válida desde hoy. Entonces muestra el día mediante `PlannerDayComponent`, compartido con los editores diario y semanal. Presenta Desayuno, Comida y Cena, incluidas las comidas vacías, y sus recetas guardadas. La comida se elige con su botón + y queda resaltada; no hay un select de comida. Las tarjetas existentes son de consulta en el modal. Cambiar de fecha limpia la selección y carga los datos del día sin reutilizar una copia caducada o anterior de la caché. Vaciarla cancela la lectura y oculta el día sin mostrar un error de carga.
 - Los comensales aparecen a la derecha de la fecha, en la misma fila también en móvil, dentro de un contenedor de fondo verde suave. El valor inicial es dos, editable entre 1 y 100, y se conserva al seleccionar una comida vacía; una comida existente aplica sus comensales y los presenta como solo lectura. Si no coinciden con los originales de la receta, ofrece **Ajustar proporción** o **Receta completa y sobras**, igual que el planificador, dentro del mismo contenedor superior. No se muestra el texto «Pulsa el +…» ni el bloque inferior «Añadir a…». No se modifica el estado pendiente ni la valoración de la receta.
 - La adición evita duplicados y respeta el límite de cinco recetas por comida. Guardar utiliza `add_scheduled_recipe`, que incorpora solo la receta elegida a la última versión guardada de esa comida, conserva los otros huecos y fechas, y obtiene el propietario de la sesión. Repetir una petición confirmada no duplica la receta ni modifica la preparación existente. Si han cambiado los comensales desde la vista previa, se pide **Actualizar comida** antes de reintentar.
@@ -198,61 +205,13 @@ La nueva migración debe aplicarse después de las anteriores y antes de despleg
 
 ## Compra
 
-### Acceso y presentación
+La lista se guarda automáticamente en `localStorage` por proyecto y UUID del usuario. La usan las cuentas registradas. Añadir, cambiar cantidades, quitar y vaciar no leen ni escriben listas en Supabase. No se sincroniza entre dispositivos ni pestañas y desaparece al borrar los datos del navegador. La clave queda fuera de la limpieza de la caché general.
 
-- **Compra** aparece en el menú para editores y abre `/shopping`. Cada usuario tiene una lista personal en `shopping_lists`, protegida mediante RLS por propietario y permiso de edición. No se puede acceder a listas de otros editores.
-- El contenedor **Tu lista de la compra** permanece visible aunque esté vacío. Tras cargar una lista sin elementos muestra «Todavía no has añadido ingredientes a tu lista de la compra»; durante la lectura inicial mantiene la precarga. Con datos muestra el número de ingredientes diferentes y los agrupa por categoría y nombre.
-- **Compartir** y **Limpiar** están dentro del encabezado de la lista, en ese orden, con Limpiar a la derecha. Solo aparecen cuando hay ingredientes. No se muestran el antiguo subtítulo, «Tu lista está al día», «Cambios sin guardar», un total de apariciones ni la explicación de pulsar el contador en la lista principal.
-- El modal contiene el panel verde con las pestañas **Manual** y **Según planning**, con navegación mediante flechas, Inicio y Fin. Su contenido se crea en la primera apertura; cerrar y reabrir conserva la búsqueda manual, la pestaña y las fechas del calendario. Cada nueva entrada en Según planning desde Manual crea el calendario sin fechas seleccionadas. Abrir Compra no inicia por sí solo la descarga del catálogo.
-- El modal muestra el número de ingredientes de la lista. En Manual permite terminar con **Listo**; en Según planning el botón **Añadir** incorpora toda la vista previa y cierra el modal. También permite cerrar mediante × y Escape, contiene el foco y bloquea el scroll del fondo. Cerrar conserva los ingredientes añadidos al borrador; sigue siendo necesario guardar la lista después. Durante la creación de un ingrediente se impide cerrar el modal. Los controles y el calendario se adaptan a móvil sin desbordamiento.
+Se mantienen agrupación por categorías, cantidades reales, equivalencias e ingredientes derivados, selección manual y compartir como texto. Crear ingredientes desde el selector y calcular una lista desde planificación requieren administrador. El catálogo y el cálculo de planificación sí consultan Supabase.
 
-### Adición manual y creación de ingredientes
+Si falla el guardado local se conserva el borrador en memoria con reintento. Los cambios de cuenta descartan el estado anterior en memoria y cargan la lista correspondiente. Antes de cerrar con cambios sin persistir se avisa. La migración de perfiles elimina `shopping_lists` y `save_shopping_list`; las listas anteriores no se convierten automáticamente.
 
-- Se reutiliza `IngredientFilterComponent` y el índice normalizado de `IngredientService`: búsqueda desde dos caracteres sin distinguir acentos ni mayúsculas, categoría sola o combinada con el nombre y opción **Todas las categorías**. El modo de compra oculta las etiquetas que duplicarían el contenido de la lista.
-- Añadir un ingrediente manualmente crea una entrada que se presenta con **×1** si no tiene cantidad indicada. Seleccionar uno ya presente no lo duplica; la identidad se compara por UUID sin distinguir mayúsculas. La lista permite quitar cada ingrediente mediante su botón de eliminación. Los contadores históricos se conservan como datos anteriores y no se interpretan como gramos ni unidades: el valor por defecto es siempre una unidad, independientemente del contador antiguo.
-- El alta usa `save_ingredient` e incorpora inmediatamente el resultado confirmado al índice local y a la lista, sin descargar de nuevo todo el catálogo. Si había una carga anterior en curso, se invalida su revisión y se conserva la información completa del ingrediente creado al publicar el resultado.
-- Un error en una recarga independiente del catálogo no convierte un alta confirmada en un error de creación. Un fallo de la escritura conserva nombre y categoría para reintentar. Se impiden envíos repetidos y no se aplican respuestas a una lista de otro usuario o a un selector destruido.
-- Mientras se crea un ingrediente se bloquean Guardar, cargar la lista guardada, cambiar de pestaña y añadir la lista desde el planning. Durante un guardado tampoco puede iniciarse un alta. Si el selector deja de permitir la adición tras un alta confirmada, se informa de que el ingrediente está creado y disponible en el buscador, sin anunciar que se ha añadido a la lista.
-
-### Cantidades, limpieza y guardado
-
-- Una entrada por ingrediente muestra sus cantidades reales. Las medidas en unidades aparecen como botones **×1**, **×2**…: cada clic o Enter suma **una unidad real** a esa medida y conserva su equivalencia por unidad. En ingredientes con medidas combinadas se incrementa únicamente el botón pulsado, sin alterar gramos, mililitros u otras unidades guardadas. **No se muestran botones ni iconos de edición** en la lista. Las cantidades en g/ml siguen abriendo el modal de edición al pulsarlas. Los botones se bloquean durante carga, guardado.
-- El modal de cantidad de Compra no muestra **Otra medida** ni **Quitar**. Permite elegir la medida y el valor de las cantidades existentes, conservando las entradas mixtas ya guardadas. Su selector ofrece **Unidades** cuando el ingrediente tiene equivalencia configurada, tanto si la base es g como ml; al aplicarla se conserva la equivalencia por unidad. No ofrece unidades nuevas para ingredientes sin equivalencia; conserva medidas históricas ya guardadas.
-- **Limpiar** vacía el borrador completo y no elimina ingredientes del catálogo. El vaciado solo se conserva después de guardar. Los errores de guardado mantienen el borrador vacío para reintentar. La acción se deshabilita durante carga y guardado.
-- **Guardar lista de la compra** solo aparece con cambios pendientes o durante un guardado. Una lista inicialmente vacía y sin cambios no muestra el botón; vaciar una lista guardada sí lo muestra para poder persistir la eliminación.
-- `save_shopping_list` guarda la lista completa en una transacción y compara la versión esperada. Una escritura basada en una versión antigua se rechaza sin sobrescribir cambios de otra pestaña o dispositivo. Los errores conservan el borrador y ofrecen reintento o carga de la versión guardada; cargarla con cambios pendientes pide confirmación.
-- Nombres, categorías y equivalencias se guardan como instantánea: las modificaciones posteriores del catálogo no alteran las cantidades guardadas. La validación compartida comprueba UUID, categoría, nombres, cantidades positivas y finitas, medidas, datos pendientes y ausencia de duplicados.
-- `ShoppingListService` comparte las cargas simultáneas, conserva el borrador al navegar por la aplicación y limpia su estado al cambiar de cuenta o perder permisos. Las respuestas tardías de cargas y guardados no restauran datos de otra sesión.
-- Mientras Compra está montada, cerrar o recargar con cambios pendientes, un guardado o un alta en curso activa el aviso del navegador. El aviso pertenece a esa página: después de navegar a otra ruta ya no protege el borrador de compra. El borrador solo vive en memoria y únicamente el guardado explícito garantiza recuperarlo tras recargar o reabrir la web.
-
-### Selección de fechas y cálculo desde el planning
-
-Al completar Desde y Hasta, se calculan automáticamente las cantidades de todos los platos del intervalo. Se ajustan a los comensales y a la preparación, se agrupan medidas compatibles y se permite añadir el resultado al borrador de compra. No se descuentan productos que se posean.
-
-- El calendario está integrado en Según planning, dentro del panel verde del modal de adición. Presenta siete días desde hoy, contadores de recetas y navegación por bloques de siete días. Hasta 460 px distribuye los siete días en dos filas para que sus etiquetas y contadores se lean dentro del modal. No hay otro diálogo independiente para elegir fechas.
-- **Desde** y **Hasta** aparecen encima de los días, inicialmente con «Elige un día». No se consultan ingredientes hasta elegir ambos extremos. Para un intervalo de un solo día hay que seleccionar esa fecha dos veces.
-- Un borde y un fondo claro, junto con `aria-pressed` e instrucciones accesibles, indican el extremo que se está editando; no hay una etiqueta «Seleccionado». Al elegir Desde se activa Hasta, que permanece activo hasta volver a pulsar Desde. Hasta no puede elegirse sin Desde. Si un nuevo inicio supera el final anterior, se vacía Hasta; si el final elegido precede al inicio, se ajusta el inicio para mantener el intervalo ordenado.
-- No se puede navegar a bloques anteriores a hoy ni seleccionar fechas pasadas respecto al día calculado al montar el calendario. Hoy tiene un fondo dorado suave y borde cálido, incluso si es un extremo seleccionado. Los extremos y el interior del intervalo tienen sus propios estilos verdes. La actualización de hoy tras medianoche sigue pendiente.
-- Si el intervalo completo no contiene ingredientes, no aparece **Añadir**. Se muestra **Hacer plan semanal**, que abre `/planner/week?start=<Desde>`. El enlace no aparece antes de seleccionar ambas fechas, durante una carga ni tras un error de cálculo.
-
-### Adición completa desde el planning
-
-- **Añadir** aparece con una vista previa completa, válida y con ingredientes. Incorpora **toda la lista mostrada** al borrador actual y conserva los ingredientes anteriores. Los repetidos se identifican por UUID sin distinguir mayúsculas y suman sus cantidades compatibles; se conservan equivalencias, medidas distintas, cantidades pendientes y avisos sin duplicarlos. No hay confirmación de sobrescritura.
-- La combinación se valida antes de cambiar el borrador: un error conserva ambas listas. No se permite añadir durante cargas, guardados, altas de ingredientes, ni después de cambiar de cuenta. Un doble clic no incorpora dos veces la misma vista previa.
-- Al añadir se cierra el modal, se libera el scroll y se restaura el foco. La siguiente apertura comienza en Manual. El botón **Listo** solo aparece en Manual; Según planning utiliza **Añadir** como acción completa, situado fuera del contenedor verde, en el pie inferior derecho del modal. Solo aparece cuando la vista previa está completa y tiene ingredientes; conserva los bloqueos de carga y guardado. Sigue siendo necesario pulsar **Guardar lista de la compra** para persistir el borrador.
-
-### Reutilización y cancelación de consultas
-
-- Los intervalos idénticos comparten cálculos simultáneos y reutilizan resultados completos durante cinco minutos. Se conservan como máximo veinte intervalos por sesión, incluidos los resultados vacíos. Leer una entrada no prolonga su caducidad y cada consumidor recibe una copia independiente.
-- Pulsar de nuevo un extremo sin cambiar las fechas no reinicia el cálculo, tampoco si sigue cargando. Volver a elegir un intervalo ya calculado o reabrir Según planning lo reutiliza mientras siga válido.
-- La caché se invalida al cambiar de usuario o perder permisos y ante cambios locales de recetas, publicaciones del catálogo o guardados del planning. Guardar un día invalida antes y después de la escritura para impedir que una lectura intermedia mantenga un resultado antiguo en caché.
-- Cambiar de intervalo, volver a Manual o salir de la página cancela al consumidor anterior. El transporte compartido solo se aborta cuando no quedan consumidores. Cerrar el modal de adición conserva su contenido y no destruye el selector activo.
-- Errores, cálculos cancelados y respuestas anteriores a una invalidación no repueblan la caché. Los cambios de otras pestañas o dispositivos se reflejan en una consulta posterior con la entrada caducada; no hay actualización automática ni sincronización en tiempo real.
-
-### Compartir y requisitos de base de datos
-
-- **Compartir** usa el borrador actual con categorías, nombres y cantidades reales; las cantidades ausentes utilizan el valor por defecto de **1 unidad**. Prueba `navigator.share`, después copia al portapapeles y ofrece texto seleccionable si la copia falla. Compartir no guarda ni publica la lista privada.
-- Requiere `20261020000400_shopping_lists.sql` para tabla, permisos y RPC, y `20261021000100_ingredient_categories.sql` para admitir Líquidos y Frutos secos también en las instantáneas guardadas. Si faltan la tabla o las RPC, se identifica la migración inicial de compra sin permitir editar una lista cuya carga ha fallado. No se han aplicado al proyecto remoto desde estas tareas.
+El cálculo por fechas conserva paginación completa, cancelación, deduplicación y caché en memoria de cinco minutos por administrador. Cambiar recetas, catálogo o planificación invalida sus resultados. Ver [PROFILES.md](PROFILES.md).
 
 ## Funcionalidades de ingredientes y elaboraciones
 
@@ -274,22 +233,16 @@ Al completar Desde y Hasta, se calculan automáticamente las cantidades de todos
 
 ## Autenticación, permisos y sesión
 
-La consulta de recetas, ingredientes y fotos es pública, tanto sin sesión como con una cuenta que no tenga permisos de edición. Todos los editores autorizados gestionan el mismo recetario.
+Supabase Auth permite Google y registro/acceso con correo y contraseña. El acceso Login está al pie del navbar y, con sesión, se sustituye por el perfil. El registro con correo pide un @usuario único, normalizado a minúsculas y confirmado en la misma transacción del alta de Auth. Las cuentas nuevas de Google eligen su @usuario al volver del proveedor, antes de ir a las recetas; las existentes conservan el suyo. La migración histórica de registro ya está aplicada según la confirmación del usuario y forma parte de la instalación consolidada actual. La actualización vigente exige guardar anotaciones mediante `save_recipe_comment`, valida la publicación al final de la transacción y rechaza puntuaciones fraccionarias o de texto.
 
-- `/login` permite acceder con Google o correo y contraseña, comprobar permisos y cerrar sesión. No hay botones ni enlaces hacia esa ruta en el resto de la web: se accede escribiendo el path.
-- No hay formularios de registro ni recuperación de contraseña en la aplicación.
-- Google OAuth se configura en Google Cloud y en el proveedor de Supabase. El retorno apunta al origen actual más `/login`; las URLs deben estar autorizadas en Supabase. Los secretos del proveedor no se guardan en Angular.
-- La autorización depende del UUID de Supabase Auth y de su pertenencia a `private.recipe_editors`, administrada desde SQL Editor o un backend de confianza. Entrar con Google no concede permisos de edición automáticamente.
-- `AuthService` consulta `is_recipe_editor()` al restaurar o cambiar la sesión y antes de las escrituras. Las autorizaciones no se guardan como una concesión local en caché.
-- Un fallo temporal al consultar permisos bloquea la operación y permite reintentar sin borrar el usuario verificado ni el borrador del planner. Una respuesta que deniega permisos, el cierre de sesión o el cambio de usuario sí limpian el estado privado y cierran el acceso.
-- Las migraciones aplican lectura pública y escritura restringida mediante permisos PostgreSQL, RLS y políticas de Storage. Las RPC de escritura usan `SECURITY INVOKER`.
-- Angular utiliza la clave pública publishable/anon. Nunca debe incluir claves `secret`, `service_role` ni el secreto OAuth.
+- Los visitantes ven solo recetas Hechas, ingredientes, medias y aportaciones públicas.
+- Los miembros gestionan nombre público, @usuario único, favoritas, pendientes de hacer, puntuaciones, aportaciones y compra local. El perfil separa el formulario de edición y las tres pestañas de Interacciones.
+- Los administradores son los miembros de `private.recipe_editors`: editan recetas e ingredientes, publican, planifican, moderan y gestionan roles. No se puede retirar al último administrador.
+- El perfil solo expone identificador y nombre, nunca correo. Las aportaciones se editan por su autor y se eliminan por su autor o un administrador. Las notas editoriales se importan como aportaciones de @marinerito y se muestran con la misma tarjeta que las notas nuevas, sin fecha y con el usuario como autor; el original se archiva para compatibilidad.
+- RLS protege las tablas y Storage. Las funciones con `SECURITY DEFINER` comprueban expresamente la cuenta y el permiso; los ayudantes internos no son ejecutables desde el navegador.
+- Angular y MCP usan claves públicas y la sesión del usuario, sin `service_role`. El estado y las respuestas pendientes se aíslan por cuenta y audiencia.
 
-La sesión se persiste mediante el adaptador de `CacheService` para Supabase, con renovación automática y `sessionCacheTtlMs` configurado en 30 días desde el último guardado o renovación. Se restaura al abrir la aplicación, volver del segundo plano, recuperar el foco, mostrar una página restaurada o recuperar la conexión. Se agrupan restauraciones simultáneas y una pérdida temporal de conexión no borra por sí sola al usuario.
-
-Cerrar sesión elimina la persistencia, incluida la compatibilidad con el formato anterior. Los tokens siguen sujetos a caducidad y revocación de Supabase. La persistencia depende del navegador y del origen: cambiar de dominio, usar otro navegador o borrar los datos del sitio puede requerir iniciar sesión de nuevo.
-
-Configuración y administración del grupo: [SUPABASE.md](SUPABASE.md). Comportamiento de sesión y caché: [CACHE.md](CACHE.md).
+Los detalles de migración y el tratamiento de puntuaciones anteriores están en [PROFILES.md](PROFILES.md).
 
 ## Carga, caché y optimizaciones de acceso a datos
 
@@ -307,7 +260,7 @@ Configuración y administración del grupo: [SUPABASE.md](SUPABASE.md). Comporta
 ### Caché de datos
 
 - `CacheService` centraliza `localStorage` con el prefijo `laurel:cache:`, formato versionado y TTL en milisegundos. Leer una entrada no prolonga su caducidad.
-- Los detalles completos y contadores tienen un TTL de 60 segundos, configurable por separado mediante `recipeDetailCacheTtlMs` y `recipeStatsCacheTtlMs` en ambos entornos, con claves separadas por proyecto Supabase.
+- Los detalles completos y contadores tienen un TTL de 60 segundos, configurable por separado mediante `recipeDetailCacheTtlMs` y `recipeStatsCacheTtlMs` en ambos entornos, con claves separadas por proyecto Supabase y audiencia pública o UUID del administrador.
 - Se limpian datos caducados o corruptos, con un máximo de 80 entradas y unos 2 MiB de texto serializado. La colección de detalles completos en memoria se limita a 40 recetas.
 - Si el almacenamiento está bloqueado o lleno se usa respaldo en memoria, sujeto también a límites. Ante un error de cuota se liberan datos propios y se reintenta persistir.
 - `clearData()` elimina la caché de datos sin borrar la sesión ni claves ajenas. La sesión tiene su TTL independiente y queda fuera de los límites de datos.
@@ -317,13 +270,13 @@ Configuración y administración del grupo: [SUPABASE.md](SUPABASE.md). Comporta
 ### Guardado y contadores
 
 - `get_recipe_stats()` obtiene total y pendientes en una consulta agregada. Los contadores se consultan cuando vence su caché o cuando una operación cambia los totales.
-- `save_recipe_optimized(uuid,jsonb)` coordina el guardado completo de recetas e indica desde el servidor si ha cambiado el contador de pendientes. Reutiliza `save_recipe`, que se conserva por compatibilidad.
+- `save_recipe_optimized(uuid,jsonb)` coordina el guardado completo, devuelve la versión e invalida contadores. Al publicar desde la web, el cuerpo se guarda como Por probar, se sincronizan fotos y `set_recipe_publication` valida la versión antes de hacerla pública.
 - El guardado completo sincroniza fotos solo si hay cambios reales y realiza una lectura final del detalle y un aviso de cambio. Si no cambian fotos, orden ni textos alternativos, se omite su sincronización.
 - `sync_recipe_photos(uuid,jsonb,jsonb)` sustituye los metadatos de fotos en una sola transacción, conserva sus IDs y comprueba que la versión leída no haya cambiado. `delete_recipe_with_photos(uuid)` borra la receta y registra los archivos por limpiar en la misma transacción. Solo tras confirmar el cambio se limpia Storage; un fallo de limpieza no revierte ni presenta como fallido un cambio ya confirmado. La cola `recipe_photo_cleanup`, restringida a editores, conserva los pendientes y se reintenta en posteriores modificaciones de fotos o borrados de recetas. Los archivos todavía referenciados no se borran. Si se pierde la respuesta de una sincronización, las subidas nuevas se conservan por precaución; algunas pueden quedar huérfanas si la transacción no llegó a confirmarse.
 - `recipeFilterChanges` centraliza el mínimo de búsqueda, espera de 300 ms, controles y normalización de criterios del listado y selector del planner. `recipeFilterKey` comparte las comparaciones y claves de caché, ignorando el orden y duplicados de ingredientes. `IngredientService` normaliza los nombres una vez por actualización del catálogo y mantiene mapas por ID y nombre normalizado; filtros, formularios y catálogo reutilizan ese índice y conjuntos de IDs seleccionados.
 - Si la receta se guarda pero falla una foto o la lectura final, se conserva el ID para reintentar como edición y evitar duplicados. Un fallo al refrescar contadores no se presenta como un fallo de un guardado ya confirmado.
-- `rate_recipe(uuid,integer)` realiza la escritura parcial de valoración: valida el valor, comprueba el editor y actualiza únicamente `rating`, `pending` y `updated_at`, sin reescribir ingredientes, pasos, cocinas, fotos ni otros campos.
-- Puntuar actualiza el detalle visible en memoria e invalida su caché persistente para no prolongar datos ajenos al cambio. Los contadores se refrescan solo si la receta estaba pendiente. El formulario completo conserva su guardado transaccional.
+- `set_recipe_preferences` guarda cambios parciales privados. Los votos recalculan media y recuento mediante trigger; cambiar solo favorita o pendiente no recalcula la media. `rate_recipe` queda como API compatible para puntuaciones personales.
+- El componente de comunidad guarda la puntuación y refresca el detalle. El formulario editorial ya no contiene controles de puntuación.
 
 Los cambios de otros usuarios no se sincronizan en tiempo real. El detalle y los contadores se revalidan conforme a sus cargas y TTL; el estado de navegación del listado tiene el comportamiento descrito en su sección.
 

@@ -25,7 +25,7 @@ import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 })
 export class ShoppingPageComponent {
   readonly list = inject(ShoppingListService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   readonly ingredients = inject(IngredientService);
   private readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
@@ -50,7 +50,7 @@ export class ShoppingPageComponent {
 
   constructor() {
     effect(() => {
-      if (!this.auth.canEdit() || this.auth.user()?.id !== this.owner) {
+      if (!this.auth.user() || this.auth.user()?.id !== this.owner) {
         this.editingQuantity.set(null);
         this.addOpen.set(false); this.addDialog()?.nativeElement.close();
         this.addMode.set('manual'); this.manualShareText.set(''); void this.router.navigate(['/login']);
@@ -65,7 +65,7 @@ export class ShoppingPageComponent {
 
   @HostListener('window:beforeunload', ['$event'])
   beforeUnload(event: BeforeUnloadEvent): void { if (this.list.dirty() || this.list.saving() || this.creatingIngredient()) event.preventDefault(); }
-  canLeave(): boolean { return this.auth.user()?.id !== this.owner || !this.auth.canEdit() || (!this.list.saving() && !this.creatingIngredient()); }
+  canLeave(): boolean { return this.auth.user()?.id !== this.owner || !this.auth.user() || (!this.list.saving() && !this.creatingIngredient()); }
 
   openAdd(): void {
     const dialog = this.addDialog()?.nativeElement;
@@ -92,7 +92,7 @@ export class ShoppingPageComponent {
   clear(): void { this.list.clear(); this.manualShareText.set(''); }
 
   tabKeydown(event: KeyboardEvent): void {
-    if (this.creatingIngredient()) return;
+    if (this.creatingIngredient() || !this.auth.canEdit()) return;
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const mode = event.key === 'Home' ? 'manual' : event.key === 'End' ? 'planning'
@@ -103,23 +103,23 @@ export class ShoppingPageComponent {
   }
 
   addPlanning(items: ShoppingItem[]): void {
-    if (!this.addOpen() || this.addMode() !== 'planning' || !this.auth.canEdit() || this.auth.user()?.id !== this.owner || this.locked() || this.creatingIngredient()) return;
+    if (!this.addOpen() || this.addMode() !== 'planning' || !this.auth.user() || this.auth.user()?.id !== this.owner || this.locked() || this.creatingIngredient()) return;
     try {
       if (!this.list.addPlanning(items)) return;
       this.manualShareText.set(''); this.closeAdd(); this.addMode.set('manual');
-      this.notifications.success('Ingredientes del planning añadidos. Guarda la lista para conservar los cambios.');
+      this.notifications.success('Ingredientes del planning añadidos. Guardados en este navegador.');
     } catch (error) { this.notifications.error(error instanceof Error ? error.message : 'No se pudieron añadir los ingredientes del planning.'); }
   }
 
   async save(): Promise<void> {
     if (this.creatingIngredient()) return;
-    if (await this.list.save()) this.notifications.success('Lista de la compra guardada.');
+    if (await this.list.save()) this.notifications.success('Lista guardada en este navegador.');
   }
 
   async editQuantity(item: ShoppingItem): Promise<void> {
     if (this.locked()) return;
     await this.ingredients.ensureLoaded().catch(() => undefined);
-    if (this.auth.user()?.id === this.owner && this.auth.canEdit() && !this.locked()) this.editingQuantity.set(item);
+    if (this.auth.user()?.id === this.owner && !!this.auth.user() && !this.locked()) this.editingQuantity.set(item);
   }
   hasUnits(item: ShoppingItem): boolean { return this.displayAmounts(item).some(amount => amount.kind === 'specific' && amount.unit === 'pieza'); }
   incrementUnit(item: ShoppingItem, index: number): void {
@@ -147,9 +147,9 @@ export class ShoppingPageComponent {
         try { await navigator.share({ title: 'Lista de la compra', text }); return; }
         catch (error) { if (error instanceof Error && error.name === 'AbortError') return; }
       }
-      if (!this.auth.canEdit() || this.auth.user()?.id !== this.owner) return;
+      if (!this.auth.user() || this.auth.user()?.id !== this.owner) return;
       try { await navigator.clipboard.writeText(text); this.notifications.success('Lista de la compra copiada.'); }
-      catch { if (this.auth.canEdit() && this.auth.user()?.id === this.owner) this.manualShareText.set(text); }
+      catch { if (!!this.auth.user() && this.auth.user()?.id === this.owner) this.manualShareText.set(text); }
     } finally { this.sharing.set(false); }
   }
 }

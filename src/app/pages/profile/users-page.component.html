@@ -1,0 +1,16 @@
+<section class="profile-page">
+  <header><p class="eyebrow">ADMINISTRACIÓN</p><h1>Usuarios</h1><p>Consulta las cuentas del recetario y administra sus roles.</p></header>
+  @if (auth.canEdit()) {
+    <form class="users-search" (submit)="$event.preventDefault(); load()"><label for="users-search">Buscar por usuario, nombre o correo<input id="users-search" type="search" [formControl]="search" maxlength="200" autocomplete="off"></label><button type="submit" [disabled]="loading() || busy()">Buscar</button></form>
+    @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" [disabled]="loading() || busy()" (click)="load()">Reintentar</button></p> }
+    @if (loading()) { <p role="status">Cargando usuarios…</p> }
+    <div class="users-table" role="region" aria-label="Listado de usuarios" tabindex="0" [attr.aria-busy]="loading()">
+      <table><thead><tr><th scope="col">Usuario</th><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col">Rol</th><th scope="col">Acciones</th></tr></thead>
+        <tbody>@for (user of users(); track user.id) {
+          <tr><td class="username">@{{ user.username }}</td><td>{{ user.display_name }}</td><td>{{ user.email || 'Sin correo' }}</td><td>{{ user.role === 'admin' ? 'Administrador' : 'Miembro' }}</td><td><button type="button" [disabled]="loading() || busy()" (click)="role(user.id, user.role !== 'admin')">{{ user.role === 'admin' ? 'Pasar a miembro' : 'Hacer administrador' }}</button></td></tr>
+        } @empty { @if (!loading() && !error()) { <tr><td colspan="5">No hay usuarios que coincidan con la búsqueda.</td></tr> } }</tbody>
+      </table>
+    </div>
+    @if (more()) { <button class="load-more" type="button" [disabled]="loading() || busy()" (click)="load(true)">Ver más usuarios</button> }
+  }
+</section>

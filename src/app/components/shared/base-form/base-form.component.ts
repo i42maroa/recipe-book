@@ -1,4 +1,4 @@
-﻿import { recipeToolIcon, cuisineFlag, ingredientCategoryLabel } from '../../../utils/recipe-display.utils';
+import { recipeToolIcon, cuisineFlag, ingredientCategoryLabel } from '../../../utils/recipe-display.utils';
 import { AsyncPipe } from '@angular/common';
 import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -91,7 +91,6 @@ export class BaseFormComponent implements OnInit {
     }),
   );
   readonly mealTypes = RECIPE_MEAL_TYPES;
-  readonly ratingOptions = Array.from({ length: 10 }, (_, index) => index + 1);
   readonly cuisineTypes: CuisineType[] = ['Española', 'Italiana', 'Mexicana', 'Japonesa', 'China', 'India', 'Francesa', 'Peruana', 'Árabe', 'Otra'];
   readonly tools = RECIPE_TOOLS;
   cuisineFlag(cuisine: CuisineType): string { return cuisineFlag(cuisine); }
@@ -132,8 +131,8 @@ export class BaseFormComponent implements OnInit {
     ingredientRoles: this.fb.nonNullable.control<Record<string, RecipeIngredientRole>>({}),
     ingredientAlternatives: this.fb.nonNullable.control<Record<string, RecipeIngredientAlternative[]>>({}),
     ingredientAmounts: this.fb.nonNullable.control<Record<string, RecipeIngredientAmount>>({}), minutes: this.fb.control<number | null>(null), servings: this.fb.control<number | null>(2, [Validators.min(1)]),
-    steps: [''], pending: ['yes', Validators.required], mealTypes: this.fb.nonNullable.control<MealType[]>([]), cuisineTypes: this.fb.nonNullable.control<CuisineType[]>([]),
-    rating: this.fb.control<number | null>(null, [Validators.min(1), Validators.max(10)]), sourceUrl: [''], annotations: [''], fitness: [false], difficulty: this.fb.nonNullable.control<RecipeDifficulty>('Media')
+    steps: [''], pending: ['draft', Validators.required], mealTypes: this.fb.nonNullable.control<MealType[]>([]), cuisineTypes: this.fb.nonNullable.control<CuisineType[]>([]),
+    sourceUrl: [''], annotations: [''], fitness: [false], difficulty: this.fb.nonNullable.control<RecipeDifficulty>('Media')
   });
   readonly selectedIngredients$ = combineLatest([
     this.ingredientService.ingredientIndex$,
@@ -209,7 +208,7 @@ export class BaseFormComponent implements OnInit {
         ingredientAlternatives: structuredClone(this.recipeToEdit.ingredientAlternatives ?? {}),
         ingredientRoles: Object.fromEntries(this.recipeToEdit.ingredientIds.map(id => [id, recipeIngredientRole(this.recipeToEdit?.ingredientRoles, id)])),
         steps: this.recipeToEdit.steps.join('\n'),
-        pending: this.recipeToEdit.pending ? 'yes' : 'no',
+        pending: this.recipeToEdit.status ?? (this.recipeToEdit.pending ? 'testing' : 'published'),
         cuisineTypes: this.recipeToEdit.cuisineTypes ?? [],
         tools: [...(this.recipeToEdit.tools ?? [])],
         annotations: this.recipeToEdit.annotations ?? '',
@@ -252,8 +251,6 @@ export class BaseFormComponent implements OnInit {
   }
 
   isSelected(id: string): boolean { return this.recipeForm.controls.ingredientIds.value.includes(id); }
-  setRating(value: number): void { this.recipeForm.controls.rating.setValue(value); }
-  clearRating(): void { this.recipeForm.controls.rating.setValue(null); }
   get recipePhotoCount(): number { return this.retainedRecipePhotos.length + this.newRecipePhotos.length; }
   addRecipePhotos(event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -451,7 +448,7 @@ export class BaseFormComponent implements OnInit {
   private validateRecipeIngredients(): boolean {
     const ids = this.recipeForm.controls.ingredientIds;
     ids.markAsTouched();
-    if (ids.value.length === 0) return false;
+    if (ids.value.length === 0) return this.recipeForm.controls.pending.value === 'draft';
     const hasIncompleteAmount = ids.value.some((id) => {
       const amount = this.recipeForm.controls.ingredientAmounts.value[id];
       return !allowedIngredientAmount(amount ?? null, this.ingredientService.getById(id), this.recipeToEdit?.ingredientAmounts?.[id]);
@@ -491,11 +488,16 @@ export class BaseFormComponent implements OnInit {
     if (this.busy() || !this.ingredientService.loaded() || this.ingredientService.error()) return;
     if (!this.validateRecipeDetails()) { this.activeRecipeTab = 0; return; }
     this.recipeForm.controls.ingredientIds.markAsTouched();
-    if (this.recipeForm.controls.ingredientIds.value.length === 0) { this.activeRecipeTab = 1; return; }
+    if (this.recipeForm.controls.pending.value !== 'draft' && this.recipeForm.controls.ingredientIds.value.length === 0) { this.activeRecipeTab = 1; return; }
     if (this.recipeForm.invalid) { this.recipeForm.markAllAsTouched(); this.activeRecipeTab = 0; return; }
     const value = this.recipeForm.getRawValue();
+    if (value.pending !== 'draft' && (!value.steps.trim() || !value.servings)) {
+      this.activeRecipeTab = 2; this.notifications.error('Completa la preparación y los comensales antes de pasar a Por probar.'); return;
+    }
+    if (value.pending === 'published' && !this.recipePhotoCount && !(this.recipeToEdit?.status === 'published' && !this.recipeToEdit.photos?.length)) {
+      this.activeRecipeTab = 3; this.notifications.error('Añade al menos una foto final para publicar la receta.'); return;
+    }
     if (!this.validAlternatives()) { this.activeRecipeTab = 1; return; }
-    if (value.rating !== null && (!Number.isInteger(value.rating) || value.rating < 1 || value.rating > 10)) { this.activeRecipeTab = 0; this.notifications.error('La valoración debe ser un número entero del 1 al 10.'); return; }
     if (value.minutes !== null && value.minutes < 1) { this.activeRecipeTab = 0; this.notifications.error('El tiempo debe ser mayor que cero minutos.'); return; }
     if (value.servings !== null && (!Number.isInteger(value.servings) || value.servings < 1)) { this.activeRecipeTab = 0; this.notifications.error('Indica un número entero de comensales mayor que cero.'); return; }
     const hasIncompleteAmount = value.ingredientIds.some((id) => {

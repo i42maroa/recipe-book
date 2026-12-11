@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { loadService, memoryStorage } = require('./helpers/load-service.cjs');
+const { loadService: load, memoryStorage } = require('./helpers/load-service.cjs');
+const loadService = (file, injections, ...args) => load(file, { AuthService: { user: () => ({ id: 'admin' }), canEdit: () => true }, ...injections }, ...args);
 
 const id = '67c2c188-5725-471f-8bac-74d81adfad96';
 const base = { name: 'Arroz', minutes: 20, servings: 2, pending: true, mealTypes: ['Plato'], rating: null, sourceUrl: '', annotations: '', fitness: false, steps: ['Cocinar'], ingredientIds: ['ingredient'], ingredientAmounts: {}, cuisineTypes: [], photos: [] };
@@ -90,7 +91,7 @@ test('planning cards retain photos and alternative availability using aggregate 
     '../../environments/environment': { environment: { supabaseUrl: 'test' } },
   });
   const client = { from: () => query };
-  const service = new RecipeService({ configured: true, requireClient: () => client }, {}, { publicUrl: path => 'https://storage/' + path });
+  const service = new RecipeService({ configured: true, requireClient: () => client }, {}, { signedUrls: async paths => new Map(paths.map(path => [path, 'https://storage/' + path])) });
   const cards = await service.getCardsByIds([id, 'other']);
   assert.deepEqual(Array.from(cards, card => card.hasAlternatives), [false, true]);
   assert.equal(cards[1].photos[0].url, 'https://storage/' + photo.storagePath);
@@ -166,7 +167,7 @@ test('ingredient search preserves server ranking, pagination, other filters and 
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['rpc', 'search_recipes_by_ingredients', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating' }, { count: 'exact' }],
-    ['ilike', 'name', '%100\\%%'], ['eq', 'pending', true], ['contains', 'meal_types', ['Plato']], ['eq', 'difficulty', 'Fácil'], ['range', 20, 29],
+    ['ilike', 'name', '%100\\%%'], ['eq', 'status', 'testing'], ['contains', 'meal_types', ['Plato']], ['eq', 'difficulty', 'Fácil'], ['range', 20, 29],
   ]);
 });
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -183,11 +184,11 @@ function setup() {
   const state = { calls: [], lastPattern: null, lastRatingArgs: null, allowEdit: true, failRate: false, rows: new Map([[id, clone(base)]]), photos: new Map([[id, []]]), nextRead: null, nextBatch: null, nextStats: null, failUpload: false, failStats: false, failSave: false };
   Object.assign(state, { cleanup: new Set(), removedPaths: [], failDelete: false, failPhotoSync: false, lostPhotoReply: false, failCleanup: false });
   const notifications = { errors: [], success() {}, error(message) { this.errors.push(message); } };
-  const auth = { canEdit: () => true, requireEditor: async () => { state.calls.push('permission'); if (!state.allowEdit) throw Error('Not allowed'); } };
+  const auth = { user: () => ({ id: 'admin' }), canEdit: () => true, requireEditor: async () => { state.calls.push('permission'); if (!state.allowEdit) throw Error('Not allowed'); } };
   function row(recipeId) {
     const recipe = state.rows.get(recipeId);
     return recipe ? { id: recipeId, name: recipe.name, minutes: recipe.minutes, servings: recipe.servings, pending: recipe.pending,
-      meal_types: recipe.mealTypes, rating: recipe.rating, source_url: recipe.sourceUrl, annotations: recipe.annotations,
+      status: recipe.status, rating_count: recipe.ratingCount, meal_types: recipe.mealTypes, rating: recipe.rating, source_url: recipe.sourceUrl, annotations: recipe.annotations,
       fitness: recipe.fitness, difficulty: null, recipe_ingredients: recipe.ingredientIds.map((ingredient_id) => ({ ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: 'none', amount_value: null, amount_unit: null })),
       recipe_steps: recipe.steps.map((description, index) => ({ description, position: index + 1 })), recipe_cuisine_types: [], recipe_photos: clone(state.photos.get(recipeId) ?? []),
     } : null;
@@ -195,6 +196,14 @@ function setup() {
   const client = {
     rpc: async (name, args) => {
       state.calls.push(name);
+      if (name === 'set_recipe_publication') {
+        state.publicationArgs = clone(args);
+        if (state.failPublish) return { error: Error('Publication rejected') };
+        assert.ok((state.photos.get(args.p_id) ?? []).length, 'Photos must be committed before publication');
+        state.rows.get(args.p_id).status = args.p_status;
+        state.rows.get(args.p_id).pending = false;
+        return { error: null };
+      }
       if (name === 'delete_recipe_with_photos') {
         if (state.failDelete) return { error: Error('Delete rejected') };
         for (const photo of state.photos.get(args.p_id) ?? []) state.cleanup.add(photo.storage_path);
@@ -211,16 +220,13 @@ function setup() {
         return state.lostPhotoReply ? { error: Error('Response lost after commit') } : { data: null, error: null };
       }
       if (name === 'get_recipe_stats' && state.nextStats) { const next = state.nextStats; state.nextStats = null; return next(); }
-      if (name === 'get_recipe_stats') return state.failStats ? { error: Error('Counters unavailable') } : { data: [{ total: state.rows.size, pending: [...state.rows.values()].filter((recipe) => recipe.pending).length }], error: null };
-      if (name === 'rate_recipe') {
-        state.lastRatingArgs = clone(args);
-        if (state.failRate) return { error: Error('Rate rejected') };
-        const recipe = state.rows.get(args.p_id);
-        if (!recipe) return { error: Error('Recipe not found') };
-        const changed = recipe.pending;
-        recipe.rating = args.p_rating;
-        recipe.pending = false;
-        return { data: [{ id: args.p_id, rating: args.p_rating, pending: false, stats_changed: changed }], error: null };
+      if (name === 'get_recipe_stats') {
+        const rows = [...state.rows.values()];
+        const status = recipe => recipe.status ?? (recipe.pending ? 'testing' : 'published');
+        return state.failStats ? { error: Error('Counters unavailable') } : { data: [{
+          total: rows.length, pending: rows.filter(recipe => status(recipe) === 'testing').length,
+          draft: rows.filter(recipe => status(recipe) === 'draft').length, done: rows.filter(recipe => status(recipe) === 'published').length,
+        }], error: null };
       }
       assert.equal(name, 'save_recipe_optimized');
       if (state.failSave) return { error: Error('Save rejected') };
@@ -228,7 +234,7 @@ function setup() {
       const old = state.rows.get(savedId);
       const changed = !old || old.pending !== args.p_recipe.pending;
       state.rows.set(savedId, clone(args.p_recipe));
-      return { data: [{ id: savedId, stats_changed: changed }], error: null };
+      return { data: [{ id: savedId, stats_changed: changed, version: '2026-12-11T12:00:00.123456Z' }], error: null };
     },
     from: (table) => {
       let recordId, deletion = false, inserts, selection, selectedIds, selectedPaths;
@@ -271,7 +277,7 @@ function setup() {
       return builder;
     },
     storage: { from: () => ({
-      getPublicUrl: (key) => ({ data: { publicUrl: `https://storage/${key}` } }),
+      createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: 'https://storage/' + path })), error: null }),
       upload: async () => { state.calls.push('storage:upload'); return { error: state.failUpload ? Error('Upload failed') : null }; },
       remove: async (paths) => { state.calls.push('storage:remove'); if (state.failCleanup) return { error: Error('Storage unavailable') }; state.removedPaths.push(...paths); return { error: null }; },
     }) },
@@ -298,7 +304,7 @@ test('a form save with unchanged photos makes 3 calls, reads the detail once and
   forms.openForm('recipe', recipe);
   let changes = 0; service.changes$.subscribe(() => { changes++; });
   clear();
-  await forms.saveRecipe({ ...base, name: 'Arroz actualizado', pending: 'yes', photoFiles: [] });
+  await forms.saveRecipe({ ...base, name: 'Arroz actualizado', pending: 'draft', photoFiles: [] });
   assert.deepEqual(state.calls, ['permission', 'save_recipe_optimized', 'recipes:detail']);
   assert.equal(service.getById(id).name, 'Arroz actualizado');
   assert.equal(changes, 2); // Initial BehaviorSubject value + one completed save.
@@ -319,7 +325,7 @@ test('recipe ingredient importance survives saving, detail reload and cache reus
 test('creating without photos makes 4 calls, including a single aggregate stats request', async () => {
   const { forms, state } = setup();
   forms.openForm('recipe');
-  await forms.saveRecipe({ ...base, pending: 'yes', photoFiles: [] });
+  await forms.saveRecipe({ ...base, pending: 'draft', photoFiles: [] });
   assert.deepEqual(state.calls, ['permission', 'save_recipe_optimized', 'recipes:detail', 'get_recipe_stats']);
   assert.equal(state.rows.size, 2);
 });
@@ -383,6 +389,25 @@ test('stats use one aggregate call, cache it and deduplicate concurrent refreshe
   await service.loadStats(); assert.equal(state.calls.length, 0);
   advance(60000); await service.loadStats();
   assert.deepEqual(state.calls, ['get_recipe_stats']);
+});
+
+test('status counters include drafts, testing and published recipes independently of the visible list', async () => {
+  const { service, state } = setup();
+  state.rows.set('draft', { ...clone(base), status: 'draft' });
+  state.rows.set('done', { ...clone(base), status: 'published', pending: false });
+  let stats; const subscription = service.stats$.subscribe(value => { stats = value; });
+  await service.loadStats();
+  assert.deepEqual(clone(stats), { total: 3, pending: 1, draft: 1, done: 1 });
+  assert.deepEqual(state.calls, ['get_recipe_stats']);
+  subscription.unsubscribe();
+});
+
+test('an older stats function reports the missing migration instead of caching incorrect zero counts', async () => {
+  const { service, state } = setup();
+  state.nextStats = async () => ({ data: [{ total: 1, pending: 1 }], error: null });
+  await assert.rejects(service.loadStats(), /20261211000300_recipe_status_stats.sql/);
+  await service.loadStats();
+  assert.equal(state.calls.filter(call => call === 'get_recipe_stats').length, 2);
 });
 
 test('counter refresh follows the server change flag even when the client snapshot is stale', async () => {
@@ -469,7 +494,7 @@ test('a missing photo migration reports the committed recipe, cleans rejected up
   const { forms, state, notifications } = setup();
   let dialog; forms.dialog$.subscribe(value => { dialog = value; });
   const file = new File(['image'], 'image.webp', { type: 'image/webp' });
-  const value = { ...base, pending: 'yes', photos: [], photoFiles: [file] };
+  const value = { ...base, pending: 'draft', photos: [], photoFiles: [file] };
   forms.openForm('recipe'); state.missingPhotoRpc = true;
   await forms.saveRecipe(value);
   assert.equal(state.rows.size, 2);
@@ -562,7 +587,7 @@ test('failed photo upload preserves a newly saved ID and retries as an edit with
   const { forms, state } = setup();
   let dialog; forms.dialog$.subscribe((value) => { dialog = value; });
   forms.openForm('recipe');
-  const value = { ...base, pending: 'yes', photoFiles: [{ name: 'one.jpg', type: 'image/jpeg' }] };
+  const value = { ...base, pending: 'draft', photoFiles: [{ name: 'one.jpg', type: 'image/jpeg' }] };
   state.failUpload = true;
   await forms.saveRecipe(value);
   assert.equal(dialog.recipeToEdit.id, 'new-recipe');
@@ -597,7 +622,7 @@ test('repeated saves while a request is pending submit just one write and cannot
   forms.openForm('recipe', await service.loadRecipe(id));
   let dialog; forms.dialog$.subscribe((value) => { dialog = value; });
   const gate = deferred(); state.nextRead = () => gate.promise;
-  const value = { ...base, pending: 'yes', photoFiles: [] };
+  const value = { ...base, pending: 'draft', photoFiles: [] };
   const first = forms.saveRecipe(value);
   await forms.saveRecipe(value);
   forms.close();
@@ -631,55 +656,27 @@ test('name search uses one recipe request and escapes LIKE metacharacters', asyn
   assert.equal(state.lastPattern, '%arroz\\_\\%\\\\%');
 });
 
-test('rating patches only rating and pending, without detail reads or photo writes', async () => {
-  const { service, state, clear } = setup();
-  state.rows.get(id).pending = false;
-  await service.loadRecipe(id); clear();
-  await service.rate(id, 8);
-  assert.deepEqual(state.calls, ['permission', 'rate_recipe']);
-  assert.deepEqual(state.lastRatingArgs, { p_id: id, p_rating: 8 });
-  assert.equal(state.rows.get(id).name, base.name);
-  assert.deepEqual(state.rows.get(id).steps, base.steps);
-  assert.deepEqual(state.rows.get(id).ingredientIds, base.ingredientIds);
-  assert.equal(service.getById(id).rating, 8);
-  assert.equal(service.getById(id).pending, false);
+test('new publication saves a private testing recipe, commits photos and then publishes using the exact version', async () => {
+  const { service, state } = setup();
+  const saved = await service.create({ ...base, status: 'published', pending: false }, { originalPhotos: [], retainedPhotos: [], files: [new File(['photo'], 'final.jpg', { type: 'image/jpeg' })] });
+  assert.equal(saved, 'new-recipe');
+  assert.ok(state.calls.indexOf('save_recipe_optimized') < state.calls.indexOf('sync_recipe_photos'));
+  assert.ok(state.calls.indexOf('sync_recipe_photos') < state.calls.indexOf('set_recipe_publication'));
+  assert.equal(state.publicationArgs.p_expected_version, '2026-12-11T12:00:00.123456Z');
+  assert.equal(service.getById(saved).status, 'published');
 });
 
-test('rating a pending recipe refreshes counters once and does not persist stale detail fields', async () => {
-  const { service, state, clear } = setup();
-  await service.loadRecipe(id); clear();
-  state.rows.get(id).name = 'Changed by another editor';
-  await service.rate(id, 9);
-  assert.deepEqual(state.calls, ['permission', 'rate_recipe', 'get_recipe_stats']);
-  assert.equal(state.rows.get(id).name, 'Changed by another editor');
-  clear();
-  assert.equal((await service.loadRecipe(id)).name, 'Changed by another editor');
-  assert.deepEqual(state.calls, ['recipes:detail']);
+test('failed photo uploads cannot publish and preserve the saved recipe ID for a retry', async () => {
+  const { service, state } = setup(); state.failUpload = true;
+  await assert.rejects(service.create({ ...base, status: 'published', pending: false }, { originalPhotos: [], retainedPhotos: [], files: [new File(['photo'], 'final.jpg', { type: 'image/jpeg' })] }), error => error.recipeId === 'new-recipe');
+  assert.equal(state.calls.includes('set_recipe_publication'), false);
+  assert.equal(state.rows.get('new-recipe').status, 'testing');
+  assert.equal(service.getById('new-recipe').status, 'testing');
 });
 
-test('invalid ratings, revoked access, missing recipes and rejected writes cannot update cached data', async () => {
-  const { service, state, clear } = setup();
-  await service.loadRecipe(id); clear();
-  for (const value of [0, 11, 1.5, null, NaN]) await assert.rejects(service.rate(id, value));
-  assert.deepEqual(state.calls, []);
-  state.allowEdit = false;
-  await assert.rejects(service.rate(id, 7));
-  assert.deepEqual(state.calls, ['permission']);
-  state.allowEdit = true; state.failRate = true;
-  await assert.rejects(service.rate(id, 7));
-  assert.equal(service.getById(id).rating, null);
-  assert.equal(service.getById(id).pending, true);
-  state.failRate = false;
-  await assert.rejects(service.rate('missing', 7));
-});
-
-test('a detail request started before rating cannot overwrite the new rating', async () => {
-  const { service, state, row } = setup();
-  const old = row(id), gate = deferred();
-  state.nextRead = () => gate.promise;
-  const pending = service.loadRecipe(id);
-  await service.rate(id, 10);
-  gate.resolve({ data: old, error: null });
-  assert.equal((await pending).rating, 10);
-  assert.equal(service.getById(id).rating, 10);
+test('publication conflicts leave a private recipe with its photos available for review', async () => {
+  const { service, state } = setup(); state.failPublish = true;
+  await assert.rejects(service.create({ ...base, status: 'published', pending: false }, { originalPhotos: [], retainedPhotos: [], files: [new File(['photo'], 'final.jpg', { type: 'image/jpeg' })] }), error => error.recipeId === 'new-recipe');
+  assert.equal(state.rows.get('new-recipe').status, 'testing');
+  assert.equal(state.photos.get('new-recipe').length, 1);
 });

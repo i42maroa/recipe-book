@@ -1,22 +1,21 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const { test } = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
 const { createPlatform, applyHistory, snapshot } = require('./helpers/database-schema.cjs');
-const baselinePath = 'supabase/migrations/20261211000000_baseline.sql';
+const { readMigration } = require('./helpers/read-migration.cjs');
 
 test('the consolidated installation reproduces all tables, functions, constraints, security and Storage settings', async t => {
   const history = new PGlite(); const clean = new PGlite();
   try {
     await createPlatform(history); await applyHistory(history);
     await createPlatform(clean);
-    await clean.exec(fs.readFileSync(baselinePath,'utf8').replace('create extension if not exists pgcrypto;', ''));
+    await clean.exec(readMigration('20261211000000_baseline.sql').replace('create extension if not exists pgcrypto;', ''));
     const expected = await snapshot(history);
     for (const [section, actual] of Object.entries(await snapshot(clean))) {
       await t.test(section, () => assert.deepEqual(actual, expected[section]));
     }
     await t.test('fresh installs also accept the incremental cleanup without changing their schema', async () => {
-      await clean.exec(fs.readFileSync('supabase/migrations/20261211000100_remove_inventory.sql', 'utf8'));
+      await clean.exec(readMigration('20261211000100_remove_inventory.sql'));
       assert.deepEqual(await snapshot(clean), expected);
     });
   } finally { await history.close(); await clean.close(); }
@@ -28,7 +27,7 @@ test('a fresh installation supports recipe creation, private plans and shopping 
   const ingredient='aaaaaaaa-1111-4111-8111-111111111111', recipe='bbbbbbbb-1111-4111-8111-111111111111';
   try {
     await createPlatform(db);
-    await db.exec(fs.readFileSync(baselinePath,'utf8').replace('create extension if not exists pgcrypto;', ''));
+    await db.exec(readMigration('20261211000000_baseline.sql').replace('create extension if not exists pgcrypto;', ''));
     await db.exec(`insert into auth.users values('${owner}'),('${other}'); insert into private.recipe_editors(user_id) values('${owner}'),('${other}');
       set request.jwt.claim.sub='${owner}'; set role authenticated;`);
     await db.query('select public.save_ingredient($1,$2,$3,$4,$5,$6)', [ingredient,'Arroz','Cereal','[]','g',null]);

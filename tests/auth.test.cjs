@@ -8,11 +8,12 @@ function setup() {
   document.visibilityState = 'visible';
   document.defaultView = new EventTarget();
   const cleanup = [];
-  const state = { session: { user: { id: 'user', email: 'user@example.com' } }, allowed: true, offline: false, rpcError: null, reads: 0, rpcs: 0, pendingRpc: null, oauthRequests: [] };
+  const state = { session: { user: { id: 'user', email: 'user@example.com' } }, allowed: true, offline: false, rpcError: null, reads: 0, rpcs: 0, pendingRpc: null, oauthRequests: [], signupRequests: [], usernameAvailable: true, usernameError: null, usernameRequests: [], signupRace: false };
   let callback;
   const client = {
     auth: {
       signInWithOAuth: async options => { state.oauthRequests.push(options); return { error: null }; },
+      signUp: async options => { state.signupRequests.push(options); if (state.signupRace) state.usernameAvailable = false; return { error: state.signupRace ? Error('Database error saving new user') : null }; },
       onAuthStateChange: (handler) => {
         callback = handler;
         return { data: { subscription: { unsubscribe() {} } } };
@@ -28,7 +29,8 @@ function setup() {
         return { error: null };
       },
     },
-    rpc: async () => {
+    rpc: async (name, args) => {
+      if (name === 'username_available') { state.usernameRequests.push(args); return { data: state.usernameAvailable, error: state.usernameError }; }
       state.rpcs++;
       if (state.pendingRpc) await state.pendingRpc;
       return { data: state.allowed, error: state.rpcError };
@@ -52,6 +54,38 @@ test('Google login preserves the opaque Supabase authorization ID in its consent
       await auth.signInWithGoogle(invalid);
       assert.equal(state.oauthRequests.at(-1).options.redirectTo, 'https://laurel.example.com/login');
     }
+  } finally { dispose(); }
+});
+
+test('email registration sends a normalized chosen username and keeps the login callback', async () => {
+  const { auth, state, dispose } = setup();
+  try {
+    await auth.signUp(' nueva@example.com ', 'password123', ' Ana ', ' @ANA_COCINA ');
+    assert.equal(state.usernameRequests[0].p_username, 'ana_cocina');
+    assert.deepEqual(JSON.parse(JSON.stringify(state.signupRequests[0])), { email: 'nueva@example.com', password: 'password123', options: { data: { full_name: 'Ana', username: 'ana_cocina' }, emailRedirectTo: 'https://laurel.example.com/login' } });
+  } finally { dispose(); }
+});
+
+test('registration rejects invalid or taken usernames before creating an Auth account', async () => {
+  const { auth, state, dispose } = setup();
+  try {
+    for (const username of ['', 'ab', 'con espacios', 'x'.repeat(41)]) await assert.rejects(auth.signUp('new@example.com', 'password123', 'Ana', username), /usuario debe/);
+    assert.equal(state.usernameRequests.length, 0);
+    state.usernameAvailable = false;
+    await assert.rejects(auth.signUp('new@example.com', 'password123', 'Ana', 'ocupado'), /ya está en uso/);
+    assert.equal(state.signupRequests.length, 0);
+    state.usernameError = Error('Offline');
+    await assert.rejects(auth.signUp('new@example.com', 'password123', 'Ana', 'libre'), /No se pudo comprobar/);
+    assert.equal(state.signupRequests.length, 0);
+  } finally { dispose(); }
+});
+
+test('a username claimed after the availability check shows a useful registration error', async () => {
+  const { auth, state, dispose } = setup();
+  try {
+    state.signupRace = true;
+    await assert.rejects(auth.signUp('new@example.com', 'password123', 'Ana', 'competido'), /ya está en uso/);
+    assert.equal(state.signupRequests.length, 1); assert.equal(state.usernameRequests.length, 2);
   } finally { dispose(); }
 });
 

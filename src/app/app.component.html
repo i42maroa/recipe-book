@@ -8,6 +8,9 @@
   </main>
 </div>
 <app-notification-center></app-notification-center>
+@defer (when community.ratingPrompt()) {
+  @if (community.ratingPrompt(); as prompt) { <app-recipe-rating-prompt [prompt]="prompt" /> }
+}
 @if (forms.dialog$ | async; as dialog) {
   @defer (on immediate) {
   <app-base-form

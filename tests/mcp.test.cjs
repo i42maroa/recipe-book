@@ -327,7 +327,7 @@ test('creation reuses the transactional save, fixes p_id to null and returns the
   const save = calls.find(call => call.name === 'save_recipe_optimized');
   assert.equal(save.args.p_id, null);
   assert.equal(save.args.p_recipe.name, 'Ensalada');
-  assert.equal(save.args.p_recipe.pending, true);
+  assert.equal(save.args.p_recipe.status, 'draft');
   assert.equal(calls.filter(call => call.table === 'recipes').length, 0);
 });
 
@@ -356,9 +356,9 @@ test('recipe patch schemas preserve omitted fields, allow clearing amounts and r
   assert.deepEqual(updateRecipeSchema.parse({ ...base, changes: { ingredientAmounts: { [ingredientId]: null } } }).changes,
     { ingredientAmounts: { [ingredientId]: null } });
   for (const change of [{ changes: {} }, { expectedVersion: undefined }, { changes: { servings: 0 } },
-    { changes: { photos: [] } }, { changes: { ingredientIds: [] } }, { changes: { ingredientIds: [ingredientId, ingredientId] } },
+    { changes: { photos: [] } }, { changes: { ingredientIds: [ingredientId, ingredientId] } },
     { changes: { ingredientIds: [recipeId], ingredientAmounts: { [ingredientId]: null } } },
-    { changes: { pending: true, rating: 5 } }, { changes: { owner_id: owner } }]) {
+    { changes: { pending: true } }, { changes: { rating: 5 } }, { changes: { owner_id: owner } }]) {
     assert.equal(updateRecipeSchema.safeParse({ ...base, ...change }).success, false);
   }
 });

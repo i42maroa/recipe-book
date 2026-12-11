@@ -1,0 +1,5 @@
+<dialog #dialog aria-labelledby="rating-prompt-title" aria-describedby="rating-prompt-description" (cancel)="reply(false, $event)">
+  <h2 id="rating-prompt-title">¿Quieres puntuar la receta?</h2>
+  <p id="rating-prompt-description">Has quitado {{ prompt().recipeName || 'esta receta' }} de tus pendientes. Puedes valorar tu experiencia ahora.</p>
+  <footer><button type="button" (click)="reply(false)">Ahora no</button><button type="button" class="primary" (click)="reply(true)">Sí, puntuar</button></footer>
+</dialog>

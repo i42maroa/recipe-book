@@ -51,7 +51,11 @@ export class BreadcrumbComponent {
       ]
       : [{ label: 'Recetas', url: '/recipes' }];
 
-    if (segments[0] === 'login') return [{ label: 'Acceso', url: null }];
+    if (segments[0] === 'login') return [{ label: 'Login', url: null }];
+    if (segments[0] === 'profile') {
+      const section = ({ edit: 'Editar perfil', interactions: 'Interacciones', users: 'Usuarios' } as Record<string, string>)[segments[1]];
+      return section ? [{ label: 'Mi perfil', url: '/profile' }, { label: section, url: null }] : [{ label: 'Mi perfil', url: null }];
+    }
     if (segments[0] === 'shopping') return [{ label: 'Compra', url: null }];
     if (segments[0] === 'planner') {
       if (segments[1] === 'week' || segments[1] === 'day') {

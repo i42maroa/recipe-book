@@ -25,7 +25,7 @@ function checked<T>(result: { data: T; error: { code?: string; message: string }
   return result.data;
 }
 
-const summary = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty';
+const summary = 'id,name,minutes,servings,pending,status,meal_types,rating,rating_count,fitness,difficulty';
 const ingredientSelect = 'id,name,category,base_unit,unit_quantity';
 const escapePattern = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 
@@ -43,7 +43,7 @@ export class LaurelService {
       ? this.client.rpc('search_recipes_by_ingredients', { p_ingredient_ids: ids, p_sort: input.sort }, { count: 'exact' }).select(summary)
       : this.client.from('recipes').select(summary, { count: 'exact' });
     if (input.search) query = query.ilike('name', escapePattern(input.search));
-    if (input.pending !== 'all') query = query.eq('pending', input.pending === 'pending');
+    if (input.pending !== 'all') query = query.eq('status', input.pending === 'pending' ? 'testing' : input.pending === 'draft' ? 'draft' : 'published');
     if (input.mealType) query = query.contains('meal_types', [input.mealType]);
     if (input.difficulty) query = query.eq('difficulty', input.difficulty);
     if (!ids.length) {

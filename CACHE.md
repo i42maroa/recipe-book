@@ -35,3 +35,5 @@ Usa siempre el mismo navegador y el dominio público `https://recipe-book-neon-t
 Prueba en el móvil: iniciar sesión, apagar la pantalla, volver a la pestaña, cerrar y reabrir la web en el mismo navegador y dominio y, finalmente, cerrar sesión y recargar. Las pruebas automatizadas cubren caducidad, migración, persistencia con el SDK real, renovación de tokens, cierre de sesión y eventos de reanudación con red simulada.
 
 Ejecuta `npm run test:session`, `npm run lint` y `npm run build`. No hacen falta queries SQL nuevas.
+
+El estado del listado de recetas se reutiliza durante cinco minutos desde la última descarga completa. Navegar de ida y vuelta no prolonga ese plazo. Al vencer se actualiza toda la ventana cargada, conservando los filtros, para renovar los enlaces firmados de las fotos antes de su caducidad de quince minutos.

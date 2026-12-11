@@ -1,0 +1,23 @@
+@if (error()) { <p class="error" role="alert">{{ error() }} <button type="button" (click)="loadComments()">Reintentar</button></p> }
+@if (ownError()) { <p class="error" role="alert">{{ ownError() }} <button type="button" (click)="loadOwnComment()">Reintentar</button></p> }
+@if (comments().length) {
+<section class="annotations" aria-labelledby="recipe-comments-title">
+  <h2 id="recipe-comments-title">Anotaciones de la comunidad</h2>
+  @for (comment of comments(); track comment.id) {
+    <app-recipe-annotation-card [annotation]="comment" />
+  }
+  @if (loading()) { <p role="status">Cargando anotaciones…</p> }
+  @if (more()) { <button type="button" [disabled]="loading() || busy()" (click)="loadComments(true)">Ver más anotaciones</button> }
+</section>
+}
+
+<dialog #annotationDialog aria-labelledby="annotation-dialog-title" (cancel)="close($event)">
+  <header class="dialog-header"><h2 id="annotation-dialog-title">{{ editing() ? 'Modificar anotación' : 'Añadir anotación' }}</h2><button class="close-dialog" type="button" aria-label="Cerrar anotación" [disabled]="busy()" (click)="close()"><app-icon name="close" /></button></header>
+  <form (submit)="$event.preventDefault(); submit()">
+    <label for="annotation-text">¿Qué detalle ayudaría a mejorar esta receta?</label>
+    <textarea #annotationText id="annotation-text" [formControl]="text" [readOnly]="busy()" rows="6" maxlength="20000"></textarea>
+    @if (text.touched && (text.invalid || !text.value.trim())) { <p class="error">Escribe una anotación de hasta 20000 caracteres.</p> }
+    @if (saveError()) { <p class="error" role="alert">{{ saveError() }}</p> }
+    <footer>@if (editing()) { <button class="delete-annotation" type="button" [disabled]="busy()" (click)="remove()">Eliminar anotación</button> }<button type="button" [disabled]="busy()" (click)="close()">Cancelar</button><button class="primary" type="submit" [disabled]="busy() || text.invalid">{{ busy() ? 'Un momento…' : 'Guardar anotación' }}</button></footer>
+  </form>
+</dialog>

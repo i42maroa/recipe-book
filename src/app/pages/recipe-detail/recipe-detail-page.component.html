@@ -24,6 +24,10 @@
   <article class="recipe-detail-page">
 
     <div [class]="'recipe-detail-hero ' + photoClass(recipe)" [class.has-photo]="!!currentPhoto(recipe)">
+      @if (auth.user() && recipe.status === 'published') {
+        <button class="pending-toggle" type="button" [class.is-pending]="!!auth.user() && community.preference(recipe.id).to_cook" [attr.aria-pressed]="!!auth.user() && community.preference(recipe.id).to_cook" [attr.aria-label]="!auth.user() ? 'Inicia sesión para marcar pendiente de hacer' : community.preference(recipe.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer'" [title]="community.preference(recipe.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer'" [disabled]="!!auth.user() && (!preferencesReady() || community.busy() || savingRating())" (click)="togglePreference(recipe, 'to_cook')"><span class="pending-icon" aria-hidden="true"></span></button>
+        <button class="favorite-toggle" type="button" [class.is-favorite]="!!auth.user() && community.preference(recipe.id).favorite" [attr.aria-pressed]="!!auth.user() && community.preference(recipe.id).favorite" [attr.aria-label]="!auth.user() ? 'Inicia sesión para guardar en favoritas' : community.preference(recipe.id).favorite ? 'Quitar de favoritas' : 'Añadir a favoritas'" [title]="community.preference(recipe.id).favorite ? 'Quitar de favoritas' : 'Añadir a favoritas'" [disabled]="!!auth.user() && (!preferencesReady() || community.busy() || savingRating())" (click)="togglePreference(recipe, 'favorite')"><span aria-hidden="true">{{ auth.user() && community.preference(recipe.id).favorite ? '★' : '☆' }}</span></button>
+      }
       @if (currentPhoto(recipe); as photo) {
         <img loading="eager" fetchpriority="high" decoding="async" width="1280" height="720" class="recipe-detail-photo" [src]="photo.url" [alt]="photo.altText?.trim() || 'Foto de ' + recipe.name" role="button" tabindex="0" [attr.aria-label]="'Ampliar foto de ' + recipe.name" (click)="openLightbox($event)" (keydown.enter)="openLightbox($event)" (keydown.space)="openLightbox($event)">
         @if ((recipe.photos?.length ?? 0) > 1) {
@@ -39,7 +43,10 @@
     <div class="recipe-detail-content has-recipe">
       <header class="recipe-header">
       <div class="recipe-title-row">
-        <h1>{{ recipe.name }}</h1>
+        <div class="recipe-title-text">
+          <h1>{{ recipe.name }}</h1>
+          @if (personalPending()) { <span class="pending-badge personal-pending-badge"><app-icon name="pending" />Pendiente de hacer</span> }
+        </div>
         <div class="recipe-meal-types">
           @for (type of recipe.mealTypes; track type) {
             <span class="meal-label">{{ type }}</span>
@@ -69,19 +76,20 @@
               }
             </div>
           }
-          @if (recipe.pending) { <span class="pending-badge"><i></i> Por probar</span> }
+          @if (recipe.status !== 'published') { <span class="pending-badge">{{ recipe.status === 'draft' ? 'Creada · Borrador' : 'Por probar' }}</span> }
           @for (tool of recipe.tools ?? []; track tool) { <span class="cuisine-label" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
           @if (recipe.fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
         </div>
       }
       <div class="recipe-rating-row">
         <span class="rating-display" [attr.aria-label]="!recipe.pending && recipe.rating !== null ? 'Valoración: ' + recipe.rating + ' de 10' : 'Receta sin valoración'">
-          @if (!recipe.pending && recipe.rating !== null) { <app-icon class="rating-icon" name="star" /> <strong>{{ recipe.rating }} / 10</strong> } @else { <small>Sin valorar</small> }
+          @if (!recipe.pending && recipe.rating !== null) { <app-icon class="rating-icon" name="star" /> <strong>{{ recipe.rating }} / 10 · {{ recipe.ratingCount ?? 0 }} valoraciones</strong> } @else { <small>Sin valorar</small> }
         </span>
       </div>
-      @if (auth.canEdit() && isRating()) {
+      @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }
+      @if (auth.user() && recipe.status === 'published' && isRating()) {
         <div #ratingForm class="rating-form" role="group" aria-label="Puntuar receta" tabindex="-1" [attr.aria-busy]="savingRating()">
-          <span class="rating-prompt">{{ recipe.pending ? '¿Qué te ha parecido?' : 'Tu puntuación' }}</span>
+          <span class="rating-prompt">Tu puntuación</span>
           <div class="rating-picker" role="group" aria-label="Selecciona de una a diez estrellas">
             @for (score of ratingOptions; track score) {
               <button type="button" class="rating-star" [disabled]="savingRating()" [class.active]="ratingControl.value >= score" [attr.aria-label]="score + ' de 10 estrellas'" [attr.aria-pressed]="ratingControl.value === score" (click)="setRating(score)">★</button>
@@ -135,9 +143,7 @@
         }
       </div>
 
-      @if (recipe.annotations?.trim()) {
-        <section class="recipe-annotations"><h2>Anotaciones</h2><p>{{ recipe.annotations }}</p></section>
-      }
+      @if (auth.user() && (recipe.status === 'published' || auth.canEdit())) { <app-recipe-community [recipeId]="recipe.id" /> }
 
       @if (recipe.sourceUrl) {
         <a class="source-link" [href]="recipe.sourceUrl" target="_blank" rel="noreferrer"><app-icon name="recipes" /><span>Receta original</span></a>

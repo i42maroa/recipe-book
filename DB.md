@@ -401,6 +401,6 @@ Para este recetario, **Supabase con PostgreSQL** es la opción recomendada: repr
 
 ## Simplificación del almacenamiento
 
-El esquema de instalación se consolida en [20261211000000_baseline.sql](supabase/migrations/20261211000000_baseline.sql). Los cambios anteriores se conservan en `supabase/history/` como referencia para pruebas y actualizaciones parciales. La instalación inicial solo se ejecuta en bases vacías; las bases existentes aplican únicamente cambios pendientes. Véase [supabase/README.md](supabase/README.md).
+El esquema de instalación se consolida en [20261211000000_baseline.sql](supabase/history/20261211/20261211000000_baseline.sql). Los cambios anteriores se conservan en `supabase/history/` como referencia para pruebas y actualizaciones parciales. La instalación inicial solo se ejecuta en bases vacías; las bases existentes aplican únicamente cambios pendientes. Véase [supabase/README.md](supabase/README.md).
 
 La migración `20261211000100_remove_inventory.sql` elimina de forma definitiva las tablas y funciones de inventario actuales y archivadas, y los comprobantes de compra. Retira únicamente el campo `inventory` de las recetas planificadas, conservando recetas, orden, comensales, modos y alternativas. `shopping_plan_amounts` calcula todos los platos. Los planes rechazan campos ajenos a `recipeId`, `mode` e `ingredientChoices`.

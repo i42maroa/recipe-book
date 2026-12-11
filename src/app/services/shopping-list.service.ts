@@ -1,3 +1,5 @@
+import { DOCUMENT } from '@angular/common';
+import { environment } from '../../environments/environment';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { merge } from 'rxjs';
@@ -12,7 +14,6 @@ import { ScheduledMealService } from './scheduled-meal.service';
 import { combineShoppingAmounts, shoppingDefaultQuantity, shoppingRequirements } from '../utils/shopping-quantities.utils';
 import { isUuid } from '../utils/uuid.utils';
 
-const MIGRATION = '20261020000400_shopping_lists.sql';
 const PREVIEW_TTL = 300_000;
 const MAX_PREVIEWS = 20;
 
@@ -25,10 +26,10 @@ interface PlanningRequest {
 @Injectable({ providedIn: 'root' })
 export class ShoppingListService {
   private readonly auth = inject(AuthService);
+  private readonly document = inject(DOCUMENT);
   private readonly supabase = inject(SupabaseService);
   private owner: string | undefined;
   private generation = 0;
-  private version = 0;
   private savedFingerprint = signal(shoppingFingerprint([]));
   private readonly draft = signal<ShoppingItem[]>([]);
   readonly items = this.draft.asReadonly();
@@ -38,7 +39,6 @@ export class ShoppingListService {
   readonly error = signal('');
   readonly saveError = signal('');
   readonly dirty = computed(() => shoppingFingerprint(this.items()) !== this.savedFingerprint());
-  private request: { generation: number; promise: Promise<void>; controller: AbortController } | undefined;
   private previewRevision = 0;
   private readonly previews = new Map<string, { items: ShoppingItem[]; expires: number }>();
   private readonly previewRequests = new Map<string, PlanningRequest>();
@@ -57,12 +57,11 @@ export class ShoppingListService {
   }
 
   private syncOwner(): string | undefined {
-    const owner = this.auth.canEdit() ? this.auth.user()?.id : undefined;
+    const owner = this.auth.user()?.id;
     if (owner !== this.owner) {
-      this.request?.controller.abort(); this.request = undefined;
       for (const request of this.previewRequests.values()) request.controller.abort();
       this.invalidatePreviews();
-      this.owner = owner; this.generation++; this.version = 0;
+      this.owner = owner; this.generation++;
       this.draft.set([]); this.savedFingerprint.set(shoppingFingerprint([]));
       this.ready.set(false); this.loading.set(false); this.saving.set(false); this.error.set(''); this.saveError.set('');
     }
@@ -70,74 +69,60 @@ export class ShoppingListService {
   }
 
   private active(owner: string, generation: number): boolean {
-    return this.auth.canEdit() && this.auth.user()?.id === owner && this.owner === owner && this.generation === generation;
+    return this.auth.user()?.id === owner && this.owner === owner && this.generation === generation;
   }
+
+  private storageKey(): string { return 'laurel:shopping:v1:' + environment.supabaseUrl + ':' + this.owner; }
 
   async load(force = false): Promise<void> {
-    const owner = this.syncOwner();
-    if (!owner) throw new Error('Necesitas una sesión autorizada.');
-    if (this.request?.generation === this.generation) return this.request.promise;
+    if (!this.syncOwner()) throw new Error('Inicia sesión para usar tu lista de compra.');
     if ((this.ready() && !force) || this.saving()) return;
-    const generation = this.generation;
-    const controller = new AbortController();
     this.loading.set(true); this.error.set('');
-    const promise = this.read(owner, generation, controller.signal).finally(() => {
-      if (this.request?.promise === promise) this.request = undefined;
-      if (this.active(owner, generation)) this.loading.set(false);
-    });
-    this.request = { generation, promise, controller };
-    return promise;
+    try {
+      const storage = this.document.defaultView?.localStorage;
+      if (!storage) throw new Error('El almacenamiento local no está disponible.');
+      const raw = storage.getItem(this.storageKey());
+      const items: unknown = raw === null ? [] : JSON.parse(raw);
+      if (!validShoppingItems(items)) throw new Error('La lista local no es válida.');
+      this.draft.set(structuredClone(items)); this.savedFingerprint.set(shoppingFingerprint(items));
+      this.ready.set(true); this.saveError.set('');
+    } catch { this.error.set('No se pudo leer la lista de este navegador. Revisa los permisos de almacenamiento.'); }
+    finally { this.loading.set(false); }
   }
 
-  private async read(owner: string, generation: number, signal: AbortSignal): Promise<void> {
-    try {
-      await this.auth.requireEditor();
-      signal.throwIfAborted();
-      const { data, error } = await this.supabase.requireClient().from('shopping_lists')
-        .select('items,version').eq('owner_id', owner).abortSignal(signal).maybeSingle();
-      if (!this.active(owner, generation)) return;
-      if (error) throw error;
-      const items: unknown = data?.items ?? [];
-      const version = data ? Number(data.version) : 0;
-      if (!validShoppingItems(items) || !Number.isSafeInteger(version) || (data && version < 1)) throw new Error('No se pudo interpretar la lista guardada.');
-      this.draft.set(structuredClone(items)); this.version = version;
-      this.savedFingerprint.set(shoppingFingerprint(items)); this.ready.set(true); this.saveError.set('');
-    } catch (error) {
-      if (this.active(owner, generation) && !signal.aborted) this.error.set(this.message(error, 'No se pudo cargar la lista de la compra.'));
-    }
-  }
+  private persist(): void { void this.save(); }
 
   add(ingredients: Ingredient[]): void {
     if (!this.editable()) return;
-    this.draft.set(addManualShoppingItems(this.items(), ingredients)); this.saveError.set('');
+    this.draft.set(addManualShoppingItems(this.items(), ingredients)); this.saveError.set(''); this.persist();
   }
 
   addPlanning(items: ShoppingItem[]): boolean {
     if (!this.editable()) return false;
-    this.draft.set(addPlannedShoppingItems(this.items(), items)); this.saveError.set(''); return true;
+    this.draft.set(addPlannedShoppingItems(this.items(), items)); this.saveError.set(''); this.persist(); return true;
   }
 
   remove(id: string): void {
     if (!this.editable()) return;
-    this.draft.update(items => items.filter(item => item.id !== id)); this.saveError.set('');
+    this.draft.update(items => items.filter(item => item.id !== id)); this.saveError.set(''); this.persist();
   }
 
   clear(): void {
     if (!this.editable()) return;
-    this.draft.set([]); this.saveError.set('');
+    this.draft.set([]); this.saveError.set(''); this.persist();
   }
 
   replace(items: ShoppingItem[]): void {
     if (!this.editable()) return;
     if (!validShoppingItems(items)) throw new Error('La lista calculada no es válida.');
-    this.draft.set(structuredClone(items)); this.saveError.set('');
+    this.draft.set(structuredClone(items)); this.saveError.set(''); this.persist();
   }
 
   setAmounts(id: string, amounts: (RecipeIngredientAmount | null)[]): void {
     if (!this.editable()) return;
     const measured = combineShoppingAmounts(amounts.filter((amount): amount is RecipeIngredientAmount => amount !== null));
     this.draft.update(items => items.map(item => item.id === id ? { ...item, amounts: measured, unquantified: amounts.some(amount => !amount) ? 1 : 0 } : item));
-    this.saveError.set('');
+    this.saveError.set(''); this.persist();
   }
 
   incrementUnit(id: string, index: number): void {
@@ -151,7 +136,7 @@ export class ShoppingListService {
     this.draft.update(items => items.map(item => item.id === id ? { ...item,
       amounts: shoppingDefaultQuantity(item).amounts!.map((amount, n) => n === index ? { ...amount, value } : amount), unquantified: 0,
     } : item));
-    this.saveError.set('');
+    this.saveError.set(''); this.persist();
   }
 
   private editable(): boolean {
@@ -160,31 +145,23 @@ export class ShoppingListService {
 
   async save(): Promise<boolean> {
     if (!this.editable() || !this.dirty()) return false;
-    const owner = this.owner!; const generation = this.generation;
-    const items = structuredClone(this.items());
     this.saving.set(true); this.saveError.set('');
     try {
-      await this.auth.requireEditor();
-      if (!this.active(owner, generation)) return false;
-      const { data, error } = await this.supabase.requireClient().rpc('save_shopping_list', {
-        p_items: items, p_expected_version: this.version,
-      });
-      if (!this.active(owner, generation)) return false;
-      if (error) throw error;
-      const version = Number(data);
-      if (!Number.isSafeInteger(version) || version < 1) throw new Error('No se pudo confirmar el guardado de la lista.');
-      this.version = version; this.savedFingerprint.set(shoppingFingerprint(items));
-      return true;
-    } catch (error) {
-      if (this.active(owner, generation)) this.saveError.set(this.message(error, 'No se pudo guardar la lista. Se conserva tu borrador.'));
-      return false;
-    } finally { if (this.active(owner, generation)) this.saving.set(false); }
+      const storage = this.document.defaultView?.localStorage;
+      if (!storage) throw new Error('Almacenamiento no disponible.');
+      const items = structuredClone(this.items());
+      storage.setItem(this.storageKey(), JSON.stringify(items));
+      this.savedFingerprint.set(shoppingFingerprint(items)); return true;
+    } catch {
+      this.saveError.set('No se pudo guardar en este navegador. Se conserva el borrador para reintentar.'); return false;
+    } finally { this.saving.set(false); }
   }
 
   async fromPlanning(from: string, to: string, signal: AbortSignal): Promise<ShoppingItem[]> {
     if (!validShoppingRange(from, to)) throw new Error('Selecciona un intervalo de fechas válido.');
     const owner = this.syncOwner(); const generation = this.generation;
     if (!owner) throw new Error('Necesitas una sesión autorizada.');
+    if (!this.auth.canEdit()) throw new Error('Necesitas una sesión de administrador para consultar la planificación.');
     signal.throwIfAborted();
     if (!this.active(owner, generation)) throw new Error('La sesión ha cambiado.');
     const key = `${from}:${to}`;
@@ -235,13 +212,13 @@ export class ShoppingListService {
     let total: number | null = null;
     for (;;) {
       signal.throwIfAborted();
-      if (!this.active(owner, generation)) throw new Error('La sesión ha cambiado.');
+      if (!this.active(owner, generation) || !this.auth.canEdit()) throw new Error('La sesión ha cambiado.');
       const { data, count, error } = await this.supabase.requireClient().rpc('shopping_plan_amounts', {
         p_from: from, p_to: to,
       }, rows.length === 0 ? { count: 'exact' } : {}).order('source')
         .range(rows.length, rows.length + 199).abortSignal(signal);
       signal.throwIfAborted();
-      if (!this.active(owner, generation)) throw new Error('La sesión ha cambiado.');
+      if (!this.active(owner, generation) || !this.auth.canEdit()) throw new Error('La sesión ha cambiado.');
       if (error) throw new Error(this.message(error, 'No se pudieron calcular los ingredientes del planning.'));
       if (rows.length === 0) total = count ?? null;
       if (!Array.isArray(data)) throw new Error('No se pudo interpretar la lista de ingredientes del planning.');
@@ -258,9 +235,5 @@ export class ShoppingListService {
     return items;
   }
 
-  private message(error: unknown, fallback: string): string {
-    const details = error as { code?: string; message?: string } | null;
-    if (details?.code === 'PGRST202' || details?.code === 'PGRST205') return `Falta actualizar la lista de la compra en Supabase. Aplica ${MIGRATION} y 20261211000100_remove_inventory.sql.`;
-    return details?.message || fallback;
-  }
+  private message(error: unknown, fallback: string): string { return (error as { message?: string })?.message || fallback; }
 }

@@ -1,32 +1,75 @@
-<section class="login-panel" aria-labelledby="login-title">
-  <h1 id="login-title">Acceso al recetario</h1>
-  @if (auth.user(); as user) {
-    <p>Sesión iniciada como <strong>{{ user.email }}</strong>.</p>
-    @if (auth.canEdit()) {
-      <p role="status">Tienes permiso para crear, editar y eliminar recetas e ingredientes.</p>
-    } @else {
-      <p role="status">Esta cuenta no tiene permisos de edición. Puedes consultar todas las recetas.</p>
-      <app-button variant="outline" [disabled]="busy()" (clicked)="refreshPermission()">Comprobar permisos</app-button>
-    }
-    <app-button variant="ghost" [disabled]="busy()" (clicked)="signOut()">Cerrar sesión</app-button>
-  } @else {
-    <p>Inicia sesión con tu cuenta autorizada para gestionar el recetario.</p>
-    <app-button variant="outline" [disabled]="busy()" (clicked)="signInWithGoogle()">Continuar con Google</app-button>
-    <p class="login-separator">O accede con correo y contraseña</p>
-    <form [formGroup]="form" (ngSubmit)="signIn()">
-      <label for="login-email">Correo electrónico</label>
-      <input id="login-email" type="email" autocomplete="username" formControlName="email" required>
-      @if (form.controls.email.touched && form.controls.email.invalid) {
-        <small>Introduce un correo electrónico válido.</small>
+﻿<section class="login-page" aria-labelledby="login-title">
+  <div class="login-layout">
+    <aside class="login-intro" aria-label="Laurel, tu recetario">
+      <span class="intro-brand"><span class="brand-mark" aria-hidden="true">l</span>laurel</span>
+      <div class="intro-copy"><p class="eyebrow">EL GUSTO DE COCINAR</p><h2>Las buenas recetas<br> se quedan contigo.</h2><p>Un lugar para volver a lo que te gusta cocinar.</p></div>
+      <div class="recipe-illustration" aria-hidden="true"><span class="plate"><app-meal-icon mealType="Plato" /></span><span class="illustration-note">Hecho en casa, a tu manera.</span></div>
+    </aside>
+    <div class="login-panel">
+      <header class="login-header"><p class="eyebrow">TU ESPACIO EN LAUREL</p><h1 id="login-title">{{ auth.user() ? needsUsername() ? 'Elige tu usuario' : 'Tu cuenta' : registering() ? 'Crea tu cuenta' : 'Bienvenido a casa' }}</h1></header>
+      @if (auth.user(); as user) {
+        @if (profileLoading()) {
+          <p role="status">Preparando tu cuenta…</p>
+        } @else if (profileError()) {
+          <p class="error" role="alert">{{ profileError() }}</p><app-button variant="outline" (clicked)="loadAccount()">Reintentar</app-button>
+        } @else if (needsUsername()) {
+          <p>Elige el nombre con el que aparecerás en Laurel.</p>
+          <form (submit)="$event.preventDefault(); chooseUsername()" [attr.aria-busy]="busy()">
+            <fieldset [disabled]="busy()">
+              <div class="form-field">
+                <label for="setup-username">Nombre de usuario</label>
+                <div class="username-input"><span aria-hidden="true">@</span><input id="setup-username" [formControl]="username" maxlength="41" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="tu_usuario" required aria-describedby="setup-username-hint" [attr.aria-invalid]="username.touched && username.invalid"></div>
+                <span class="field-hint" id="setup-username-hint">Único en Laurel. Entre 3 y 40 letras, números o guiones bajos; se guarda en minúsculas.</span>
+                @if (username.touched && username.invalid) { <small>Elige un usuario válido para continuar.</small> }
+              </div>
+              <button class="submit-button" type="submit">{{ busy() ? 'Guardando…' : 'Guardar usuario' }}<app-icon name="arrow-right" /></button>
+            </fieldset>
+          </form>
+        } @else {
+          <p>Sesión iniciada como <strong>{{ user.email }}</strong>.</p>
+          @if (auth.canEdit()) {
+            <p role="status">Tienes permiso para crear, editar y eliminar recetas e ingredientes.</p>
+          } @else {
+            <p role="status">Tu cuenta puede guardar favoritas, pendientes, puntuaciones y aportaciones.</p>
+            <app-button variant="outline" [disabled]="busy()" (clicked)="refreshPermission()">Comprobar permisos</app-button>
+          }
+          <a class="profile-link" routerLink="/profile">Ir a mi perfil</a>
+        }
+        <app-button variant="ghost" [disabled]="busy()" (clicked)="signOut()">Cerrar sesión</app-button>
+      } @else {
+        <div class="login-modes" role="group" aria-label="Tipo de acceso">
+          <button type="button" [attr.aria-pressed]="!registering()" [disabled]="busy()" (click)="registering.set(false); error.set('')">Iniciar sesión</button>
+          <button type="button" [attr.aria-pressed]="registering()" [disabled]="busy()" (click)="registering.set(true); error.set('')">Crear cuenta</button>
+        </div>
+        <button class="google-button" type="button" [disabled]="busy()" (click)="signInWithGoogle()"><span class="google-mark" aria-hidden="true">G</span>Continuar con Google</button>
+        <div class="login-separator"><span>o con tu correo</span></div>
+        <form [formGroup]="form" (ngSubmit)="signIn()" [attr.aria-busy]="busy()">
+          <fieldset [disabled]="busy()">
+            @if (registering()) {
+              <div class="form-field"><label for="register-name">Nombre público</label><input id="register-name" [formControl]="displayName" maxlength="80" autocomplete="nickname" placeholder="Cómo te llamas"></div>
+              <div class="form-field">
+                <label for="register-username">Nombre de usuario</label>
+                <div class="username-input"><span aria-hidden="true">@</span><input id="register-username" [formControl]="username" maxlength="41" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="tu_usuario" required aria-describedby="username-hint" [attr.aria-invalid]="username.touched && username.invalid"></div>
+                <span class="field-hint" id="username-hint">Único en Laurel. Entre 3 y 40 letras, números o guiones bajos; se guarda en minúsculas.</span>
+                @if (username.touched && username.invalid) { <small>Elige un usuario válido para crear tu cuenta.</small> }
+              </div>
+            }
+            <div class="form-field">
+              <label for="login-email">Correo electrónico</label>
+              <input id="login-email" type="email" autocomplete="username" formControlName="email" placeholder="tu@correo.com" required [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid" [attr.aria-describedby]="form.controls.email.touched && form.controls.email.invalid ? 'email-error' : null">
+              @if (form.controls.email.touched && form.controls.email.invalid) { <small id="email-error">Introduce un correo electrónico válido.</small> }
+            </div>
+            <div class="form-field">
+              <label for="login-password">Contraseña</label>
+              <input id="login-password" type="password" [attr.autocomplete]="registering() ? 'new-password' : 'current-password'" formControlName="password" placeholder="Tu contraseña" required [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" [attr.aria-describedby]="form.controls.password.touched && form.controls.password.invalid ? 'password-error' : null">
+              @if (form.controls.password.touched && form.controls.password.invalid) { <small id="password-error">Introduce tu contraseña.</small> }
+            </div>
+            <button class="submit-button" type="submit">{{ busy() ? 'Un momento…' : registering() ? 'Crear cuenta' : 'Iniciar sesión' }}<app-icon name="arrow-right" /></button>
+          </fieldset>
+        </form>
       }
-      <label for="login-password">Contraseña</label>
-      <input id="login-password" type="password" autocomplete="current-password" formControlName="password" required>
-      @if (form.controls.password.touched && form.controls.password.invalid) {
-        <small>Introduce tu contraseña.</small>
-      }
-      <app-button type="submit" [disabled]="busy()">{{ busy() ? 'Accediendo…' : 'Iniciar sesión' }}</app-button>
-    </form>
-  }
-  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-  <a routerLink="/recipes">Ver recetas</a>
+      @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    </div>
+  </div>
 </section>

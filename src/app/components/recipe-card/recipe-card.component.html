@@ -1,4 +1,10 @@
 <article class="recipe-card" [class.is-disabled]="disabled()" [class.is-static]="!interactive()" [attr.role]="interactive() ? 'button' : null" [attr.aria-disabled]="interactive() && disabled() ? 'true' : null" [attr.tabindex]="interactive() ? (disabled() ? -1 : 0) : null" (click)="selectCard($event)" (keydown.enter)="selectCard($event)" (keydown.space)="selectCard($event)">
+  @if (showFavorite()) {
+    <button class="favorite-toggle" type="button" [class.is-favorite]="favorite()" [attr.aria-pressed]="favorite()" [attr.aria-label]="(favorite() ? 'Quitar de favoritas: ' : 'Añadir a favoritas: ') + recipe().name" [title]="favorite() ? 'Quitar de favoritas' : 'Añadir a favoritas'" [disabled]="disabled() || favoriteDisabled()" (click)="toggleFavorite($event)" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"><span aria-hidden="true">{{ favorite() ? '★' : '☆' }}</span></button>
+  }
+  @if (showPending()) {
+    <button class="pending-toggle" type="button" [class.with-favorite]="showFavorite()" [class.is-pending]="pending()" [attr.aria-pressed]="pending()" [attr.aria-label]="(pending() ? 'Quitar de pendientes: ' : 'Marcar pendiente de hacer: ') + recipe().name" [title]="pending() ? 'Quitar de pendientes' : 'Marcar pendiente de hacer'" [disabled]="disabled() || pendingDisabled()" (click)="togglePending($event)" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"><span class="pending-icon" aria-hidden="true"></span></button>
+  }
   @if (showPhoto()) {
   <span [class]="'recipe-photo ' + photoClass()" [class.has-photo]="!!currentPhoto()">
     @if (currentPhoto(); as photo) {
@@ -19,13 +25,20 @@
         @for (cuisine of recipe().cuisineTypes ?? []; track cuisine) {
           <span class="cuisine-tag"><span class="cuisine-flag" aria-hidden="true">{{ cuisineFlag(cuisine) }}</span>{{ cuisine }}</span>
         }
-        @if (recipe().pending) { <span class="pending-badge"><i></i> Por probar</span> }
+        @if (recipe().status === 'draft') { <span class="pending-badge">Creada</span> }
+        @if (recipe().status === 'testing') { <span class="pending-badge"><i></i> Por probar</span> }
         @for (tool of recipe().tools ?? []; track tool) { <span class="cuisine-tag" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
         @if (recipe().fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
       </span>
       @if (recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
     </span>
     <span class="recipe-title">{{ recipe().name }}</span>
+    @if (favorite() || pending()) {
+      <span class="personal-marks">
+        @if (favorite()) { <span class="personal-mark favorite-mark"><app-icon name="star" />Favorita</span> }
+        @if (pending()) { <span class="personal-mark pending-mark"><app-icon name="pending" />Pendiente de hacer</span> }
+      </span>
+    }
     <span class="recipe-ingredient-count">{{ recipe().ingredientCount }} {{ recipe().ingredientCount === 1 ? 'ingrediente' : 'ingredientes' }}</span>
     @if (matchedIngredients().length) {
       <span class="matched-ingredients" role="group" aria-label="Ingredientes que coinciden con el filtro">
@@ -39,7 +52,7 @@
         @if (recipe().minutes) { <span><app-icon class="meta-icon" name="clock" />{{ recipe().minutes }} min</span> }
         @if (recipe().servings) { <span><app-icon class="meta-icon" name="person" />{{ recipe().servings }}</span> }
       </span>
-      @if (recipe().rating) { <span class="rating"><app-icon class="rating-icon" name="star" /> {{ recipe().rating }}</span> }
+      @if (recipe().rating) { <span class="rating"><app-icon class="rating-icon" name="star" /> {{ recipe().rating }} / 10</span> }
     </span>
   </div>
 </article>
