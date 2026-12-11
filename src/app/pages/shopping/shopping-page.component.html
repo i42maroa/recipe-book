@@ -13,24 +13,27 @@
       <h2 id="shopping-add-title">Añadir ingredientes</h2>
       <button class="close-dialog" type="button" aria-label="Cerrar" [disabled]="creatingIngredient()" (click)="closeAdd()"><app-icon name="close" /></button>
     </header>
+    <p>La lista se guarda automáticamente en este navegador, por usuario. No se sincroniza entre dispositivos.</p>
     <p class="dialog-summary" role="status" aria-live="polite">{{ list.items().length }} ingredientes en tu lista</p>
     <fieldset class="add-panel" [disabled]="!list.ready() || locked()">
       <legend class="loading-status">Cómo añadir ingredientes a la lista de la compra</legend>
     @defer (when addOpen()) {
     <div class="add-tabs" role="tablist" aria-label="Cómo añadir ingredientes">
       <button id="shopping-tab-manual" type="button" role="tab" aria-controls="shopping-panel-manual" [disabled]="creatingIngredient()" [attr.aria-selected]="addMode() === 'manual'" [attr.tabindex]="addMode() === 'manual' ? 0 : -1" (click)="addMode.set('manual')" (keydown)="tabKeydown($event)">Manual</button>
+      @if (auth.canEdit()) {
       <button id="shopping-tab-planning" type="button" role="tab" aria-controls="shopping-panel-planning" [disabled]="creatingIngredient()" [attr.aria-selected]="addMode() === 'planning'" [attr.tabindex]="addMode() === 'planning' ? 0 : -1" (click)="addMode.set('planning')" (keydown)="tabKeydown($event)">Según planning</button>
+      }
     </div>
     <div id="shopping-panel-manual" role="tabpanel" aria-labelledby="shopping-tab-manual" [hidden]="addMode() !== 'manual'">
       @if (list.ready()) { <app-ingredient-filter purpose="shopping" [disabled]="locked()" [showSelected]="false" [selectedIds]="selectedIds()" (selectedIdsChange)="add($event)" /> }
     </div>
     <div id="shopping-panel-planning" role="tabpanel" aria-labelledby="shopping-tab-planning" [hidden]="addMode() !== 'planning'">
-      @if (list.ready() && addMode() === 'planning') { <app-shopping-plan-picker #planningPicker [disabled]="locked()" (selected)="addPlanning($event)" /> }
+      @if (auth.canEdit() && list.ready() && addMode() === 'planning') { <app-shopping-plan-picker #planningPicker [disabled]="locked()" (selected)="addPlanning($event)" /> }
     </div>
     }
     </fieldset>
     <footer class="add-dialog-footer">
-      <p>Guarda la lista después para conservar los cambios.</p>
+      <p>Los cambios se guardan automáticamente en este navegador.</p>
       @if (addMode() === 'manual') { <button class="primary" type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Listo</button> }
       @else if (planningPicker(); as picker) {
         @if (picker.previewReady()) { <button class="primary" type="button" [disabled]="!list.ready() || locked() || creatingIngredient()" (click)="picker.confirm()">Añadir</button> }
@@ -75,9 +78,9 @@
   </section>
   @if (editingQuantity(); as item) { <app-shopping-amount-dialog [item]="item" [ingredient]="ingredients.getById(item.id)" (confirmed)="applyQuantity($event)" (closed)="editingQuantity.set(null)" /> }
 
-  @if (list.saveError()) { <div class="notice" role="alert"><p>{{ list.saveError() }}</p><button type="button" [disabled]="list.saving() || list.loading() || creatingIngredient()" (click)="reload()">Cargar lista guardada</button></div> }
+  @if (list.saveError()) { <div class="notice" role="alert"><p>{{ list.saveError() }}</p><button type="button" [disabled]="list.saving() || list.loading() || creatingIngredient()" (click)="reload()">Cargar lista de este navegador</button></div> }
   @if (list.ready() && (list.dirty() || list.saving())) {
-    <footer class="save-actions"><button class="primary" type="button" [disabled]="locked() || creatingIngredient()" (click)="save()">{{ list.saving() ? 'Guardando…' : 'Guardar lista de la compra' }}</button></footer>
+    <footer class="save-actions"><button class="primary" type="button" [disabled]="locked() || creatingIngredient()" (click)="save()">{{ list.saving() ? 'Guardando…' : 'Reintentar guardado local' }}</button></footer>
   }
 
   @if (manualShareText()) { <section class="manual-share" aria-label="Copiar lista de la compra"><h2>Copia tu lista para compartirla</h2><textarea readonly rows="10" aria-label="Texto de la lista de la compra" [value]="manualShareText()" #shareText></textarea><button type="button" (click)="shareText.focus(); shareText.select()">Seleccionar texto</button></section> }

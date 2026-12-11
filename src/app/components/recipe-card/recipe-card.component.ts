@@ -16,6 +16,14 @@ export class RecipeCardComponent {
   readonly toolIcon = recipeToolIcon;
   readonly recipe = input.required<RecipeCard>();
   readonly selected = output<RecipeCard>();
+  readonly favoriteToggled = output<RecipeCard>();
+  readonly showFavorite = input(false);
+  readonly favorite = input(false);
+  readonly favoriteDisabled = input(false);
+  readonly pendingToggled = output<RecipeCard>();
+  readonly showPending = input(false);
+  readonly pending = input(false);
+  readonly pendingDisabled = input(false);
   readonly priority = input(false);
   readonly showPhoto = input(true);
   readonly disabled = input(false);
@@ -46,6 +54,14 @@ export class RecipeCardComponent {
     if (!this.disabled()) this.selected.emit(this.recipe());
   }
   cuisineFlag(cuisine: CuisineType): string { return cuisineFlag(cuisine); }
+  toggleFavorite(event: Event): void {
+    event.stopPropagation(); event.preventDefault();
+    if (this.showFavorite() && !this.disabled() && !this.favoriteDisabled()) this.favoriteToggled.emit(this.recipe());
+  }
   photoClass(): string { return mealPhotoClass(this.recipe().mealTypes[0]); }
+  togglePending(event: Event): void {
+    event.stopPropagation(); event.preventDefault();
+    if (this.showPending() && !this.disabled() && !this.pendingDisabled()) this.pendingToggled.emit(this.recipe());
+  }
 }
 

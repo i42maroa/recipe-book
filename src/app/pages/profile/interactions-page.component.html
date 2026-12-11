@@ -1,0 +1,28 @@
+<section class="profile-page">
+  <header><p class="eyebrow">TU ACTIVIDAD EN LAUREL</p><h1>Interacciones</h1></header>
+  @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" [disabled]="busy()" (click)="load()">Reintentar</button></p> }
+  <div class="tabs" role="tablist" aria-label="Interacciones">
+    @for (item of tabs; track item.value) {
+      <button type="button" role="tab" [id]="'interactions-tab-' + item.value" [attr.aria-controls]="'interactions-panel-' + item.value" [attr.aria-selected]="tab() === item.value" [attr.tabindex]="tab() === item.value ? 0 : -1" (click)="tab.set(item.value)" (keydown)="tabKeydown($event)">{{ item.label }}</button>
+    }
+  </div>
+  <div role="tabpanel" [id]="'interactions-panel-' + tab()" [attr.aria-labelledby]="'interactions-tab-' + tab()" [attr.aria-busy]="loading()">
+    @if (loading()) { <p role="status">Cargando tus interacciones…</p> }
+    @else if (tab() === 'comments') {
+      @for (comment of contributions(); track comment.id) {
+        <app-recipe-annotation-card [annotation]="comment"><a class="contribution-link" [routerLink]="['/recipes', comment.recipe_id]">Ver receta</a></app-recipe-annotation-card>
+      } @empty { <p>Todavía no has publicado anotaciones.</p> }
+      @if (moreComments()) { <button type="button" [disabled]="busy()" (click)="loadMoreComments()">Ver más anotaciones</button> }
+    } @else {
+      <div class="recipe-grid">
+        @for (entry of selected(); track entry.card.id) {
+          <article><app-recipe-card [recipe]="entry.card"
+            [showFavorite]="true" [favorite]="entry.preference.favorite" [favoriteDisabled]="busy() || community.busy()" (favoriteToggled)="togglePreference($event.id, 'favorite')"
+            [showPending]="true" [pending]="entry.preference.to_cook" [pendingDisabled]="busy() || community.busy()" (pendingToggled)="togglePreference($event.id, 'to_cook')"
+            (selected)="show($event)" />
+          </article>
+        } @empty { <p>Aún no hay recetas en esta sección. <a routerLink="/recipes">Explorar recetas</a></p> }
+      </div>
+    }
+  </div>
+</section>

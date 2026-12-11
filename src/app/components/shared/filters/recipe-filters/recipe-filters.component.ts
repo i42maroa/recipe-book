@@ -1,4 +1,5 @@
-import { Component, input, viewChild } from '@angular/core';
+import { Component, inject, input, viewChild } from '@angular/core';
+import { AuthService } from '../../../../services/auth.service';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MealType, RecipeDifficulty } from '../../../../models/recipe.model';
 import { IngredientFilterComponent } from '../ingredient-filter/ingredient-filter.component';
@@ -14,6 +15,7 @@ import { RECIPE_DIFFICULTY_OPTIONS, RECIPE_MEAL_TYPE_OPTIONS, RECIPE_SORT_OPTION
   styleUrl: './recipe-filters.component.css',
 })
 export class RecipeFiltersComponent {
+  readonly auth = inject(AuthService);
   readonly search = input.required<FormControl<string>>();
   readonly sort = input.required<FormControl<string>>();
   readonly mealType = input.required<FormControl<MealType | ''>>();

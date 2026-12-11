@@ -2,6 +2,7 @@
   display: flex;
   width: 100%;
   height: auto;
+  position: relative;
   flex-direction: column;
   min-width: 0;
   padding: 0;
@@ -18,6 +19,13 @@
   box-shadow: 0 9px 25px var(--shadow-card);
 }
 .recipe-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.favorite-toggle, .pending-toggle { position: absolute; z-index: 3; top: 10px; right: 10px; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface); color: var(--color-text-secondary); font-size: 30px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-card); }
+.favorite-toggle.is-favorite { color: var(--color-warning); }
+.pending-toggle.with-favorite { right: 62px; }
+.pending-toggle.is-pending { border-color: var(--color-primary); background: var(--color-success-soft); color: var(--color-primary); }
+.pending-icon { display: block; width: 23px; height: 23px; background: currentColor; mask: url('/assets/icons/ui/pending.svg') center / contain no-repeat; }
+.favorite-toggle:disabled, .pending-toggle:disabled { opacity: .6; cursor: default; }
+.favorite-toggle:focus-visible, .pending-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .recipe-card.is-disabled { opacity: .55; cursor: default; }
 .recipe-card.is-disabled:hover { transform: none; box-shadow: none; }
 .recipe-card.is-static { cursor: default; }
@@ -141,6 +149,11 @@
   color: var(--color-text-muted);
   font-size: 10px;
 }
+.personal-marks { display: flex; flex-wrap: wrap; gap: 6px; }
+.personal-mark { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 10px; font-size: 10px; line-height: 14px; }
+.personal-mark app-icon { width: 12px; height: 12px; }
+.favorite-mark { color: var(--color-warning-dark); background: var(--color-warning-soft); }
+.pending-mark { color: var(--color-primary-dark); background: var(--color-success-soft); }
 .matched-ingredients { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .recipe-card-meta {
   display: flex;

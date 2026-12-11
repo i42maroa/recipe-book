@@ -1,0 +1,145 @@
+import { Injectable, effect, inject, signal } from '@angular/core';
+import { AuthService } from './auth.service';
+import { SupabaseService } from './supabase.service';
+
+export interface UserProfile { id: string; displayName: string; username: string; role: 'admin' | 'member'; needsUsername?: boolean }
+export interface RecipePreference { recipe_id: string; favorite: boolean; to_cook: boolean; rating: number | null }
+export interface RecipeRatingPrompt { recipeId: string; recipeName: string; ownerId: string }
+export interface Contribution { id: string; owner_id: string; recipe_id: string; body: string; created_at: string; updated_at: string; profiles: { display_name: string; username?: string } | null }
+const CONTRIBUTION_SELECT = 'id,owner_id,recipe_id,body,created_at,updated_at,profiles!recipe_comments_owner_id_fkey(display_name,username)';
+
+@Injectable({ providedIn: 'root' })
+export class CommunityService {
+  private readonly auth = inject(AuthService);
+  private readonly supabase = inject(SupabaseService);
+  private owner: string | undefined;
+  private revision = 0;
+  private loading: Promise<void> | undefined;
+  private profileRequest: Promise<void> | undefined;
+  private preferencesReady = false;
+  readonly profile = signal<UserProfile | null>(null);
+  readonly preferences = signal<RecipePreference[]>([]);
+  readonly busy = signal(false);
+  private readonly ratingPromptState = signal<RecipeRatingPrompt | null>(null);
+  readonly ratingPrompt = this.ratingPromptState.asReadonly();
+
+  constructor() { effect(() => { this.syncOwner(); }); }
+
+  private syncOwner(): string | undefined {
+    const owner = this.auth.user()?.id;
+    if (owner !== this.owner) {
+      this.owner = owner; this.revision++; this.loading = undefined; this.profileRequest = undefined; this.preferencesReady = false;
+      this.profile.set(null); this.preferences.set([]); this.busy.set(false);
+      this.ratingPromptState.set(null);
+    }
+    return owner;
+  }
+  private active(owner: string, revision: number): boolean { return this.auth.user()?.id === owner && this.owner === owner && this.revision === revision; }
+  preference(id: string): RecipePreference { return this.preferences().find(row => row.recipe_id === id) ?? { recipe_id: id, favorite: false, to_cook: false, rating: null }; }
+
+  async load(force = false): Promise<void> {
+    const owner = this.syncOwner(); if (!owner) return;
+    if (this.loading) return this.loading;
+    if (this.preferencesReady && !force) return;
+    const revision = this.revision;
+    const request = this.read(owner, revision).finally(() => { if (this.loading === request) this.loading = undefined; });
+    this.loading = request; return request;
+  }
+  private async read(owner: string, revision: number): Promise<void> {
+    const client = this.supabase.requireClient();
+    await this.loadProfile();
+    if (!this.active(owner, revision)) return;
+    const rows: RecipePreference[] = [];
+    for (;;) {
+      const { data, error } = await client.from('recipe_preferences').select('recipe_id,favorite,to_cook,rating').eq('owner_id', owner).order('recipe_id').range(rows.length, rows.length + 199);
+      if (!this.active(owner, revision)) return;
+      if (error) throw error;
+      rows.push(...(data ?? [])); if (!data?.length) break;
+    }
+    if (this.active(owner, revision)) { this.preferences.set(rows); this.preferencesReady = true; }
+  }
+  async loadProfile(force = false): Promise<void> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner) return;
+    if (this.profileRequest) return this.profileRequest;
+    if (this.profile() && !force) return;
+    const request = (async () => {
+      const { data, error } = await this.supabase.requireClient().rpc('ensure_profile');
+      if (!this.active(owner, revision)) return;
+      if (error) throw error;
+      const profile = data as UserProfile | null;
+      if (!profile || profile.id !== owner || typeof profile.displayName !== 'string' || typeof profile.username !== 'string'
+        || !['admin', 'member'].includes(profile.role)) throw new Error('No se pudo interpretar el perfil. Inténtalo de nuevo.');
+      this.profile.set(profile);
+    })().finally(() => { if (this.profileRequest === request) this.profileRequest = undefined; });
+    this.profileRequest = request; return request;
+  }
+  async setPreference(id: string, changes: Partial<Omit<RecipePreference, 'recipe_id'>>, recipeName = ''): Promise<void> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner || this.busy()) return;
+    await this.load(); if (!this.active(owner, revision) || this.busy()) return;
+    const wasPending = this.preference(id).to_cook;
+    this.busy.set(true);
+    try {
+      const { error } = await this.supabase.requireClient().rpc('set_recipe_preferences', { p_recipe_id: id, p_changes: changes });
+      if (error) throw error;
+      if (this.active(owner, revision)) {
+        this.preferences.update(rows => [...rows.filter(row => row.recipe_id !== id), { ...this.preference(id), ...changes }]);
+        if (changes.to_cook === false && wasPending) this.ratingPromptState.set({ recipeId: id, recipeName, ownerId: owner });
+        else if (changes.to_cook === true && this.ratingPrompt()?.recipeId === id) this.ratingPromptState.set(null);
+      }
+    } finally { if (this.active(owner, revision)) this.busy.set(false); }
+  }
+  dismissRatingPrompt(prompt: RecipeRatingPrompt): void {
+    if (this.ratingPrompt() === prompt) this.ratingPromptState.set(null);
+  }
+  async saveProfile(name: string, handle: string): Promise<void> {
+    const username = handle.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_]{3,40}$/.test(username)) throw new Error('El usuario debe tener entre 3 y 40 letras, números o guiones bajos.');
+    await this.updateProfile({ display_name: this.validName(name), username });
+  }
+  private validName(name: string): string {
+    const value = name.trim();
+    if (!value || value.length > 80) throw new Error('Indica un nombre de hasta 80 caracteres.');
+    return value;
+  }
+  private async updateProfile(changes: { display_name: string; username: string }): Promise<void> {
+    const owner = this.syncOwner(), revision = this.revision; if (!owner) throw new Error('Inicia sesión.');
+    await this.loadProfile();
+    if (!this.active(owner, revision)) throw new Error('La sesión ha cambiado.');
+    const { error } = await this.supabase.requireClient().from('profiles').update(changes).eq('id', owner);
+    if (error?.code === '23505') throw new Error('Ese nombre de usuario ya está en uso. Elige otro.');
+    if (error?.code === 'PGRST204' || error?.code === '42703') throw new Error('Aplica 20261211000400_profile_usernames_users.sql para guardar el nombre de usuario.');
+    if (error) throw error;
+    if (this.active(owner, revision)) this.profile.update(profile => profile ? { ...profile, displayName: changes.display_name, username: changes.username, needsUsername: false } : profile);
+  }
+  async comments(recipeId?: string, own = false, offset = 0): Promise<Contribution[]> {
+    const owner = this.syncOwner(), revision = this.revision;
+    let query = this.supabase.requireClient().from('recipe_comments').select(CONTRIBUTION_SELECT);
+    if (recipeId) query = query.eq('recipe_id', recipeId);
+    if (own) { const owner = this.syncOwner(); if (!owner) return []; query = query.eq('owner_id', owner); }
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id').range(offset, offset + 49).returns<Contribution[]>();
+    if (own && (!owner || !this.active(owner, revision))) return [];
+    if (error) throw error; return data ?? [];
+  }
+  async ownComment(recipeId: string): Promise<Contribution | null> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner) return null;
+    const { data, error } = await this.supabase.requireClient().from('recipe_comments').select(CONTRIBUTION_SELECT)
+      .eq('owner_id', owner).eq('recipe_id', recipeId).order('created_at', { ascending: false }).order('id').limit(1).maybeSingle();
+    if (!this.active(owner, revision)) return null;
+    if (error) throw error;
+    return data as unknown as Contribution | null;
+  }
+  async saveComment(recipeId: string, body: string, id?: string): Promise<void> {
+    const owner = this.syncOwner(), revision = this.revision; if (!owner) throw new Error('Inicia sesión.');
+    await this.loadProfile(); if (!this.active(owner, revision)) throw new Error('La sesión ha cambiado.');
+    const text = body.trim(); if (!text || text.length > 20000) throw new Error('Escribe una aportación de hasta 20000 caracteres.');
+    const { error } = await this.supabase.requireClient().rpc('save_recipe_comment', { p_recipe_id: recipeId, p_body: text, p_id: id ?? null });
+    if (error) throw error;
+  }
+  async deleteComment(id: string): Promise<void> {
+    const { error } = await this.supabase.requireClient().from('recipe_comments').delete().eq('id', id);
+    if (error) throw error;
+  }
+}

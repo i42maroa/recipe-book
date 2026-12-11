@@ -24,6 +24,9 @@ export interface RecipeRow {
   minutes: number | null;
   servings: number | null;
   pending: boolean;
+  status?: import('./recipe.model').RecipeStatus;
+  rating_count?: number;
+  updated_at?: string;
   meal_types: MealType[] | null;
   tools?: import('./recipe.model').RecipeTool[] | null;
   rating: number | null;
@@ -40,7 +43,7 @@ export interface RecipeRow {
 
 export interface RecipeCardRow extends Pick<RecipeRow,
   'id' | 'name' | 'minutes' | 'servings' | 'pending' | 'meal_types' |
-  'rating' | 'fitness' | 'difficulty' | 'recipe_cuisine_types' | 'recipe_photos' | 'tools'> {
+  'rating' | 'fitness' | 'difficulty' | 'recipe_cuisine_types' | 'recipe_photos' | 'tools' | 'status' | 'rating_count' | 'updated_at'> {
   recipe_ingredients: { count: number }[];
   matched_ingredients?: { ingredient_id: string; ingredients: { name: string } | null }[];
   recipe_ingredient_alternatives?: { alternative_ingredient_id: string; ingredients?: { name: string } | null }[];

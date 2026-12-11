@@ -1,4 +1,4 @@
-﻿import { CuisineType, MealType, RecipeDifficulty, RecipeIngredientAmount } from './recipe.model';
+import { CuisineType, MealType, RecipeDifficulty, RecipeIngredientAmount } from './recipe.model';
 
 export type BaseFormType = 'recipe' | 'ingredient';
 
@@ -15,7 +15,6 @@ export interface RecipeFormValue {
   mealTypes: MealType[];
   cuisineTypes: CuisineType[];
   tools: import('./recipe.model').RecipeTool[];
-  rating: number | null;
   sourceUrl: string;
   annotations: string;
   fitness: boolean;

@@ -22,22 +22,28 @@ async function requestPreview(fetchRecipe, requestId = id) {
 test('recipe HTML delivers unique metadata and the ordered primary photo without executing JavaScript', async () => {
   const response = await requestPreview(async (url, options) => {
     assert.equal(url.origin, config.supabaseUrl);
-    assert.equal(url.searchParams.get('id'), `eq.${id}`);
     assert.equal(options.headers.apikey, 'public-key');
     assert.equal(options.headers.Authorization, undefined);
     assert.ok(options.signal instanceof AbortSignal);
-    return { ok: true, json: async () => [recipe] };
+    if (options.method === 'POST') {
+      assert.equal(url.pathname, '/storage/v1/object/sign/recipe-photos/recipe/first%20photo.webp');
+      assert.deepEqual(JSON.parse(options.body), { expiresIn: 3600 });
+      return { ok: true, json: async () => ({ signedURL: '/object/sign/recipe-photos/recipe/first%20photo.webp?token=short-lived' }) };
+    }
+    assert.equal(url.searchParams.get('id'), `eq.${id}`);
+    assert.equal(url.searchParams.get('status'), 'eq.published');
+    return { ok: true, json: async () => [structuredClone(recipe)] };
   });
   assert.equal(response.statusCode, 200);
   assert.match(response.body, /og:title" content="Arroz &amp; verduras · Laurel"/);
   assert.match(response.body, /25 min · 2 comensales · Fácil/);
-  assert.match(response.body, /og:image" content="https:\/\/db.example\/storage\/v1\/object\/public\/recipe-photos\/recipe\/first%20photo.webp"/);
+  assert.match(response.body, /og:image" content="https:\/\/db.example\/storage\/v1\/object\/sign\/recipe-photos\/recipe\/first%20photo.webp\?token=short-lived"/);
   assert.match(response.body, /Foto &quot;principal&quot;/);
   assert.match(response.body, new RegExp(`rel="canonical" href="https://laurel.example/recipes/${id}"`));
   assert.doesNotMatch(response.body, /fromPlanner|og:image:width|og:image:type/);
   assert.equal((response.body.match(/property="og:title"/g) || []).length, 1);
   assert.match(response.body, /main-HASH.js/);
-  assert.match(response.headers['Cache-Control'], /s-maxage=60/);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
 });
 
 test('recipes without photos or optional fields use the branded fallback and omit empty details', async () => {

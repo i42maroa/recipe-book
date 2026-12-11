@@ -54,7 +54,7 @@ test('ingredient filter state is isolated from callers and selection order does 
 });
 
 function setup() {
-  const state = { calls: [], errors: [], count: 75, fail: false, hold: null, maxResponse: 1000 };
+  const state = { calls: [], errors: [], count: 75, fail: false, hold: null, maxResponse: 1000, now: 0 };
   const changes = new BehaviorSubject(0);
   const recipes = {
     pageSize: 20, changes$: changes.asObservable(),
@@ -66,7 +66,7 @@ function setup() {
       return { items: Array.from({ length }, (_, i) => ({ id: 'recipe-' + (offset + i), name: filters.search + (offset + i) })), total: state.count, offset };
     },
   };
-  const { RecipeListService } = loadService('src/app/services/recipe-list.service.ts', { RecipeService: recipes, NotificationService: { error(message) { state.errors.push(message); } } }, {}, { '../utils/recipe-filters.utils': filterUtils });
+  const { RecipeListService } = loadService('src/app/services/recipe-list.service.ts', { RecipeService: recipes, NotificationService: { error(message) { state.errors.push(message); } } }, { Date: class extends Date { static now() { return state.now; } } }, { '../utils/recipe-filters.utils': filterUtils });
   const list = new RecipeListService();
   const connect = () => {
     const pages = [];
@@ -76,6 +76,17 @@ function setup() {
   const settled = () => firstValueFrom(list.page$.pipe(filter(ready), take(1)));
   return { list, state, changes, connect, settled };
 }
+
+test('returning after five minutes refreshes signed photo links without extending their life on each visit', async () => {
+  const { list, state, connect, settled } = setup();
+  const first = connect(); await settled(); list.loadMore(); await settled(); first.subscription.unsubscribe();
+  const count = state.calls.length; state.now += 240_000;
+  const quickVisit = connect(); await settled(); assert.equal(state.calls.length, count); quickVisit.subscription.unsubscribe();
+  state.now += 61_000;
+  const later = connect(); await settled(); assert.equal(state.calls.length, count + 1);
+  assert.equal(state.calls.at(-1).limit, 30); assert.equal(later.last().items.length, 30);
+  later.subscription.unsubscribe();
+});
 
 test('returning restores all loaded cards, filters and scroll without a recipe request', async () => {
   const { list, state, connect, settled } = setup();

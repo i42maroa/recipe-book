@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 exports.loadService = (file, injections, globals = {}, modules = {}) => {
+  injections = { AuthService: { user: () => null, canEdit: () => false }, ...injections };
   const tokens = Object.fromEntries(Object.keys(injections).map((name) => [name, name]));
   const signal = (initial) => {
     let value = initial;

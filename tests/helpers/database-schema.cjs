@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { readMigration } = require('./read-migration.cjs');
 
 exports.createPlatform = db => db.exec(`
   create role anon; create role authenticated; create role supabase_auth_admin;
@@ -23,7 +24,7 @@ exports.applyHistory = async db => {
   for (const file of fs.readdirSync(history).filter(file => file.endsWith('.sql')).sort()) {
     await db.exec(fs.readFileSync(path.join(history, file), 'utf8').replace('create extension if not exists pgcrypto;', ''));
   }
-  await db.exec(fs.readFileSync('supabase/migrations/20261211000100_remove_inventory.sql', 'utf8'));
+  await db.exec(readMigration('20261211000100_remove_inventory.sql'));
 };
 
 exports.snapshot = async db => {
@@ -48,7 +49,12 @@ exports.snapshot = async db => {
       join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','private') and c.relkind='r' order by n.nspname,c.relname`,
     triggers: `select n.nspname as schema,c.relname,t.tgname,pg_get_triggerdef(t.oid,true) as definition from pg_trigger t
       join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
-      where n.nspname in ('public','private') and not t.tgisinternal order by n.nspname,c.relname,t.tgname`,
+      where n.nspname in ('public','private','auth') and not t.tgisinternal order by n.nspname,c.relname,t.tgname`,
+    columnGrants: `select table_schema,table_name,column_name,grantee,privilege_type,is_grantable from information_schema.column_privileges c
+      where table_schema in ('public','private') and grantee in ('PUBLIC','anon','authenticated','supabase_auth_admin')
+        and not exists(select 1 from information_schema.table_privileges t where t.table_schema=c.table_schema
+          and t.table_name=c.table_name and t.grantee=c.grantee and t.privilege_type=c.privilege_type)
+      order by table_schema,table_name,column_name,grantee,privilege_type`,
     tableGrants: `select table_schema,table_name,grantee,privilege_type,is_grantable from information_schema.table_privileges
       where table_schema in ('public','private') and grantee in ('PUBLIC','anon','authenticated','supabase_auth_admin')
       order by table_schema,table_name,grantee,privilege_type`,

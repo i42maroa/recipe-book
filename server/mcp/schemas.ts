@@ -13,7 +13,7 @@ const difficulty = z.enum(['Fácil', 'Media', 'Difícil']);
 const paging = { offset: z.number().int().min(0).max(10000).default(0), limit: z.number().int().min(1).max(50).default(20) };
 
 export const searchRecipesSchema = z.object({
-  search: z.string().trim().max(200).default(''), pending: z.enum(['all', 'pending', 'done']).default('all'),
+  search: z.string().trim().max(200).default(''), pending: z.enum(['all', 'pending', 'done', 'draft']).default('all'),
   sort: z.enum(['recent', 'name', 'rating', 'time']).default('recent'),
   mealType: mealType.optional(), difficulty: difficulty.optional(),
   ingredientIds: z.array(uuid).max(20).default([]).describe('IDs reales de ingredientes. Coincidencia con al menos uno; ordena por número de coincidencias.'),
@@ -56,27 +56,26 @@ export const updateIngredientSchema = z.object({
   if (input.changes.derivedFromIds?.includes(input.id) || Object.keys(input.changes.derivedFromAmounts ?? {}).includes(input.id)) context.addIssue({ code: 'custom', message: 'Un ingrediente no puede ser componente de sí mismo.' });
 });
 const recipeFields = {
-  name: text, ingredientIds: z.array(uuid).min(1).max(100),
+  name: text, ingredientIds: z.array(uuid).max(100),
   ingredientAmounts: z.record(uuid, amount),
   minutes: z.number().int().positive().max(100000).nullable(),
   servings: z.number().int().positive().max(10000).nullable(),
   steps: z.array(z.string().trim().min(1).max(10000)).max(100),
-  pending: z.boolean(), mealTypes: z.array(mealType).max(4),
+  status: z.enum(['draft', 'testing', 'published']), mealTypes: z.array(mealType).max(4),
   cuisineTypes: z.array(z.enum(['Española', 'Italiana', 'Mexicana', 'Japonesa', 'China', 'India', 'Francesa', 'Peruana', 'Árabe', 'Otra'])).max(10),
-  rating: z.number().int().min(1).max(10).nullable(),
   sourceUrl: z.union([z.literal(''), z.url().refine(value => ['https:', 'http:'].includes(new URL(value).protocol))]),
   annotations: z.string().max(20000), fitness: z.boolean(), difficulty,
 };
 export const createRecipeSchema = z.object({ ...recipeFields,
   ingredientAmounts: recipeFields.ingredientAmounts.default({}), minutes: recipeFields.minutes.default(null),
-  servings: recipeFields.servings.default(2), steps: recipeFields.steps.default([]), pending: recipeFields.pending.default(true),
+  servings: recipeFields.servings.default(2), steps: recipeFields.steps.default([]),
+  status: recipeFields.status.default('draft'),
   mealTypes: recipeFields.mealTypes.default([]), cuisineTypes: recipeFields.cuisineTypes.default([]),
-  rating: recipeFields.rating.default(null), sourceUrl: recipeFields.sourceUrl.default(''),
+  sourceUrl: recipeFields.sourceUrl.default(''),
   annotations: recipeFields.annotations.default(''), fitness: recipeFields.fitness.default(false), difficulty: difficulty.optional(),
 }).strict().superRefine((recipe, context) => {
   if (new Set(recipe.ingredientIds).size !== recipe.ingredientIds.length) context.addIssue({ code: 'custom', message: 'No repitas ingredientes.' });
   if (Object.keys(recipe.ingredientAmounts).some(id => !recipe.ingredientIds.includes(id))) context.addIssue({ code: 'custom', message: 'Hay cantidades de ingredientes no incluidos.' });
-  if (recipe.pending && recipe.rating !== null) context.addIssue({ code: 'custom', message: 'Una receta pendiente no puede tener valoración.' });
 });
 export const updateRecipeSchema = z.object({
   id: uuid,
@@ -87,7 +86,6 @@ export const updateRecipeSchema = z.object({
     if (!Object.keys(changes).length) context.addIssue({ code: 'custom', message: 'Indica algún cambio.' });
     if (changes.ingredientIds && new Set(changes.ingredientIds).size !== changes.ingredientIds.length) context.addIssue({ code: 'custom', message: 'No repitas ingredientes.' });
     if (changes.ingredientIds && Object.keys(changes.ingredientAmounts ?? {}).some(id => !changes.ingredientIds!.includes(id))) context.addIssue({ code: 'custom', message: 'Hay cantidades de ingredientes no incluidos.' });
-    if (changes.pending === true && changes.rating != null) context.addIssue({ code: 'custom', message: 'Una receta pendiente no puede tener valoración.' });
   }),
 }).strict();
 export const getDailyPlanSchema = z.object({ date }).strict();

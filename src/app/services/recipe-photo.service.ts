@@ -20,8 +20,18 @@ export class RecipePhotoService {
   private cleanupRequest: Promise<boolean> | undefined;
   constructor(private readonly supabase: SupabaseService) {}
 
-  publicUrl(storagePath: string): string {
-    return this.supabase.requireClient().storage.from(BUCKET).getPublicUrl(storagePath).data.publicUrl;
+  async signedUrls(paths: string[]): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const unique = [...new Set(paths)];
+    for (let offset = 0; offset < unique.length; offset += 100) {
+      const { data, error } = await this.supabase.requireClient().storage.from(BUCKET).createSignedUrls(unique.slice(offset, offset + 100), 900);
+      if (error) throw error;
+      for (const photo of data ?? []) {
+        if (photo.error || !photo.path || !photo.signedUrl) throw new Error('No se pudo autorizar la lectura de una foto.');
+        result.set(photo.path, photo.signedUrl);
+      }
+    }
+    return result;
   }
 
   async sync(recipeId: string, retainedPhotos: RecipePhoto[], files: File[], recipeName = 'la receta', originalPhotos?: RecipePhoto[]): Promise<void> {

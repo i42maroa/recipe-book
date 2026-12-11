@@ -1,0 +1,21 @@
+:host { display: block; }
+.annotations { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-border); }
+h2 { font: 500 24px/1.3 var(--font-serif); }
+button, textarea { box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 7px; color: var(--color-text); background: var(--color-surface); font: inherit; }
+button { min-height: 44px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.error { color: var(--color-danger); }
+dialog { box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; overflow: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-dialog); }
+dialog::backdrop { background: var(--overlay); }
+.dialog-header, footer { display: flex; align-items: center; gap: 12px; }
+.dialog-header { justify-content: space-between; margin-bottom: 20px; }
+.dialog-header h2 { margin: 0; }
+.close-dialog { display: grid; width: 44px; flex-shrink: 0; padding: 10px; place-items: center; border: 0; }
+.close-dialog app-icon { width: 20px; height: 20px; }
+label { display: block; line-height: 1.5; }
+textarea { width: 100%; margin-top: 12px; resize: vertical; }
+footer { flex-wrap: wrap; justify-content: flex-end; margin-top: 24px; }
+.primary { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-surface); }
+.delete-annotation { margin-right: auto; border-color: var(--color-danger); color: var(--color-danger); }
+@media (max-width: 460px) { dialog { padding: 18px; } footer button { flex: 1; } }

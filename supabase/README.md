@@ -1,30 +1,43 @@
-# Migraciones de Laurel
+﻿# Migraciones de Laurel
 
-El directorio `migrations/` contiene dos migraciones activas:
+`migrations/` contiene tres archivos activos:
 
 | Archivo | Uso |
 | --- | --- |
-| [20261211000000_baseline.sql](migrations/20261211000000_baseline.sql) | Instalación completa en un proyecto Supabase vacío, con el esquema actual y sin inventario. |
-| [20261211000100_remove_inventory.sql](migrations/20261211000100_remove_inventory.sql) | Actualización de una instalación anterior para eliminar todo el inventario y conservar sus recetas planificadas. También funciona después de la instalación inicial. |
+| [20261211010000_baseline.sql](migrations/20261211010000_baseline.sql) | Esquema actual completo para un proyecto Supabase vacío, con perfiles, usuarios únicos, publicación, interacciones y fotos privadas. Sin inventario ni listas de compra en el servidor. |
+| [20261211010100_logic_fixes.sql](migrations/20261211010100_logic_fixes.sql) | Correcciones para bases ya actualizadas hasta `20261211000500_signup_usernames.sql`. Ejecutar antes de la migración de anotaciones. |
+| [20261211010200_legacy_recipe_annotations.sql](migrations/20261211010200_legacy_recipe_annotations.sql) | Importa las notas antiguas como aportaciones de @marinerito, conserva originales y evita repetir la importación. |
 
-La instalación consolidada incluye tablas, RPC, permisos, RLS, índices, triggers y la configuración del bucket `recipe-photos`. No contiene recetas, usuarios, miembros editores ni clientes OAuth. Auth y Storage los proporciona Supabase. Los editores y clientes OAuth se configuran después según [SUPABASE.md](../SUPABASE.md) y [MCP.md](../MCP.md).
+## Base existente de este proyecto
+
+Las migraciones anteriores hasta `20261211000500_signup_usernames.sql` ya están aplicadas según la confirmación del usuario. Si aún falta la revisión anterior, ejecuta `20261211010100_logic_fixes.sql`. Después aplica **`20261211010200_legacy_recipe_annotations.sql`**. Si la 101 ya está aplicada, ejecuta solo la 102. No ejecutes la instalación completa sobre esta base.
+
+La actualización valida las recetas al terminar cada transacción, guarda anotaciones con bloqueo por usuario y receta, valida votos enteros y comprueba los permisos administrativos bajo bloqueo. No elimina recetas, perfiles, preferencias ni anotaciones. Las anotaciones duplicadas antiguas se conservan; los guardados nuevos de la aplicación reutilizan la anotación más reciente.
+
+La migración 102 atribuye las anotaciones a la cuenta única @marinerito; si hay notas pendientes y ese perfil no existe, cancela toda la operación. Importa textos de hasta 20000 caracteres y permite conservarlos y editarlos completos. Un registro privado impide repetir notas que ya se importaron, incluso si luego se modifican o eliminan. La columna antigua queda como archivo para clientes anteriores; la aplicación utiliza una única lista de aportaciones y no ofrece el campo editorial antiguo.
+
+La revisión ha preparado y probado el SQL localmente. No ha aplicado estas correcciones ni cambiado el historial remoto.
 
 ## Proyecto nuevo
 
-Ejecuta los dos archivos de `migrations/` en orden. Desde SQL Editor puedes abrir y ejecutar cada archivo; una instalación nueva ya contiene el esquema sin inventario y la segunda migración conserva ese resultado. Las migraciones posteriores se añadirán aquí con una fecha nueva.
+Ejecuta los tres archivos activos en orden. La instalación completa contiene únicamente las definiciones finales de tablas, funciones, índices, restricciones, RLS, permisos, triggers y configuración del bucket `recipe-photos`. No concatena todos los pasos históricos ni incluye datos de usuarios, recetas, administradores o clientes OAuth. Auth, Storage y los roles de Supabase los proporciona la plataforma.
 
-## Proyecto existente con datos
+Configura después Auth, administradores y clientes OAuth según [SUPABASE.md](../SUPABASE.md) y [MCP.md](../MCP.md).
 
-No ejecutes la instalación inicial sobre tablas existentes. Si la base ya tiene todos los cambios anteriores, aplica únicamente `20261211000100_remove_inventory.sql`. Si ya la aplicaste, esta consolidación no exige ejecutar más SQL sobre los datos.
+## Instalaciones antiguas incompletas
 
-Si faltan cambios anteriores, las migraciones originales están en [history/](history/README.md). Aplica solo las pendientes y respeta su orden. La instalación inicial no sustituye una actualización desde un esquema incompleto.
+Los 31 cambios originales están en [history/](history/README.md). La instalación consolidada anterior y las actualizaciones de inventario, perfiles y usuarios se conservan, sin modificar su contenido, en [history/20261211/](history/20261211/README.md).
 
-## Historial de Supabase CLI
+Aplica únicamente los cambios que falten y respeta su orden; después ejecuta `20261211010100_logic_fixes.sql`. No repitas una instalación completa ni migraciones ya aplicadas sobre una base existente.
 
-Mover los archivos locales no modifica `supabase_migrations.schema_migrations` del proyecto remoto. Si utilizas CLI, comprueba el historial y el esquema antes del siguiente despliegue. Una base existente con el esquema consolidado debe registrar la nueva instalación inicial como aplicada, sin ejecutar su SQL, y retirar del historial las versiones antiguas que ya están representadas por ella. Conserva el estado aplicado de la eliminación de inventario si ya se ejecutó.
+## Supabase CLI
 
-Usa `supabase migration list --remote` para revisar las versiones y `supabase migration repair` para reconciliar exclusivamente las entradas verificadas. No marques como aplicada la eliminación del inventario mientras siga pendiente. Esta tarea no ha reparado el historial remoto ni aplicado SQL a Supabase. Referencia: [gestión y reparación de migraciones de Supabase](https://supabase.com/docs/reference/cli/supabase-migration-repair).
+Mover archivos locales no modifica `supabase_migrations.schema_migrations`. En una instalación nueva se ejecutan los tres archivos activos. Para esta base existente, la vía directa es SQL Editor con la actualización indicada arriba.
 
-## Verificación local
+Antes de utilizar `db push` contra una base existente, compara `supabase migration list --remote` con el esquema real y el archivo histórico. La nueva instalación completa debe figurar como ya representada por el esquema existente, sin ejecutar su SQL. No borres entradas ni marques una actualización como aplicada sin verificarla. Esta revisión no ejecuta reparaciones del historial remoto.
 
-`npm run test:schema` compara la instalación consolidada con el resultado del historial original y comprueba la actualización con datos. Verifica columnas, valores por defecto, restricciones, funciones, índices, triggers, políticas RLS, permisos y configuración de Storage. También crea una receta y calcula su compra en una instalación vacía. Usa PostgreSQL embebido; no conecta con la base remota.
+## Verificación y regeneración
+
+`npm run test:schema` compara la instalación consolidada actual con toda la cadena anterior, incluidos permisos por columna, triggers de Auth y políticas de Storage. También prueba la instalación antigua y la retirada del inventario. `tests/current-logic-sql.test.cjs` comprueba las correcciones y la conservación de datos; `tests/current-schema.test.cjs` incluye un recorrido de alta, publicación e interacciones desde cero. `npm test` ejecuta todas las comprobaciones.
+
+`node scripts/consolidate-schema.cjs` regenera la instalación completa usando PostgreSQL embebido y los archivos históricos. Extrae solo las definiciones finales, nunca datos de usuarios. No conecta con Supabase remoto.

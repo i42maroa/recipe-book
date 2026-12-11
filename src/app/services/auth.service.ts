@@ -89,10 +89,37 @@ export class AuthService {
     }
   }
 
+  async requireUser(): Promise<User> {
+    await this.refreshPermission();
+    const user = this.user();
+    if (!user) throw new Error('Inicia sesión para continuar.');
+    return user;
+  }
+
   async signIn(email: string, password: string): Promise<void> {
     const { error } = await this.supabase.requireClient().auth.signInWithPassword({ email, password });
     if (error) throw new Error('No se pudo iniciar sesión. Comprueba el correo y la contraseña.');
     await this.refreshPermission();
+  }
+
+  async usernameAvailable(username: string): Promise<boolean> {
+    const { data, error } = await this.supabase.requireClient().rpc('username_available', { p_username: username });
+    if (error) throw new Error('No se pudo comprobar el nombre de usuario. Inténtalo de nuevo.');
+    return data === true;
+  }
+
+  async signUp(email: string, password: string, displayName: string, handle: string): Promise<void> {
+    const name = displayName.trim();
+    const username = handle.trim().replace(/^@/, '').toLowerCase();
+    if (!name || name.length > 80 || password.length < 8) throw new Error('Indica un nombre y una contraseña de al menos 8 caracteres.');
+    if (!/^[a-z0-9_]{3,40}$/.test(username)) throw new Error('El usuario debe tener entre 3 y 40 letras, números o guiones bajos.');
+    if (!await this.usernameAvailable(username)) throw new Error('Ese nombre de usuario ya está en uso. Elige otro.');
+    const { error } = await this.supabase.requireClient().auth.signUp({ email: email.trim(), password,
+      options: { data: { full_name: name, username }, emailRedirectTo: `${window.location.origin}/login` } });
+    if (error) {
+      if (!await this.usernameAvailable(username)) throw new Error('Ese nombre de usuario ya está en uso. Elige otro.');
+      throw new Error('No se pudo completar el registro. Revisa los datos o inténtalo más tarde.');
+    }
   }
 
   async signInWithGoogle(authorizationId?: string): Promise<void> {

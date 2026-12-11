@@ -4,6 +4,7 @@ import { RecipeCard } from '../models/recipe-card.model';
 import { RecipeBatch, RecipeFilters, RecipeService } from './recipe.service';
 import { NotificationService } from './notification.service';
 import { recipeFilterKey } from '../utils/recipe-filters.utils';
+import { AuthService } from './auth.service';
 
 export interface RecipeListPage {
   items: RecipeCard[];
@@ -14,6 +15,8 @@ export interface RecipeListPage {
 }
 
 interface Snapshot {
+  expires: number;
+  audience: string;
   filters: RecipeFilters;
   revision: number;
   page: RecipeListPage;
@@ -22,6 +25,7 @@ interface Snapshot {
 /** Keep a single list in memory while navigating, independently of detail caches. */
 @Injectable({ providedIn: 'root' })
 export class RecipeListService {
+  private readonly auth = inject(AuthService);
   private readonly recipes = inject(RecipeService);
   private readonly notifications = inject(NotificationService);
   private readonly filtersSubject = new BehaviorSubject<RecipeFilters>({
@@ -44,9 +48,11 @@ export class RecipeListService {
 
   readonly page$ = combineLatest([this.filtersSubject, this.recipes.changes$]).pipe(
     switchMap(([filters, revision]) => {
-      const previous = this.snapshot && this.sameFilters(this.snapshot.filters, filters) ? this.snapshot : null;
+      const audience = this.auth.canEdit() ? this.auth.user()?.id ?? 'public' : 'public';
+      const previous = this.snapshot && this.snapshot.audience === audience && this.sameFilters(this.snapshot.filters, filters) ? this.snapshot : null;
       let state: RecipeListPage = previous ? { ...previous.page } : { items: [], total: 0, nextOffset: 0, error: false, loading: false };
-      let reuse = !!previous && previous.revision === revision && !previous.page.error;
+      let expires = previous?.expires ?? 0;
+      let reuse = !!previous && previous.expires > Date.now() && previous.revision === revision && !previous.page.error;
       let refresh = !reuse;
       // If an edit changes order/filter membership, refresh the entire visible window.
       const windowSize = Math.max(this.recipes.pageSize, state.nextOffset);
@@ -64,6 +70,7 @@ export class RecipeListService {
             return from(request).pipe(finalize(() => { if (!settled) controller.abort(); }));
           }).pipe(
             map((result) => {
+              if (replacing) expires = Date.now() + 300_000;
               const items = new Map((replacing ? [] : state.items).map((recipe) => [recipe.id, recipe]));
               for (const recipe of result.items) items.set(recipe.id, recipe);
               state = { items: [...items.values()], total: result.total, nextOffset: result.offset + result.items.length, loading: false, error: false };
@@ -79,7 +86,7 @@ export class RecipeListService {
           );
         }),
         tap((page) => {
-          if (!page.loading) this.snapshot = { filters: { ...filters }, revision, page };
+          if (!page.loading) this.snapshot = { audience, filters: { ...filters }, revision, page, expires };
         }),
       );
     }),

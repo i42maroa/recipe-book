@@ -16,11 +16,25 @@
       <a class="nav-item" routerLink="/ingredients" routerLinkActive="active">
         <app-icon class="nav-icon" name="ingredients" /> Ingredientes
       </a>
-      @if (auth.user() && auth.canEdit()) {
-        <a class="nav-item" routerLink="/planner" routerLinkActive="active"><app-icon class="nav-icon" name="recipes" /> Planificación</a>
+      @if (auth.user()) {
         <a class="nav-item" routerLink="/shopping" routerLinkActive="active"><app-icon class="nav-icon" name="shopping" /> Compra</a>
       }
+      @if (auth.user() && auth.canEdit()) {
+        <a class="nav-item" routerLink="/planner" routerLinkActive="active"><app-icon class="nav-icon" name="recipes" /> Planificación</a>
+      }
     </nav>
+    @if (auth.user() && isProfilePage()) {
+      <nav class="detail-nav" aria-label="Acciones del perfil">
+        <p class="detail-name" [title]="community.profile()?.displayName || 'Mi perfil'">{{ community.profile()?.displayName || 'Mi perfil' }}</p>
+        <div class="detail-edit-actions" role="group" aria-label="Gestión del perfil">
+          <a class="nav-item" routerLink="/profile/edit" routerLinkActive="active"><app-icon class="nav-icon" name="edit" /> Editar perfil</a>
+          <a class="nav-item" routerLink="/profile/interactions" routerLinkActive="active"><app-icon class="nav-icon" name="star" /> Interacciones</a>
+          @if (auth.canEdit()) { <a class="nav-item" routerLink="/profile/users" routerLinkActive="active"><app-icon class="nav-icon" name="person" /> Usuarios</a> }
+          <hr class="nav-separator">
+          <button class="nav-item signout-action" type="button" [disabled]="signingOut()" (click)="signOut()"><app-icon class="nav-icon" name="logout" /> {{ signingOut() ? 'Cerrando…' : 'Cerrar sesión' }}</button>
+        </div>
+      </nav>
+    }
     @if (auth.canEdit()) {
       @if (isPlannerPage()) {
         <nav class="detail-nav planner-nav" aria-label="Acciones de planificación">
@@ -28,23 +42,36 @@
           <a class="nav-item plan-week-action" routerLink="/planner/week"><app-icon class="nav-icon" name="recipes" /> Planificar semana</a>
         </nav>
       }
+    }
+    @if (auth.user()) {
       @if (detail(); as current) {
+      @if (auth.canEdit() || (current.kind === 'recipe' && current.item.status === 'published')) {
         <nav class="detail-nav" aria-label="Acciones del detalle">
           <p class="detail-name" [title]="current.item.name">{{ current.item.name }}</p>
           @if (current.kind === 'recipe') {
-            <button class="nav-item rate-action" type="button" [disabled]="deleting() || recipeActions.busy() || recipeActions.recipeId() !== current.item.id" (click)="rate(current.item)"><app-icon class="nav-icon" name="star" /> Puntuar</button>
+            @if (current.item.status === 'published') {
+              <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'rating')"><app-icon class="nav-icon" name="star" /> Puntuar</button>
+              <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'pending')"><app-icon class="nav-icon" name="pending" /> {{ community.preference(current.item.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer' }}</button>
+            }
+              <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> {{ recipeActions.hasAnnotation() ? 'Modificar anotación' : 'Añadir anotación' }}</button>
+            @if (auth.canEdit()) {
             <button class="nav-item plan-action" type="button" [disabled]="deleting() || recipeActions.busy() || recipeActions.recipeId() !== current.item.id" (click)="plan(current.item)"><app-icon class="nav-icon" name="plus" /> Añadir a planificación</button>
+            }
           }
+          @if (auth.canEdit()) {
           <div class="detail-edit-actions" role="group" aria-label="Edición">
             <button class="nav-item" type="button" [disabled]="deleting() || recipeActions.busy()" (click)="edit(current)"><app-icon class="nav-icon" name="edit" /> Editar</button>
             <button class="nav-item delete-action" type="button" [disabled]="deleting() || recipeActions.busy()" (click)="remove(current)"><app-icon class="nav-icon" name="trash" /> {{ deleting() ? 'Eliminando…' : 'Eliminar' }}</button>
           </div>
+          }
         </nav>
       }
+      }
     }
-    @if (auth.user()) {
-      <div class="sidebar-account"><app-user-session /></div>
-    }
+    <div class="sidebar-account">
+      @if (auth.user()) { <app-user-session /> }
+      @else { <a class="nav-item" routerLink="/login" routerLinkActive="active"><app-icon class="nav-icon" name="person" /> Login</a> }
+    </div>
   </div>
 </aside>
 

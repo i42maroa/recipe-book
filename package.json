@@ -11,7 +11,7 @@
     "build": "ng build",
     "lint": "ng lint",
     "test:assets": "node --test tests/site-assets.test.cjs",
-    "test:schema": "node --test --test-concurrency=2 tests/schema-baseline.test.cjs tests/remove-inventory-sql.test.cjs",
+    "test:schema": "node --test --test-concurrency=2 tests/current-schema.test.cjs tests/current-logic-sql.test.cjs tests/legacy-recipe-annotations-sql.test.cjs tests/schema-baseline.test.cjs tests/remove-inventory-sql.test.cjs",
     "test:photos:sql": "node --test tests/recipe-photo-transactions.test.cjs",
     "test:shopping": "node --test tests/shopping-list.test.cjs tests/shopping-quantities.test.cjs tests/shopping-plan-picker.test.cjs",
     "test:shopping:sql": "node --test tests/shopping-list-sql.test.cjs tests/shopping-quantities-sql.test.cjs",

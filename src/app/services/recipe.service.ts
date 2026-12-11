@@ -1,7 +1,7 @@
 import { LoadingService } from './loading.service';
 import { RecipeCard } from '../models/recipe-card.model';
 import { AuthService } from './auth.service';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { MealType, Recipe, RecipeDifficulty, RecipeIngredientUsage } from '../models/recipe.model';
 import { NotificationService } from './notification.service';
@@ -19,7 +19,7 @@ import { missingRecipeAlternatives, missingRecipeTools } from '../utils/recipe-s
 const ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
 const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,position,alt_text)';
 const RECIPE_SELECT = `${RECIPE_BASE_SELECT},${ALTERNATIVE_SELECT}`;
-const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
+const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,status,rating_count,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
 const RECIPE_CARD_INGREDIENT_SELECT = 'matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))';
 const RECIPE_CARD_ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(alternative_ingredient_id,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
 const RECIPE_CARD_ALTERNATIVE_COUNT_SELECT = 'alternative_count:recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)';
@@ -37,7 +37,7 @@ export interface RecipeBatch {
   total: number;
 }
 
-interface RecipeStats { total: number; pending: number }
+interface RecipeStats { total: number; pending: number; draft: number; done: number }
 
 export class RecipeSaveError extends Error {
   constructor(message: string, readonly recipeId: string) { super(message); }
@@ -55,7 +55,7 @@ export class RecipeService {
   private toolsChecked = false;
   private readonly recipesSubject = new BehaviorSubject<Recipe[]>([]);
   readonly recipes$ = this.recipesSubject.asObservable();
-  private readonly statsSubject = new BehaviorSubject({ total: 0, pending: 0 });
+  private readonly statsSubject = new BehaviorSubject<RecipeStats>({ total: 0, pending: 0, draft: 0, done: 0 });
   readonly stats$ = this.statsSubject.asObservable();
   private readonly changesSubject = new BehaviorSubject(0);
   readonly changes$ = this.changesSubject.asObservable();
@@ -64,9 +64,18 @@ export class RecipeService {
   private readonly removedIds = new Set<string>();
   private statsGeneration = 0;
   private statsRequest: { generation: number; promise: Promise<void> } | null = null;
-  private readonly statsKey = `recipe-stats:v1:${environment.supabaseUrl}`;
+  private get statsKey(): string { return 'recipe-stats:v3:' + environment.supabaseUrl + ':' + this.audience(); }
 
   constructor(private readonly supabase: SupabaseService, private readonly notifications: NotificationService, private readonly photoService: RecipePhotoService) {
+    let previousAudience = this.audience();
+    effect(() => {
+      const audience = this.audience();
+      if (audience === previousAudience) return;
+      previousAudience = audience;
+      this.detailGenerations.clear(); this.detailRequests.clear(); this.recipesSubject.next([]);
+      this.statsGeneration++; this.statsRequest = null; this.statsSubject.next({ total: 0, pending: 0, draft: 0, done: 0 });
+      this.changesSubject.next(this.changesSubject.value + 1);
+    });
     if (!supabase.configured) this.notifications.error('Falta configurar la conexión con Supabase.');
   }
 
@@ -87,7 +96,10 @@ export class RecipeService {
     if (error) throw error;
     const row = (data as RecipeStats[] | null)?.[0];
     if (!row) throw new Error('No se pudieron obtener los contadores de recetas.');
-    const stats = { total: Number(row.total), pending: Number(row.pending) };
+    if (row.draft == null || row.done == null) {
+      throw new Error('Aplica 20261211000300_recipe_status_stats.sql en Supabase para obtener los contadores por estado.');
+    }
+    const stats = { total: Number(row.total), pending: Number(row.pending), draft: Number(row.draft), done: Number(row.done) };
     this.statsSubject.next(stats);
     this.cacheStore.set(this.statsKey, stats, environment.recipeStatsCacheTtlMs);
   }
@@ -103,6 +115,7 @@ export class RecipeService {
   }
 
   async getBatch(filters: RecipeFilters, offset = 0, limit = this.pageSize, signal?: AbortSignal): Promise<RecipeBatch> {
+    const audience = this.audience();
     const client = this.supabase.requireClient();
     const from = Math.max(0, Math.floor(offset));
     const batchSize = Math.max(1, Math.floor(limit));
@@ -118,7 +131,8 @@ export class RecipeService {
       const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
       query = query.ilike('name', pattern);
     }
-    if (filters.pending !== 'all') query = query.eq('pending', filters.pending === 'pending');
+    if (!this.auth.canEdit()) query = query.eq('status', 'published');
+    else if (filters.pending !== 'all') query = query.eq('status', filters.pending === 'pending' ? 'testing' : filters.pending === 'done' ? 'published' : 'draft');
     if (filters.mealType) query = query.contains('meal_types', [filters.mealType]);
     if (filters.difficulty) query = query.eq('difficulty', filters.difficulty);
     if (!ingredientIds.length) {
@@ -155,10 +169,14 @@ export class RecipeService {
     if (withTools) this.toolsChecked = true;
     if (data && !Array.isArray(data)) throw new Error('La consulta de recetas no devolvió una lista.');
     const items = this.mapCardRows(data ?? [], ingredientIds);
+    await this.authorizePhotos(items);
+    signal?.throwIfAborted();
+    if (audience !== this.audience()) throw new Error('La sesión ha cambiado.');
     return { items, total, offset: from };
   }
 
   async getCardsByIds(ids: string[], signal?: AbortSignal): Promise<RecipeCard[]> {
+    const audience = this.audience();
     const uniqueIds = [...new Set(ids)];
     const cards: RecipeCard[] = [];
     for (let offset = 0; offset < uniqueIds.length; offset += 100) {
@@ -181,7 +199,11 @@ export class RecipeService {
       if (error) throw error;
       if (withAlternatives) this.alternativesChecked = true;
       if (withTools) this.toolsChecked = true;
-      cards.push(...this.mapCardRows(data ?? []));
+      const batch = this.mapCardRows(data ?? []);
+      await this.authorizePhotos(batch);
+      signal?.throwIfAborted();
+      if (audience !== this.audience()) throw new Error('La sesión ha cambiado.');
+      cards.push(...batch);
     }
     return cards;
   }
@@ -192,7 +214,8 @@ export class RecipeService {
     return this.fetchRecipe(id);
   }
 
-  private detailKey(id: string): string { return `recipe-detail:v1:${environment.supabaseUrl}:${id}`; }
+  private audience(): string { return this.auth.canEdit() ? this.auth.user()?.id ?? 'public' : 'public'; }
+  private detailKey(id: string): string { return 'recipe-detail:v2:' + environment.supabaseUrl + ':' + this.audience() + ':' + id; }
 
   private invalidateDetail(id: string): void {
     this.detailGenerations.set(id, (this.detailGenerations.get(id) ?? 0) + 1);
@@ -210,6 +233,7 @@ export class RecipeService {
   }
 
   private async fetchRecipeFromServer(id: string, generation: number): Promise<Recipe | null> {
+    const audience = this.audience();
     const withAlternatives = this.alternativesAvailable();
     const { data, error } = await this.supabase.requireClient().from('recipes').select(withAlternatives ? RECIPE_SELECT : RECIPE_BASE_SELECT).eq('id', id).returns<RecipeRow[]>().maybeSingle();
     if (error && withAlternatives && missingRecipeAlternatives(error)) {
@@ -217,11 +241,14 @@ export class RecipeService {
       this.alternativesAvailable.set(false);
       return this.fetchRecipeFromServer(id, generation);
     }
+    if (audience !== this.audience()) return null;
     if (!error && withAlternatives) this.alternativesChecked = true;
     if (!error && data) { this.toolsChecked = true; this.toolsAvailable.set(Object.hasOwn(data, 'tools')); }
     if (generation !== (this.detailGenerations.get(id) ?? 0)) return this.removedIds.has(id) ? null : this.loadRecipe(id);
     if (error) throw error;
     const recipe = data ? this.mapRows([data])[0] : null;
+    if (recipe) await this.authorizePhotos([recipe]);
+    if (audience !== this.audience()) return null;
     if (recipe) { this.removedIds.delete(id); this.cache([recipe]); }
     else {
       this.cacheStore.remove(this.detailKey(id));
@@ -297,35 +324,30 @@ export class RecipeService {
   private mapSummary(row: Omit<RecipeCardRow, 'recipe_ingredients'>) {
     return {
       id: row.id, name: row.name, minutes: row.minutes, servings: row.servings,
-      pending: row.pending, mealTypes: row.meal_types ?? [], rating: row.rating,
+      pending: row.pending, status: row.status, ratingCount: row.rating_count ?? 0, version: row.updated_at, mealTypes: row.meal_types ?? [], rating: row.rating,
       fitness: row.fitness, difficulty: row.difficulty ?? undefined,
       cuisineTypes: (row.recipe_cuisine_types ?? []).flatMap(item => item.cuisine_types ? [item.cuisine_types.name] : []),
       tools: [...(row.tools ?? [])],
       photos: [...(row.recipe_photos ?? [])].sort((a, b) => a.position - b.position).map((photo) => ({
-        id: photo.id, storagePath: photo.storage_path, url: this.photoService.publicUrl(photo.storage_path), position: photo.position, altText: photo.alt_text,
+        id: photo.id, storagePath: photo.storage_path, url: '', position: photo.position, altText: photo.alt_text,
       })),
     };
   }
 
+  private async authorizePhotos(recipes: { photos?: import('../models/recipe.model').RecipePhoto[] }[]): Promise<void> {
+    const paths = recipes.flatMap(recipe => (recipe.photos ?? []).map(photo => photo.storagePath));
+    if (!paths.length) return;
+    const urls = await this.photoService.signedUrls(paths);
+    for (const recipe of recipes) for (const photo of recipe.photos ?? []) photo.url = urls.get(photo.storagePath) ?? '';
+  }
+
+  async refresh(id: string): Promise<void> {
+    this.invalidateDetail(id); await this.fetchRecipe(id);
+    this.changesSubject.next(this.changesSubject.value + 1);
+  }
+
   async create(recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> { return this.loading.run(() => this.save(null, recipe, photos), 'recipe-save'); }
   async update(id: string, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> { return this.loading.run(() => this.save(id, recipe, photos), 'recipe-save'); }
-
-  async rate(id: string, rating: number): Promise<void> {
-    if (!Number.isInteger(rating) || rating < 1 || rating > 10) throw new Error('La valoración debe ser un entero del 1 al 10.');
-    await this.loading.run(async () => {
-      await this.auth.requireEditor();
-      const { data, error } = await this.supabase.requireClient().rpc('rate_recipe', { p_id: id, p_rating: rating });
-      if (error) throw error;
-      const row = (data as { id: string; rating: number; pending: boolean; stats_changed: boolean }[] | null)?.[0];
-      if (!row) throw new Error('Supabase no devolvió la valoración guardada.');
-      this.invalidateDetail(id);
-      const recipe = this.getById(id);
-      // Patch the visible detail, but do not extend the lifetime of other cached fields.
-      if (recipe) this.cache([{ ...recipe, rating: row.rating, pending: row.pending }], false);
-      if (row.stats_changed) { this.invalidateStats(); await this.refreshChangedStats(); }
-      this.changesSubject.next(this.changesSubject.value + 1);
-    }, 'recipe-save');
-  }
 
   private async save(id: string | null, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> {
     if (recipe.tools !== undefined && !this.toolsChecked) {
@@ -339,9 +361,10 @@ export class RecipeService {
       this.alternativesChecked = true;
       this.alternativesAvailable.set(!error);
     }
-    let payload = recipe;
+    const publishAfterPhotos = recipe.status === 'published' && (!id || this.getById(id)?.status !== 'published');
+    let payload = publishAfterPhotos ? { ...recipe, status: 'testing' as const, pending: true } : recipe;
     if (!this.alternativesAvailable()) {
-      const { ingredientAlternatives, ...withoutAlternatives } = recipe;
+      const { ingredientAlternatives, ...withoutAlternatives } = payload;
       if (Object.values(ingredientAlternatives ?? {}).some(options => options.length)) {
         throw new Error('Las alternativas no están disponibles todavía. Aplica la migración 20261201000400_recipe_ingredient_alternatives.sql y recarga la página.');
       }
@@ -355,7 +378,7 @@ export class RecipeService {
     await this.auth.requireEditor();
     const { data, error } = await this.supabase.requireClient().rpc('save_recipe_optimized', { p_id: id, p_recipe: payload });
     if (error) throw error;
-    const result = (data as { id: string; stats_changed: boolean }[] | null)?.[0];
+    const result = (data as { id: string; stats_changed: boolean; version?: string }[] | null)?.[0];
     if (!result) throw new Error('Supabase no devolvió la receta guardada.');
     const savedId = result.id;
     this.removedIds.delete(savedId);
@@ -363,12 +386,17 @@ export class RecipeService {
     if (result.stats_changed) this.invalidateStats();
     try {
       if (photos) await this.photoService.sync(savedId, photos.retainedPhotos, photos.files, recipe.name, photos.originalPhotos);
+      if (publishAfterPhotos) {
+        if (!result.version) throw new Error('Actualiza las funciones de publicación en Supabase antes de publicar.');
+        const published = await this.supabase.requireClient().rpc('set_recipe_publication', { p_id: savedId, p_status: 'published', p_expected_version: result.version });
+        if (published.error) throw published.error;
+      }
       await this.fetchRecipe(savedId);
       return savedId;
     } catch (error) {
       // The base recipe is already committed. Preserve its ID for a retry as an
       // edit, rather than accidentally creating a second recipe after a failure.
-      this.cache([{ ...recipe, id: savedId, photos: photos?.originalPhotos ?? recipe.photos ?? [] }], false);
+      this.cache([{ ...recipe, status: payload.status, pending: payload.pending, id: savedId, photos: photos?.originalPhotos ?? recipe.photos ?? [] }], false);
       this.cacheStore.remove(this.detailKey(savedId));
       const message = error instanceof Error ? error.message : (error as { message?: string })?.message;
       throw new RecipeSaveError(`La receta ya está guardada. ${message || 'No se pudo completar la actualización de las fotos o la carga final.'}`, savedId);

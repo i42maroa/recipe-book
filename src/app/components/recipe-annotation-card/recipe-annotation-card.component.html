@@ -1,0 +1,7 @@
+<article class="annotation-card">
+  <div class="annotation-text"><p>{{ annotation().body }}</p><ng-content /></div>
+  <div class="annotation-author">
+    <span class="author-avatar" aria-hidden="true"><app-icon name="person" /></span>
+    <strong>{{ annotation().profiles?.username ? '@' + annotation().profiles?.username : annotation().profiles?.display_name || 'Usuario' }}</strong>
+  </div>
+</article>

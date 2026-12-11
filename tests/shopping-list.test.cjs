@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Subject } = require('rxjs');
-const { loadService } = require('./helpers/load-service.cjs');
+const { loadService, memoryStorage } = require('./helpers/load-service.cjs');
 const calendar = loadService('src/app/utils/scheduled-meal.utils.ts', {});
 const uuid = loadService('src/app/utils/uuid.utils.ts', {});
 const display = loadService('src/app/utils/recipe-display.utils.ts', {});
@@ -22,30 +22,16 @@ function setup() {
   const recipeChanges = new Subject(), mealChanges = new Subject(), ingredientChanges = new Subject();
   const state = { owner: 'owner-a', editor: true, saved: null, calls: [], readError: null, saveError: null, holdRead: null, holdSave: null,
     preview: [tomato, rice], cap: 1, count: true, previewErrorAt: null, holdPreview: null, now: Date.now() };
+  const storage = memoryStorage();
+  const nativeGet = storage.getItem, nativeSet = storage.setItem;
+  storage.getItem = key => { if (state.readError) throw state.readError; return nativeGet(key); };
+  storage.setItem = (key, value) => { if (state.saveError) throw state.saveError; nativeSet(key, value); try { state.saved = { items: JSON.parse(value) }; } catch { state.saved = null; } };
   class Clock extends Date { static now() { return state.now; } }
   const client = {
-    from(table) {
-      assert.equal(table, 'shopping_lists');
-      const call = { type: 'read' };
-      return {
-        select() { return this; }, eq(field, value) { assert.equal(field, 'owner_id'); call.owner = value; return this; },
-        abortSignal(signal) { call.signal = signal; return this; },
-        async maybeSingle() {
-          state.calls.push(call); const snapshot = structuredClone(state.saved);
-          const hold = state.holdRead; state.holdRead = null; if (hold) await hold;
-          return { data: snapshot, error: state.readError };
-        },
-      };
-    },
+    from() { assert.fail('Shopping lists must not use database tables'); },
     rpc(name, args, options) {
       const call = { type: name, args, options, offset: 0, orders: [] };
       state.calls.push(call);
-      if (name === 'save_shopping_list') return (async () => {
-        const hold = state.holdSave; state.holdSave = null; if (hold) await hold;
-        if (state.saveError) return { data: null, error: state.saveError };
-        state.saved = { items: structuredClone(args.p_items), version: args.p_expected_version + 1 };
-        return { data: state.saved.version, error: null };
-      })();
       assert.equal(name, 'shopping_plan_amounts');
       return {
         order(field) { call.orders.push(field); return this; },
@@ -65,10 +51,10 @@ function setup() {
   const auth = { user: () => state.owner ? { id: state.owner } : null, canEdit: () => state.editor,
     requireEditor: async () => { if (!state.owner || !state.editor) throw Error('Unauthorized'); } };
   const { ShoppingListService } = loadService('src/app/services/shopping-list.service.ts', {
-    AuthService: auth, SupabaseService: { requireClient: () => client },
+    DOCUMENT: { defaultView: { localStorage: storage } }, AuthService: auth, SupabaseService: { requireClient: () => client },
     RecipeService: { changes$: recipeChanges }, ScheduledMealService: { changes$: mealChanges }, IngredientService: { ingredientIndex$: ingredientChanges },
-  }, { Date: Clock }, { '../utils/shopping-list.utils': utils, '../utils/shopping-quantities.utils': quantities, '../utils/scheduled-meal.utils': calendar, '../utils/uuid.utils': uuid, '@angular/core/rxjs-interop': { takeUntilDestroyed: () => source => source } });
-  return { state, service: new ShoppingListService(), recipeChanges, mealChanges, ingredientChanges };
+  }, { Date: Clock }, { '../utils/shopping-list.utils': utils, '../utils/shopping-quantities.utils': quantities, '../utils/scheduled-meal.utils': calendar, '../utils/uuid.utils': uuid, '../../environments/environment': { environment: { supabaseUrl: 'https://test-db' } }, '@angular/core/rxjs-interop': { takeUntilDestroyed: () => source => source } });
+  return { storage, state, service: new ShoppingListService(), recipeChanges, mealChanges, ingredientChanges };
 }
 
 test('manual additions are unique by ID and preserve planning counts', () => {
@@ -82,7 +68,7 @@ test('liquids and nuts validate, display readable labels and persist in shopping
   assert.equal(utils.validShoppingItems(items), true);
   assert.deepEqual(plain(utils.shoppingGroups(items)).map(group => group.label), ['Frutos secos','Líquidos']);
   const { service, state } = setup(); await service.load(); service.replace(items);
-  assert.equal(await service.save(), true); assert.deepEqual(plain(state.saved.items), items);
+  assert.equal(service.dirty(), false); assert.deepEqual(plain(state.saved.items), items);
 });
 
 test('list validation rejects invalid types, duplicate IDs and invalid counts', () => {
@@ -105,39 +91,6 @@ test('dirty comparison ignores ordering but includes counts and names; sharing g
   const text = utils.shoppingShareText([tomato, rice]);
   assert.match(text, /Lista de la compra · Laurel/); assert.match(text, /Tomate · 1 unidad/); assert.match(text, /• Arroz · 1 unidad/);
   assert.doesNotMatch(text, /×1\b/);
-});
-
-test('new personal list loads empty; manual draft is reused until explicit save', async () => {
-  const { service, state } = setup(); await service.load();
-  assert.equal(service.ready(), true); assert.equal(service.dirty(), false);
-  service.add([tomato]); await service.load();
-  assert.equal(state.calls.length, 1); assert.equal(service.dirty(), true); assert.equal(state.saved, null);
-  assert.equal(await service.save(), true); assert.equal(service.dirty(), false);
-  assert.equal(state.calls.at(-1).args.p_expected_version, 0);
-  assert.deepEqual(plain(state.saved.items), [{ ...tomato, occurrences: 1 }]);
-  service.remove(tomato.id); assert.equal(await service.save(), true);
-  assert.deepEqual(plain(state.saved.items), []); assert.equal(state.saved.version, 2);
-});
-
-test('planning replacement changes only the draft until saved', async () => {
-  const { service, state } = setup(); await service.load(); service.add([rice]);
-  const preview = await service.fromPlanning('2026-10-20','2026-10-22', new AbortController().signal);
-  assert.deepEqual(plain(service.items()), [rice]);
-  service.replace([preview[0]]); preview[0].name = 'Changed externally';
-  assert.deepEqual(plain(service.items()), planned([tomato])); assert.equal(state.saved, null);
-});
-
-test('adding the whole planning preview preserves existing ingredients, sums repeated quantities and persists once saved', async () => {
-  const { service, state } = setup(); await service.load();
-  const extra={...rice,id:'cccccccc-1111-4111-8111-111111111111',name:'Extra'};
-  const prior={...tomato,amounts:[{kind:'specific',unit:'g',value:100}],unquantified:0};
-  service.replace([prior,extra]);await service.save();
-  const preview=await service.fromPlanning('2026-10-20','2026-10-22',new AbortController().signal);
-  assert.equal(service.addPlanning(preview),true);preview[0].amounts[0].value=999;
-  assert.deepEqual(plain(service.items()),[{...prior,occurrences:4,amounts:[{kind:'specific',unit:'g',value:103}]},extra,planned([rice])[0]]);
-  assert.equal(service.dirty(),true);assert.deepEqual(plain(state.saved.items),[prior,extra]);
-  assert.equal(await service.save(),true);assert.deepEqual(plain(state.saved.items),plain(service.items()));
-  await service.load(true);assert.equal(service.items()[0].amounts[0].value,103);
 });
 
 test('planning additions merge by ingredient ID, preserve measure equivalents and deduplicate notes without mutating either list',()=>{
@@ -169,23 +122,9 @@ test('editing real quantities preserves other ingredients and persists measures 
   const { service, state } = setup(); await service.load(); service.replace([tomato, rice]); await service.save();
   service.setAmounts(rice.id, [{ kind: 'specific', value: 350, unit: 'g' }]);
   assert.deepEqual(plain(service.items()), [tomato, { ...rice, amounts: [{ kind: 'specific', value: 350, unit: 'g' }], unquantified: 0 }]);
-  assert.equal(service.dirty(), true); assert.equal(state.saved.items[1].occurrences, 1);
-  assert.equal(await service.save(), true); assert.equal(state.saved.items[1].amounts[0].value, 350);
+  assert.equal(service.dirty(), false); assert.equal(state.saved.items[1].occurrences, 1);
+  assert.equal(state.saved.items[1].amounts[0].value, 350);
   assert.equal(service.dirty(), false);
-});
-
-test('quantity editing respects loading, saving, ownership and validation', async () => {
-  const { service, state } = setup();
-  service.setAmounts(rice.id, []); assert.equal(service.items().length, 0);
-  await service.load(); service.replace([{ ...tomato, occurrences: 2147483647 }, rice]);
-  service.setAmounts('missing', []);
-  assert.throws(() => service.setAmounts(tomato.id, [{ kind: 'specific', unit: 'g', value: -1 }]), /cantidades/);
-  assert.equal(service.items()[0].occurrences, 2147483647);
-  const held = gate(); state.holdSave = held.promise; const saving = service.save();
-  service.setAmounts(rice.id, [{ kind: 'specific', unit: 'g', value: 400 }]); assert.equal(service.items()[1].amounts, undefined);
-  held.resolve(); await saving;
-  state.owner = 'owner-b'; service.setAmounts(rice.id, []);
-  assert.equal(service.items().length, 0);
 });
 
 test('unit buttons increment real units and persist their equivalents without changing other measures or ingredients',async()=>{
@@ -195,8 +134,8 @@ test('unit buttons increment real units and persist their equivalents without ch
   service.replace([measured,rice]);await service.save();
   service.incrementUnit(tomato.id,1);service.incrementUnit(tomato.id,1);
   const expected={...measured,amounts:[measured.amounts[0],{...unit,value:3},{kind:'specific',unit:'pieza',value:1}],unquantified:0};
-  assert.deepEqual(plain(service.items()),[expected,rice]);assert.equal(measured.amounts[1].value,1);assert.equal(service.dirty(),true);
-  assert.equal(state.saved.items[0].amounts[1].value,1);assert.equal(await service.save(),true);await service.load(true);
+  assert.deepEqual(plain(service.items()),[expected,rice]);assert.equal(measured.amounts[1].value,1);assert.equal(service.dirty(),false);
+  assert.equal(state.saved.items[0].amounts[1].value,3);await service.load(true);
   assert.equal(service.items()[0].amounts[1].value,3);assert.equal(service.items()[0].amounts[1].unitQuantity,150);
 });
 
@@ -215,66 +154,6 @@ test('unit increments reject unrelated measures and overflow, and respect load, 
   for(const flag of [service.loading,service.saving]){flag.set(true);service.incrementUnit(tomato.id,0);flag.set(false);assert.deepEqual(plain(service.items()),before);}
   service.replace([{...tomato,amounts:[{...unit,value:Number.MAX_VALUE}],unquantified:0}]);assert.throws(()=>service.incrementUnit(tomato.id,0),/rango/);assert.equal(service.items()[0].amounts[0].value,Number.MAX_VALUE);
   state.owner='owner-b';service.incrementUnit(tomato.id,0);assert.equal(service.items().length,0);
-});
-
-test('clearing the list changes the draft and explicitly saving persists its removal', async () => {
-  const { service, state } = setup(); await service.load(); service.replace([tomato, rice]); await service.save();
-  service.clear(); assert.deepEqual(plain(service.items()), []); assert.equal(service.dirty(), true);
-  assert.deepEqual(plain(state.saved.items), [tomato, rice]);
-  state.saveError = Error('Offline'); assert.equal(await service.save(), false);
-  assert.equal(service.dirty(), true); assert.deepEqual(plain(service.items()), []);
-  state.saveError = null; assert.equal(await service.save(), true);
-  assert.deepEqual(plain(state.saved.items), []); assert.equal(service.dirty(), false);
-});
-
-test('clearing is blocked during saving and cannot change another owner’s list', async () => {
-  const { service, state } = setup(); await service.load(); service.replace([tomato]);
-  const held = gate(); state.holdSave = held.promise; const pending = service.save();
-  service.clear(); assert.deepEqual(plain(service.items()), [tomato]);
-  held.resolve(); await pending;
-  state.owner = 'owner-b'; state.saved = { items: [rice], version: 1 };
-  service.clear(); await service.load(); assert.deepEqual(plain(service.items()), [rice]);
-});
-
-test('failed reload preserves draft and failed save stays retryable', async () => {
-  const { service, state } = setup(); await service.load(); service.replace([tomato]);
-  state.readError = Error('Offline'); await service.load(true);
-  assert.equal(service.error(), 'Offline'); assert.deepEqual(plain(service.items()), [tomato]);
-  state.saveError = { code: '40001', message: 'Conflict' };
-  assert.equal(await service.save(), false); assert.equal(service.saveError(), 'Conflict'); assert.equal(service.dirty(), true);
-  state.saveError = null; assert.equal(await service.save(), true); assert.equal(service.dirty(), false);
-});
-
-test('missing Supabase migration is explained and does not enable editing an unknown list', async () => {
-  const { service, state } = setup(); state.readError = { code: 'PGRST205', message: 'Not found' };
-  await service.load(); assert.equal(service.ready(), false); assert.match(service.error(), /20261020000400_shopping_lists.sql/);
-  service.add([tomato]); assert.equal(service.items().length, 0);
-});
-
-test('concurrent load and save attempts are shared or blocked and edits cannot race saving', async () => {
-  const { service, state } = setup(); const read = gate(); state.holdRead = read.promise;
-  const a = service.load(), b = service.load(); await new Promise(setImmediate);
-  assert.equal(state.calls.length, 1); read.resolve(); await Promise.all([a,b]);
-  service.replace([tomato]); const write = gate(); state.holdSave = write.promise;
-  const pending = service.save(); await new Promise(setImmediate);
-  assert.equal(await service.save(), false); service.remove(tomato.id); service.add([rice]);
-  assert.deepEqual(plain(service.items()), [tomato]); write.resolve(); assert.equal(await pending, true);
-  assert.equal(state.calls.filter(call => call.type === 'save_shopping_list').length, 1);
-});
-
-test('account changes discard the previous draft and ignore delayed reads', async () => {
-  const { service, state } = setup(); state.saved = { items: [tomato], version: 1 };
-  const held = gate(); state.holdRead = held.promise; const pending = service.load(); await new Promise(setImmediate);
-  const old = state.calls[0]; state.owner = 'owner-b'; state.saved = null; await service.load();
-  assert.equal(old.signal.aborted, true); held.resolve(); await pending;
-  assert.deepEqual(plain(service.items()), []); assert.equal(service.dirty(), false);
-});
-
-test('a delayed save cannot populate a different account or mark its draft saved', async () => {
-  const { service, state } = setup(); await service.load(); service.replace([tomato]);
-  const held = gate(); state.holdSave = held.promise; const pending = service.save(); await new Promise(setImmediate);
-  state.owner = 'owner-b'; await service.load(); service.replace([rice]); held.resolve();
-  assert.equal(await pending, false); assert.deepEqual(plain(service.items()), [rice]); assert.equal(service.dirty(), true);
 });
 
 test('planning preview pages beyond API caps and forwards inclusive dates without changing the draft', async () => {
@@ -385,4 +264,39 @@ test('failed calculations stay retryable and interval cache has a bounded size',
   }
   const count = previewCalls(state).length;
   await preview(service); assert.ok(previewCalls(state).length > count);
+});
+
+test('members automatically persist additions, quantities, removals and clearing locally without network traffic', async () => {
+ const { service, state } = setup(); state.editor = false; await service.load();
+ service.add([tomato, rice]); assert.equal(service.dirty(), false);
+ assert.deepEqual(plain(state.saved.items).map(row => row.id), [tomato.id, rice.id]);
+ service.setAmounts(tomato.id, [{kind:'specific',unit:'g',value:250}]);
+ await service.load(true); assert.equal(service.items()[0].amounts[0].value,250);
+ service.remove(rice.id); await service.load(true); assert.equal(service.items().length,1);
+ service.clear(); await service.load(true); assert.deepEqual(plain(service.items()),[]);
+ assert.deepEqual(state.calls,[]);
+ await assert.rejects(preview(service),/administrador/); assert.deepEqual(state.calls,[]);
+});
+
+test('local lists are isolated by account and survive signing out and returning', async () => {
+ const { service, state, storage } = setup(); await service.load(); service.add([tomato]);
+ state.owner='owner-b'; await service.load(); assert.deepEqual(plain(service.items()),[]); service.add([rice]);
+ state.owner=null; await assert.rejects(service.load(),/sesión/); assert.deepEqual(plain(service.items()),[]);
+ state.owner='owner-a'; await service.load(); assert.equal(service.items()[0].id,tomato.id);
+ assert.equal(storage.length,2); assert.equal(storage.key(0),'laurel:shopping:v1:https://test-db:owner-a');
+});
+
+test('quota failures preserve an editable draft and retry writes only to local storage', async () => {
+ const { service,state }=setup(); await service.load(); state.saveError=Error('QuotaExceeded'); service.add([tomato]);
+ assert.equal(service.dirty(),true); assert.match(service.saveError(),/navegador/); assert.equal(state.saved,null);
+ state.saveError=null; assert.equal(await service.save(),true); assert.equal(service.dirty(),false);
+ await service.load(true); assert.equal(service.items()[0].id,tomato.id); assert.deepEqual(state.calls,[]);
+});
+
+test('blocked or corrupted local storage cannot silently replace an unknown list', async () => {
+ const {service,state,storage}=setup(); state.readError=Error('Denied'); await service.load();
+ assert.equal(service.ready(),false); service.add([tomato]); assert.deepEqual(plain(service.items()),[]);
+ state.readError=null; storage.setItem('laurel:shopping:v1:https://test-db:owner-a','invalid json'); await service.load();
+ assert.equal(service.ready(),false); assert.match(service.error(),/leer/);
+ storage.setItem('laurel:shopping:v1:https://test-db:owner-a','[]'); await service.load(); assert.equal(service.ready(),true);
 });

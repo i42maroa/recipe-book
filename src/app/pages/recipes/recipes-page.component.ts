@@ -4,11 +4,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RecipeCard } from '../../models/recipe-card.model';
 import { LoadingService } from '../../services/loading.service';
 import { AuthService } from '../../services/auth.service';
+import { CommunityService } from '../../services/community.service';
 ﻿import { AsyncPipe, DOCUMENT, ViewportScroller } from '@angular/common';
-import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormBuilder } from '@angular/forms';
-import { NavigationStart, Router, Scroll } from '@angular/router';
-import { Subject, map, startWith, switchMap, tap } from 'rxjs';
+import { ActivatedRoute, NavigationStart, Router, Scroll } from '@angular/router';
+import { Subject, startWith, switchMap, tap } from 'rxjs';
 import { RecipeCardComponent } from '../../components/recipe-card/recipe-card.component';
 import { ButtonComponent } from '../../components/shared/button/button.component';
 import { MealType, RecipeDifficulty } from '../../models/recipe.model';
@@ -37,8 +38,14 @@ export class RecipesPageComponent {
   private restored = false;
   private scrollFrame: number | null = null;
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   readonly auth = inject(AuthService);
+  readonly community = inject(CommunityService);
+  readonly preferencesReady = signal(false);
+  readonly preferenceError = signal('');
+  private preferenceOwner: string | null | undefined;
+  private preferenceRevision = 0;
   readonly forms = inject(FormService);
   readonly loading = inject(LoadingService);
   readonly statsError = signal(false);
@@ -49,15 +56,19 @@ export class RecipesPageComponent {
   private readonly filterPanel = viewChild(RecipeFiltersComponent);
   get hasFilters(): boolean {
     const filters = this.list.filters;
-    return !!(filters.search || filters.pending !== 'all' || filters.mealType || filters.difficulty || filters.ingredientIds?.length);
+    return !!(filters.search || (this.auth.canEdit() && filters.pending !== 'all') || filters.mealType || filters.difficulty || filters.ingredientIds?.length);
   }
-  readonly statusFilter = this.fb.nonNullable.control(this.list.filters.pending);
+  readonly statusFilter = this.fb.nonNullable.control(this.auth.canEdit() ? this.route.snapshot.queryParamMap.get('status') ?? this.list.filters.pending : 'done');
   readonly sortFilter = this.fb.nonNullable.control(this.list.filters.sort);
   readonly mealTypeFilter = this.fb.nonNullable.control<MealType | ''>(this.list.filters.mealType);
   readonly difficultyFilter = this.fb.nonNullable.control<RecipeDifficulty | ''>(this.list.filters.difficulty);
   
-  readonly recipeCount$ = this.recipeService.stats$.pipe(map((stats) => stats.total));
-  readonly pendingCount$ = this.recipeService.stats$.pipe(map((stats) => stats.pending));
+  readonly stats$ = this.recipeService.stats$;
+  readonly statusStats = [
+    { value: 'draft', label: 'Creadas', icon: 'edit', tone: 'stat-blue' },
+    { value: 'pending', label: 'Por probar', icon: 'pending', tone: 'stat-peach' },
+    { value: 'done', label: 'Hechas', icon: 'check', tone: 'stat-green' },
+  ] as const;
   private readonly filtersReset = new Subject<void>();
   private readonly filters$ = this.filtersReset.pipe(
     startWith(undefined),
@@ -76,6 +87,21 @@ export class RecipesPageComponent {
   }));
 
   constructor() {
+    effect(() => {
+      const owner = this.auth.user()?.id ?? null;
+      if (owner === this.preferenceOwner) return;
+      this.preferenceOwner = owner; this.preferenceRevision++;
+      this.preferencesReady.set(false); this.preferenceError.set('');
+      if (owner) untracked(() => { void this.loadPreferences(); });
+    });
+    let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
+    effect(() => {
+      const current = this.auth.canEdit() ? this.auth.user()?.id : undefined;
+      if (current !== audience) {
+        audience = current;
+        untracked(() => { this.statusFilter.setValue(this.auth.canEdit() ? 'all' : 'done'); this.retryStats(); });
+      }
+    });
     this.search.valueChanges.pipe(takeUntilDestroyed()).subscribe(value => { this.list.searchInput = value; });
     this.filters$.pipe(takeUntilDestroyed()).subscribe((filters) => this.list.setFilters(filters));
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
@@ -100,6 +126,7 @@ export class RecipesPageComponent {
 
   retryStats(): void {
     this.statsError.set(false);
+    if (!this.auth.canEdit()) return;
     void this.recipeService.loadStats().catch(() => this.statsError.set(true));
   }
 
@@ -107,14 +134,11 @@ export class RecipesPageComponent {
     this.list.loadMore();
   }
 
-  showPendingRecipes(): void {
-    this.statusFilter.setValue('pending');
-  }
-
-  showAllRecipes(): void {
+  showRecipes(status: 'draft' | 'pending' | 'done'): void {
+    if (!this.auth.canEdit()) return;
     this.search.setValue('', { emitEvent: false });
     this.list.searchInput = '';
-    this.statusFilter.setValue('all', { emitEvent: false });
+    this.statusFilter.setValue(status, { emitEvent: false });
     this.mealTypeFilter.setValue('', { emitEvent: false });
     this.difficultyFilter.setValue('', { emitEvent: false });
     this.ingredientFilter.setValue([], { emitEvent: false });
@@ -125,6 +149,27 @@ export class RecipesPageComponent {
 
   showRecipe(recipe: RecipeCard): void {
     void this.router.navigate(['/recipes', recipe.id]);
+  }
+
+  async loadPreferences(): Promise<void> {
+    const owner = this.auth.user()?.id, revision = ++this.preferenceRevision;
+    if (!owner) return;
+    this.preferenceError.set('');
+    try { await this.community.load(); if (this.activePreferences(owner, revision)) this.preferencesReady.set(true); }
+    catch { if (this.activePreferences(owner, revision)) this.preferenceError.set('No se pudieron cargar tus preferencias.'); }
+  }
+
+  async togglePreference(recipe: RecipeCard, field: 'favorite' | 'to_cook'): Promise<void> {
+    if (!this.auth.user()) { await this.router.navigate(['/login']); return; }
+    if (recipe.status !== 'published' || !this.preferencesReady() || this.community.busy()) return;
+    const owner = this.auth.user()!.id, revision = this.preferenceRevision;
+    this.preferenceError.set('');
+    try { await this.community.setPreference(recipe.id, { [field]: !this.community.preference(recipe.id)[field] }, recipe.name); }
+    catch (error) { if (this.activePreferences(owner, revision)) this.preferenceError.set((error as { message?: string })?.message || 'No se pudo actualizar tu preferencia.'); }
+  }
+
+  private activePreferences(owner: string, revision: number): boolean {
+    return !this.destroyRef.destroyed && owner === this.auth.user()?.id && revision === this.preferenceRevision;
   }
 }
 
