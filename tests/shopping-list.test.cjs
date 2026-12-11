@@ -152,16 +152,16 @@ test('planning additions merge by ingredient ID, preserve measure equivalents an
 
 test('planning additions retain source data while missing quantities default to units and legacy glasses still need review',()=>{
   const addition={...tomato,occurrences:1,amounts:[{kind:'specific',unit:'g',value:250}],unquantified:0};
-  const result=utils.addPlannedShoppingItems([tomato],[addition]);assert.equal(result[0].unquantified,1);assert.equal(quantities.shoppingPurchaseReady(result),true);
+  const result=utils.addPlannedShoppingItems([tomato],[addition]);assert.equal(result[0].unquantified,1);
   const glasses=[{...tomato,amounts:[{kind:'glass'}],unquantified:0}];
   const mixed=utils.addPlannedShoppingItems([addition],glasses);assert.deepEqual(plain(mixed[0].amounts),[addition.amounts[0],{kind:'glass'}]);mixed[0].amounts[1].kind='spoon';assert.equal(glasses[0].amounts[0].kind,'glass');
 });
 
-test('planning additions are atomic on invalid totals and blocked during unavailable, saving, pending-purchase or changed-owner states',async()=>{
+test('planning additions are atomic on invalid totals and blocked during unavailable, saving or changed-owner states',async()=>{
   const {service,state}=setup();assert.equal(service.addPlanning(planned([tomato])),false);await service.load();service.replace([tomato]);
   const before=plain(service.items());assert.throws(()=>service.addPlanning([{...rice,occurrences:0}]),/válida/);assert.deepEqual(plain(service.items()),before);
   assert.throws(()=>service.addPlanning([{...tomato,occurrences:2147483647}]),/límites/);assert.deepEqual(plain(service.items()),before);
-  for(const flag of [service.saving,service.loading,service.purchasePending]){flag.set(true);assert.equal(service.addPlanning(planned([rice])),false);flag.set(false);assert.deepEqual(plain(service.items()),before);}
+  for(const flag of [service.saving,service.loading]){flag.set(true);assert.equal(service.addPlanning(planned([rice])),false);flag.set(false);assert.deepEqual(plain(service.items()),before);}
   state.owner='owner-b';assert.equal(service.addPlanning(planned([rice])),false);assert.equal(service.items().length,0);
 });
 
@@ -207,12 +207,12 @@ test('a missing quantity starts at one unit and its first increment saves two wi
   await service.save();await service.load(true);assert.equal(service.items()[0].amounts[0].value,2);
 });
 
-test('unit increments reject unrelated measures and overflow, and respect load, save, purchase and owner locks',async()=>{
+test('unit increments reject unrelated measures and overflow, and respect load, save and owner locks',async()=>{
   const {service,state}=setup();service.incrementUnit(tomato.id,0);await service.load();
   const unit={kind:'specific',unit:'pieza',value:0.5};service.replace([{...tomato,amounts:[unit],unquantified:0},planned([rice])[0]]);
   service.incrementUnit(tomato.id,0);assert.equal(service.items()[0].amounts[0].value,1.5);
   const before=plain(service.items());service.incrementUnit(rice.id,0);service.incrementUnit(tomato.id,1);service.incrementUnit('missing',0);assert.deepEqual(plain(service.items()),before);
-  for(const flag of [service.loading,service.saving,service.purchasePending]){flag.set(true);service.incrementUnit(tomato.id,0);flag.set(false);assert.deepEqual(plain(service.items()),before);}
+  for(const flag of [service.loading,service.saving]){flag.set(true);service.incrementUnit(tomato.id,0);flag.set(false);assert.deepEqual(plain(service.items()),before);}
   service.replace([{...tomato,amounts:[{...unit,value:Number.MAX_VALUE}],unquantified:0}]);assert.throws(()=>service.incrementUnit(tomato.id,0),/rango/);assert.equal(service.items()[0].amounts[0].value,Number.MAX_VALUE);
   state.owner='owner-b';service.incrementUnit(tomato.id,0);assert.equal(service.items().length,0);
 });

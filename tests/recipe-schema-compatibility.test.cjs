@@ -94,10 +94,13 @@ test('list, detail and planning cards use explicit foreign keys after alternativ
   const page = await service.getBatch(filters);
   const recipe = await service.loadRecipe(id);
   const cards = await service.getCardsByIds([id]);
+  const matches = await service.getBatch({ ...filters, ingredientIds: [ingredientId] });
   assert.equal(page.items.length, 1); assert.equal(recipe.name, 'Arroz'); assert.equal(cards.length, 1);
   assert.equal(service.alternativesAvailable(), true);
   assert.ok(state.calls.every(call => call.select.includes('recipe_ingredients!recipe_ingredients_recipe_id_fkey(')));
-  assert.ok(state.calls.filter(call => !call.select.startsWith('*')).every(call => call.select.includes('ingredients!recipe_ingredients_ingredient_id_fkey(name)')));
+  assert.equal(matches.items[0].matchedIngredients[0].id, ingredientId);
+  assert.ok(state.calls.filter(call => call.select.includes('matched_ingredients:')).every(call => call.select.includes('ingredients!recipe_ingredients_ingredient_id_fkey(name)')));
+  assert.ok(state.calls.filter(call => call.select.includes('alternative_count:')).every(call => !/\bingredients!/.test(call.select)));
 });
 
 test('compatibility saves omit unseen alternatives and never silently accept configured alternatives', async () => {

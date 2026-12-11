@@ -23,8 +23,8 @@ before(async () => {
     create function public.is_recipe_editor() returns boolean language sql stable as $$ select current_setting('test.editor', true) = 'true' $$;
   `);
   // Use the repository's actual table definitions and the actual new migration.
-  const initial = read('supabase/migrations/20261015000100_initial_schema.sql').split('create or replace function public.save_recipe')[0].replace('create extension if not exists pgcrypto;', '');
-  const photos = read('supabase/migrations/20261016000100_recipe_photos.sql').split('alter table public.recipe_photos enable row level security')[0];
+  const initial = read('supabase/history/20261015000100_initial_schema.sql').split('create or replace function public.save_recipe')[0].replace('create extension if not exists pgcrypto;', '');
+  const photos = read('supabase/history/20261016000100_recipe_photos.sql').split('alter table public.recipe_photos enable row level security')[0];
   await db.exec(initial + photos);
   await db.exec(`
     alter table public.recipes enable row level security;
@@ -36,7 +36,7 @@ before(async () => {
     create policy editor_write on public.recipes for all to authenticated using (public.is_recipe_editor()) with check (public.is_recipe_editor());
     create policy editor_write on public.recipe_photos for all to authenticated using (public.is_recipe_editor()) with check (public.is_recipe_editor());
   `);
-  await db.exec(read('supabase/migrations/20261020000300_atomic_recipe_photos.sql'));
+  await db.exec(read('supabase/history/20261020000300_atomic_recipe_photos.sql'));
 });
 beforeEach(async () => {
   await db.exec(`reset role; set test.editor = 'true'; set request.jwt.claim.sub = '${id}'; truncate public.recipes cascade; truncate public.recipe_photo_cleanup;`);

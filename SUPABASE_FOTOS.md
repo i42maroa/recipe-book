@@ -4,11 +4,11 @@ La aplicación guarda los archivos en Supabase Storage y sus rutas y posiciones 
 
 ## Aplicar la consulta
 
-En el panel de Supabase, abre **SQL Editor → New query**, pega y ejecuta el contenido de [`supabase/migrations/20261016000100_recipe_photos.sql`](supabase/migrations/20261016000100_recipe_photos.sql). La consulta crea la tabla, el bucket público `recipe-photos` y las políticas de acceso que necesita la aplicación.
+En el panel de Supabase, abre **SQL Editor → New query**, pega y ejecuta el contenido de [`supabase/history/20261016000100_recipe_photos.sql`](supabase/history/20261016000100_recipe_photos.sql). La consulta crea la tabla, el bucket público `recipe-photos` y las políticas de acceso que necesita la aplicación.
 
-Después, aplica [20261018000100_editor_access.sql](supabase/migrations/20261018000100_editor_access.sql) para sustituir los permisos anónimos antiguos. El orden completo está en [SUPABASE.md](SUPABASE.md). No vuelvas a aplicar la migración antigua de fotos por separado después de la de seguridad.
+Después, aplica [20261018000100_editor_access.sql](supabase/history/20261018000100_editor_access.sql) para sustituir los permisos anónimos antiguos. El orden completo está en [SUPABASE.md](SUPABASE.md). No vuelvas a aplicar la migración antigua de fotos por separado después de la de seguridad.
 
-Para la versión actual, aplica también [20261020000300_atomic_recipe_photos.sql](supabase/migrations/20261020000300_atomic_recipe_photos.sql), después de las migraciones anteriores y antes de desplegar el frontend. Añade sincronización transaccional de metadatos, borrado de recetas sin eliminar antes sus archivos y una cola de limpieza privada para editores. Un fallo de Storage deja la limpieza pendiente para otra modificación de fotos o borrado de receta; no elimina fotos de una receta cuyo borrado haya fallado. Detalles y pruebas: [OPTIMIZACION.md](OPTIMIZACION.md).
+Para la versión actual, aplica también [20261020000300_atomic_recipe_photos.sql](supabase/history/20261020000300_atomic_recipe_photos.sql), después de las migraciones anteriores y antes de desplegar el frontend. Añade sincronización transaccional de metadatos, borrado de recetas sin eliminar antes sus archivos y una cola de limpieza privada para editores. Un fallo de Storage deja la limpieza pendiente para otra modificación de fotos o borrado de receta; no elimina fotos de una receta cuyo borrado haya fallado. Detalles y pruebas: [OPTIMIZACION.md](OPTIMIZACION.md).
 
 ## Acceso público
 
@@ -16,7 +16,7 @@ El bucket sirve las imágenes públicamente. Subir, sustituir o eliminar fotos r
 
 ## Error 404 en `sync_recipe_photos`
 
-La versión actual necesita la función de [20261020000300_atomic_recipe_photos.sql](supabase/migrations/20261020000300_atomic_recipe_photos.sql). Si PostgREST devuelve `PGRST202` al llamarla, la migración puede faltar en el proyecto al que apunta el frontend o su caché de esquema puede no estar actualizada.
+La versión actual necesita la función de [20261020000300_atomic_recipe_photos.sql](supabase/history/20261020000300_atomic_recipe_photos.sql). Si PostgREST devuelve `PGRST202` al llamarla, la migración puede faltar en el proyecto al que apunta el frontend o su caché de esquema puede no estar actualizada.
 
 En el proyecto correspondiente de Supabase, ejecuta el archivo completo desde **SQL Editor**. Para comprobar si ya está aplicada, consulta:
 

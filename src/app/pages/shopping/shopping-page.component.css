@@ -40,9 +40,6 @@ li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var
 .quantity-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 55%; min-width: 0; }
 .quantity-controls .quantity-button { max-width: 100%; }
 .unit-quantity { min-width: 48px; font-variant-numeric: tabular-nums; }
-.quantity-help { margin-top: 14px; }
-.purchase-destination { display: grid; gap: 8px; margin-top: 20px; font-size: 13px; }
-.purchase-destination select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-text); font: inherit; }
 .remove-ingredient { width: 44px; padding: 12px; border: 0; background: transparent; }
 .remove-ingredient:hover:not(:disabled) { background: var(--color-danger-soft); color: var(--color-danger); }
 .save-actions { margin-top: 20px; flex-wrap: wrap; justify-content: flex-end; }
@@ -50,10 +47,6 @@ li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var
 .notice { margin-top: 20px; padding: 16px; border-radius: 8px; background: var(--color-warning-soft); }
 .notice p { margin-bottom: 10px; }
 .manual-share { margin-top: 24px; }
-.replacement-dialog { box-sizing: border-box; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; overflow: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-dialog); }
-.replacement-dialog::backdrop { background: var(--overlay); }
-.replacement-dialog h2 { margin-bottom: 14px; }
-.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 textarea { box-sizing: border-box; display: block; width: 100%; margin: 12px 0; padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font: 13px/1.5 var(--font-sans); resize: vertical; }
 @media (max-width: 1024px) { .add-button { display: none; } .shopping-page { padding-bottom: calc(100px + env(safe-area-inset-bottom)); } }
 @media (max-width: 760px) { .shopping-page { padding: 28px 17px calc(100px + env(safe-area-inset-bottom)); } .page-heading { align-items: flex-start; flex-direction: column; } .add-panel, .shopping-list { padding: 16px; } .add-dialog { padding: 16px; } .list-heading { align-items: flex-start; flex-direction: column; } .save-actions { align-items: stretch; flex-direction: column; } }

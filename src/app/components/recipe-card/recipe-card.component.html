@@ -1,12 +1,4 @@
-<article class="recipe-card" [class.compact]="compact()" [class.is-disabled]="disabled()" [class.is-static]="!interactive()" [attr.role]="interactive() ? 'button' : null" [attr.aria-disabled]="interactive() && disabled() ? 'true' : null" [attr.tabindex]="interactive() ? (disabled() ? -1 : 0) : null" (click)="selectCard($event)" (keydown.enter)="selectCard($event)" (keydown.space)="selectCard($event)">
-  @if (compact()) {
-    <span class="recipe-title">{{ recipe().name }}</span>
-    <span class="meal-label">{{ recipe().mealTypes.join(' · ') || 'Sin tipo de plato' }}</span>
-    <span class="compact-meta">
-      <span class="compact-servings"><app-icon class="meta-icon" name="person" />{{ recipe().servings ?? '—' }} {{ recipe().servings === 1 ? 'comensal' : 'comensales' }}</span>
-      <span class="recipe-ingredient-count">{{ recipe().ingredientCount }} {{ recipe().ingredientCount === 1 ? 'ingrediente' : 'ingredientes' }}</span>
-    </span>
-  } @else {
+<article class="recipe-card" [class.is-disabled]="disabled()" [class.is-static]="!interactive()" [attr.role]="interactive() ? 'button' : null" [attr.aria-disabled]="interactive() && disabled() ? 'true' : null" [attr.tabindex]="interactive() ? (disabled() ? -1 : 0) : null" (click)="selectCard($event)" (keydown.enter)="selectCard($event)" (keydown.space)="selectCard($event)">
   @if (showPhoto()) {
   <span [class]="'recipe-photo ' + photoClass()" [class.has-photo]="!!currentPhoto()">
     @if (currentPhoto(); as photo) {
@@ -36,16 +28,9 @@
     <span class="recipe-title">{{ recipe().name }}</span>
     <span class="recipe-ingredient-count">{{ recipe().ingredientCount }} {{ recipe().ingredientCount === 1 ? 'ingrediente' : 'ingredientes' }}</span>
     @if (matchedIngredients().length) {
-      <span class="matched-ingredients" role="group" [attr.aria-label]="inventoryIngredientIds() === null ? 'Ingredientes que coinciden con el filtro' : 'Ingredientes en el inventario'">
+      <span class="matched-ingredients" role="group" aria-label="Ingredientes que coinciden con el filtro">
         @for (ingredient of matchedIngredients(); track ingredient.id) {
           <app-ingredient-tag class="card-tag" [name]="ingredient.name" />
-        }
-      </span>
-    }
-    @if (missingIngredients().length) {
-      <span class="matched-ingredients" role="group" aria-label="Ingredientes que faltan en el inventario">
-        @for (ingredient of missingIngredients(); track ingredient.id) {
-          <app-ingredient-tag class="card-tag missing-tag" [name]="ingredient.name" [title]="ingredient.name + ': falta en el inventario'" />
         }
       </span>
     }
@@ -57,6 +42,5 @@
       @if (recipe().rating) { <span class="rating"><app-icon class="rating-icon" name="star" /> {{ recipe().rating }}</span> }
     </span>
   </div>
-  }
 </article>
 

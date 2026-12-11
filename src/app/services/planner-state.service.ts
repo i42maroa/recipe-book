@@ -73,8 +73,13 @@ export class PlannerStateService {
     if (!this.syncOwner()) return;
     this.cards.delete(card.id); this.summaries.delete(card.id);
     this.cards.set(card.id, { value: structuredClone(card), expires: Date.now() + TTL });
-    this.summaries.set(card.id, { value: structuredClone(card), expires: Date.now() + TTL });
+    this.summaries.set(card.id, { value: this.summary(card), expires: Date.now() + TTL });
     this.trimMetadata();
+  }
+
+  private summary(card: RecipeCard): RecipeSummary {
+    return { id: card.id, name: card.name, servings: card.servings, mealTypes: [...card.mealTypes],
+      pending: card.pending, hasAlternatives: card.hasAlternatives };
   }
 
   async recipeData(ids: string[], full: boolean, signal: AbortSignal): Promise<{ cards: Record<string, RecipeCard>; summaries: Record<string, RecipeSummary> }> {
@@ -100,8 +105,8 @@ export class PlannerStateService {
     const cards: Record<string, RecipeCard> = {};
     const summaries: Record<string, RecipeSummary> = {};
     for (const id of unique) {
-      const card = this.cards.get(id)?.value;
-      const summary = full ? card : this.summaries.get(id)?.value;
+      const card = full ? this.cards.get(id)?.value : undefined;
+      const summary = full && card ? this.summary(card) : this.summaries.get(id)?.value;
       if (card) cards[id] = structuredClone(card);
       if (summary) summaries[id] = structuredClone(summary);
     }

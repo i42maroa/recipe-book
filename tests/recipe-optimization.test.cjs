@@ -52,19 +52,20 @@ test('an ingredient unused by any recipe returns an empty related list',async()=
   const {state,service}=ingredientUsageSetup();assert.deepEqual(Array.from(await service.getForIngredient(id)),[]);assert.equal(state.calls.length,1);
 });
 
-test('unfiltered catalogue pages include all ingredient names for stock comparison in the same request', async () => {
+test('unfiltered catalogue pages load counts without downloading ingredient or alternative names', async () => {
   let requests = 0;
   const builder = {
     select(columns) {
-      assert.ok(columns.includes('matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))'));
+      assert.ok(columns.includes('recipe_ingredients!recipe_ingredients_recipe_id_fkey(count)'));
+      assert.ok(columns.includes('alternative_count:recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)'));
+      assert.ok(!columns.includes('matched_ingredients'));
+      assert.ok(!columns.includes('alternative_ingredient_id'));
+      assert.ok(!/\bingredients!/.test(columns));
       assert.ok(!columns.includes('recipe_steps'));
       return this;
     },
     order() { return this; }, range() { return this; }, returns() { return this; },
-    then(resolve) { resolve({ data: [{ id: 'recipe', recipe_ingredients: [{ count: 2 }], matched_ingredients: [
-      { ingredient_id: 'rice', ingredients: { name: 'Arroz' } },
-      { ingredient_id: 'salt', ingredients: { name: 'Sal' } },
-    ] }], count: 1, error: null }); },
+    then(resolve) { resolve({ data: [{ id: 'recipe', recipe_ingredients: [{ count: 2 }], alternative_count: [{ count: 3 }] }], count: 1, error: null }); },
   };
   const client = { from() { requests++; return builder; }, rpc() { assert.fail('No ingredient filter was requested'); } };
   const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
@@ -75,8 +76,46 @@ test('unfiltered catalogue pages include all ingredient names for stock comparis
   const page = await service.getBatch(filters);
   assert.equal(requests, 1);
   assert.equal(page.items[0].ingredientCount, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(page.items[0].ingredients)), [{ id: 'rice', name: 'Arroz' }, { id: 'salt', name: 'Sal' }]);
+  assert.equal(page.items[0].hasAlternatives, true);
   assert.equal(page.items[0].matchedIngredients.length, 0);
+});
+
+test('planning cards retain photos and alternative availability using aggregate queries', async () => {
+  const selections = [];
+  const query = { select(value) { selections.push(value); return this; }, in() { return this; }, returns() { return this; },
+    then(resolve) { resolve({ data: [{ id, recipe_ingredients: [{ count: 2 }], alternative_count: [{ count: 0 }], recipe_photos: [] },
+      { id: 'other', recipe_ingredients: [{ count: 5 }], alternative_count: [{ count: 2 }], recipe_photos: [{ id: photo.id, storage_path: photo.storagePath, position: 1, alt_text: photo.altText }] }], error: null }); } };
+  const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}),
+    '../../environments/environment': { environment: { supabaseUrl: 'test' } },
+  });
+  const client = { from: () => query };
+  const service = new RecipeService({ configured: true, requireClient: () => client }, {}, { publicUrl: path => 'https://storage/' + path });
+  const cards = await service.getCardsByIds([id, 'other']);
+  assert.deepEqual(Array.from(cards, card => card.hasAlternatives), [false, true]);
+  assert.equal(cards[1].photos[0].url, 'https://storage/' + photo.storagePath);
+  assert.equal(selections.length, 1);
+  assert.ok(selections[0].includes('alternative_count:'));
+  for (const field of ['matched_ingredients', 'alternative_ingredient_id', 'amount_value']) assert.ok(!selections[0].includes(field));
+  assert.ok(!/\bingredients!/.test(selections[0]));
+});
+
+test('ingredient searches still display matches against recipe alternatives', async () => {
+  const queries = [];
+  const query = { select(value) { queries.push(value); return this; }, returns() { return this; }, range() { return this; },
+    then(resolve) { resolve({ data: [{ id, recipe_ingredients: [{ count: 2 }], matched_ingredients: [{ ingredient_id: 'milk', ingredients: { name: 'Leche' } }],
+      recipe_ingredient_alternatives: [{ alternative_ingredient_id: 'oat', ingredients: { name: 'Avena' } }] }], count: 1, error: null }); } };
+  const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}),
+    '../../environments/environment': { environment: { supabaseUrl: 'test' } },
+  });
+  const service = new RecipeService({ configured: true, requireClient: () => ({ rpc: () => query }) }, {}, {});
+  const page = await service.getBatch({ ...filters, ingredientIds: ['oat'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(page.items[0].matchedIngredients)), [{ id: 'oat', name: 'Avena' }]);
+  assert.equal(page.items[0].hasAlternatives, true);
+  assert.ok(queries[0].includes('ingredients!recipe_ingredients_ingredient_id_fkey(name)'));
+  assert.ok(queries[0].includes('ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name)'));
+  assert.ok(!queries[0].includes('alternative_count:'));
 });
 
 test('ingredient search preserves server ranking, pagination, other filters and cancellation', async () => {
@@ -125,27 +164,12 @@ test('ingredient search preserves server ranking, pagination, other filters and 
     { count: 7, matches: [{ id: 'tomato', name: 'Tomate' }] },
     { count: 5, matches: [{ id: 'tomato', name: 'Tomate' }, { id: 'lettuce', name: 'Lechuga' }] },
   ]);
-  assert.deepEqual(JSON.parse(JSON.stringify(batch.items.map(card => card.ingredients))), [
-    [{ id: 'tomato', name: 'Tomate' }, { id: 'rice', name: 'Arroz' }],
-    [{ id: 'tomato', name: 'Tomate' }, { id: 'lettuce', name: 'Lechuga' }, { id: 'salt', name: 'Sal' }],
-  ]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['rpc', 'search_recipes_by_ingredients', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating' }, { count: 'exact' }],
     ['ilike', 'name', '%100\\%%'], ['eq', 'pending', true], ['contains', 'meal_types', ['Plato']], ['eq', 'difficulty', 'Fácil'], ['range', 20, 29],
   ]);
 });
 const clone = (value) => JSON.parse(JSON.stringify(value));
-
-test('inventory all-ingredient searches use the dedicated server RPC with exact pagination and cancellation',async()=>{
-  const calls=[];const signal=new AbortController().signal;
-  const query={select(){return this;},returns(){return this;},range(...args){calls.push(['range',...args]);return this;},
-    abortSignal(value){assert.equal(value,signal);return this;},then(resolve){resolve({data:[],count:0,error:null});}};
-  const client={rpc(...args){calls.push(args);return query;},from(){assert.fail('Filter all ingredients before paging');}};
-  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{'../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}), '../../environments/environment':{environment:{supabaseUrl:'test'}}});
-  const service=new RecipeService({configured:true,requireClient:()=>client},{},{});
-  await service.getBatch({...filters,ingredientIds:['a','b','a'],ingredientMatch:'all'},20,10,signal);
-  assert.deepEqual(clone(calls),[['search_recipes_with_all_ingredients',{p_ingredient_ids:['a','b'],p_sort:'recent'},{count:'exact'}],['range',20,29]]);
-});
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
 const { LoadingService } = loadService('src/app/services/loading.service.ts', {});

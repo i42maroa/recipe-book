@@ -5,8 +5,6 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { distinctUntilChanged } from 'rxjs';
 import { MEAL_SLOTS, MealSlot, PortionMode, RecipeSummary, ScheduledMeal, ScheduledRecipeAddition } from '../../models/scheduled-meal.model';
 import { AuthService } from '../../services/auth.service';
-import { IngredientService } from '../../services/ingredient.service';
-import { InventoryService } from '../../services/inventory.service';
 import { Recipe, RecipeIngredientChoices } from '../../models/recipe.model';
 import { RecipeAlternativesDialogComponent } from '../recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { lockDialogScroll } from '../../utils/dialog-scroll.utils';
@@ -32,22 +30,7 @@ export class RecipePlanningDialogComponent {
   readonly saved = output<ScheduledRecipeAddition>();
   private readonly planning = inject(ScheduledMealService);
   private readonly auth = inject(AuthService);
-  readonly ingredients = inject(IngredientService);
-  readonly inventory = inject(InventoryService);
-  private readonly ingredientCatalog = toSignal(this.ingredients.ingredients$, { initialValue: [] });
-  readonly previewCard = computed<RecipeCard>(() => {
-    const recipe = this.recipe();
-    const ingredients = new Map(this.ingredientCatalog().map(ingredient => [ingredient.id.toLowerCase(), ingredient]));
-    return { ...recipe, ingredientCount: recipe.ingredientIds.length,
-      ingredients: recipe.ingredientIds.flatMap(id => {
-        const ingredient = ingredients.get(id.toLowerCase());
-        const alternatives = (recipe.ingredientAlternatives?.[id] ?? []).flatMap(option => {
-          const alternative = ingredients.get(option.ingredientId.toLowerCase()); return alternative ? [{ id: alternative.id, name: alternative.name }] : [];
-        });
-        return ingredient ? [{ id: ingredient.id, name: ingredient.name, ...(alternatives.length ? { alternatives } : {}) }] : [];
-      }),
-    };
-  });
+  readonly previewCard = computed<RecipeCard>(() => ({ ...this.recipe(), ingredientCount: this.recipe().ingredientIds.length }));
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
@@ -106,15 +89,7 @@ export class RecipePlanningDialogComponent {
     });
     this.date.valueChanges.pipe(distinctUntilChanged(), takeUntilDestroyed())
       .subscribe(() => { this.slot.setValue(''); void this.loadDay(); });
-    this.loadInventory();
-    this.loadIngredients();
   }
-
-  loadInventory(): void {
-    if (this.active()) void this.inventory.load(!!this.inventory.error() && !this.inventory.dirty()).catch(() => undefined);
-  }
-
-  loadIngredients(): void { void this.ingredients.ensureLoaded().catch(() => undefined); }
 
   private active(controller?: AbortController): boolean {
     return !this.destroyRef.destroyed && this.auth.canEdit() && this.auth.user()?.id === this.owner
@@ -164,7 +139,7 @@ export class RecipePlanningDialogComponent {
     event.preventDefault();
     this.servings.markAsTouched(); this.date.markAsTouched(); this.slot.markAsTouched();
     const slot = this.slot.value;
-    if (!slot || !this.canAdd()) return;
+    if (!slot || !this.active() || !this.canAdd()) return;
     this.saving.set(true); this.saveError.set('');
     try {
       const result = await this.planning.addRecipe(this.date.value, slot, this.effectiveServings()!, this.recipe().id,

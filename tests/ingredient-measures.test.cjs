@@ -2,10 +2,6 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadService } = require('./helpers/load-service.cjs');
 const measures = loadService('src/app/utils/ingredient-measures.utils.ts', {});
-const groups = loadService('src/app/utils/inventory-groups.utils.ts', {}, {}, {
-  '../models/recipe.model': { INGREDIENT_CATEGORIES: [] },
-  './ingredient-measures.utils': measures,
-});
 const tomato = { id: 'tomato', category: 'Verdura', baseUnit: 'g', unitQuantity: 150 };
 const milk = { category: 'Liquidos', baseUnit: 'ml', unitQuantity: 1000 };
 const spice = { category: 'Especia', baseUnit: 'g', unitQuantity: null };
@@ -50,19 +46,6 @@ test('historical quantities can remain unchanged or decrease without configuring
   assert.equal(measures.allowedIngredientAmount({...old,value:1},unconfigured,old),true);
   assert.equal(measures.allowedIngredientAmount({...old,value:4},unconfigured,old),false);
   assert.equal(measures.allowedIngredientAmount({kind:'glass'},milk,{kind:'glass'}),true);
-});
-
-test('inventory totals sum by measure while all dated lots remain independent', () => {
-  const items = [
-    {id:'a',amount:{kind:'specific',value:1,unit:'pieza',baseUnit:'g',unitQuantity:150}},
-    {id:'b',amount:{kind:'specific',value:2,unit:'pieza',baseUnit:'g',unitQuantity:200}},
-    {id:'c',amount:{kind:'specific',value:200,unit:'g'}},
-    {id:'d',amount:{kind:'specific',value:300,unit:'g'}},
-  ];
-  const original = JSON.stringify(items);
-  assert.equal(groups.inventoryGroupTotal(items),'3 unidades + 500 g');
-  assert.equal(JSON.stringify(items),original);
-  assert.equal(groups.inventoryGroupTotal([{recipeId:'r',servings:2},{recipeId:'r',servings:3}]),'5 raciones');
 });
 
 test('measure form requires a base and a positive content only when units are enabled', async () => {

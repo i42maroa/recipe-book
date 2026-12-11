@@ -25,8 +25,8 @@ before(async () => {
     create table public.recipes(id uuid primary key, name text, pending boolean default true);
     grant select,update on public.recipes to authenticated;
     create table public.meal_plans(id uuid, owner_id uuid, start_date date,end_date date,kind text,servings integer,entries jsonb,updated_at timestamptz);`);
-  await db.exec(fs.readFileSync('supabase/migrations/20261020000100_daily_meals.sql', 'utf8'));
-  await db.exec(fs.readFileSync('supabase/migrations/20261026000300_add_scheduled_recipe.sql', 'utf8'));
+  await db.exec(fs.readFileSync('supabase/history/20261020000100_daily_meals.sql', 'utf8'));
+  await db.exec(fs.readFileSync('supabase/history/20261026000300_add_scheduled_recipe.sql', 'utf8'));
 });
 beforeEach(async () => {
   await db.exec(`reset role; truncate public.scheduled_meals,public.recipes; set test.editor='true'; set request.jwt.claim.sub='${owner}';`);

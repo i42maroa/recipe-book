@@ -26,7 +26,7 @@ test('recipe alternatives persist independently and planning uses only the chose
       '20261027000100_inventory_places', '20261027000200_ingredient_measures', '20261027000300_inventory_empty_amounts',
       '20261027000400_inventory_planning', '20261027000500_inventory_ingredient_search', '20261027000600_shopping_quantities_purchase',
       '20261124000100_mcp_recipe_updates', '20261201000300_recipe_ingredient_roles', '20261201000400_recipe_ingredient_alternatives'];
-    for (const migration of migrations) await db.exec(fs.readFileSync(`supabase/migrations/${migration}.sql`, 'utf8').replace('create extension if not exists pgcrypto;', ''));
+    for (const migration of migrations) await db.exec(fs.readFileSync(`supabase/history/${migration}.sql`, 'utf8').replace('create extension if not exists pgcrypto;', ''));
     await db.exec(`do $$ declare tab text; begin foreach tab in array array['recipes','ingredients','recipe_ingredients','ingredient_components','recipe_steps','cuisine_types','recipe_cuisine_types'] loop
       execute format('drop policy anon_all on public.%I',tab);
       execute format('grant select on public.%I to anon,authenticated',tab);
@@ -45,7 +45,7 @@ test('recipe alternatives persist independently and planning uses only the chose
     const shopping = async () => (await db.query('select source,id,amount,factor from public.shopping_plan_amounts($1,$1) order by source', [date])).rows;
     await save();
     await db.exec('reset role');
-    await db.exec(fs.readFileSync('supabase/migrations/20261204000100_recipe_tools.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/history/20261204000100_recipe_tools.sql', 'utf8'));
     await db.exec('set role authenticated');
     const tools = async () => (await db.query('select tools from public.recipes where id=$1', [rid])).rows[0].tools;
     await t.test('existing recipes have no tools and atomic saves persist or clear multiple tools', async () => {
@@ -62,7 +62,7 @@ test('recipe alternatives persist independently and planning uses only the chose
       await save({ ...base, tools: ['Olla a presión'] }); assert.deepEqual(await tools(), ['Olla a presión']);
     });
     await db.exec('reset role');
-    await db.exec(fs.readFileSync('supabase/migrations/20261204000200_recipe_tools_catalog.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/history/20261204000200_recipe_tools_catalog.sql', 'utf8'));
     await db.exec('set role authenticated');
     await t.test('the reduced tools catalog migrates existing pots and accepts exactly the four requested tools', async () => {
       assert.deepEqual(await tools(), ['Olla']);

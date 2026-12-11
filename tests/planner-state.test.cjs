@@ -48,6 +48,22 @@ test('returning from a recipe reuses cards and summaries without sharing mutable
   assert.equal(state.reads, 2);
 });
 
+test('summary-only planning reads avoid copying photos and retain alternative availability', async () => {
+  const { service, state } = setup();
+  const rich = { ...card, hasAlternatives: true, photos: [{ url: 'https://example.test/photo.webp' }], tools: ['Olla'], matchedIngredients: [{ id: 'rice', name: 'Arroz' }] };
+  service.rememberCard(rich);
+  const result = await service.recipeData([card.id], false, new AbortController().signal);
+  assert.deepEqual(Object.keys(result.cards), []);
+  assert.deepEqual(Object.keys(result.summaries[card.id]).sort(), ['hasAlternatives', 'id', 'mealTypes', 'name', 'pending', 'servings']);
+  assert.equal(result.summaries[card.id].hasAlternatives, true);
+  assert.equal(state.reads, 0);
+  result.summaries[card.id].mealTypes.push('Postre');
+  const full = await service.recipeData([card.id], true, new AbortController().signal);
+  assert.deepEqual(Array.from(full.summaries[card.id].mealTypes), ['Plato']);
+  assert.equal(full.cards[card.id].photos[0].url, rich.photos[0].url);
+  assert.equal('photos' in full.summaries[card.id], false);
+});
+
 test('recipe edits invalidate metadata and selector pages, but preserve selected filters', async () => {
   const { state, changes, service } = setup();
   service.pickerFilters = { ...filters, search: 'arroz' };

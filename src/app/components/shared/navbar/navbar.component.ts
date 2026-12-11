@@ -9,7 +9,6 @@ import { IngredientService } from '../../../services/ingredient.service';
 import { NotificationService } from '../../../services/notification.service';
 import { RecipeService } from '../../../services/recipe.service';
 import { RecipeDetailActionsService } from '../../../services/recipe-detail-actions.service';
-import { InventoryNavigationAction, InventoryNavigationService } from '../../../services/inventory-navigation.service';
 import { IconComponent } from '../icon/icon.component';
 import { UserSessionComponent } from '../user-session/user-session.component';
 
@@ -25,7 +24,6 @@ type Detail = { kind: 'recipe'; item: Recipe } | { kind: 'ingredient'; item: Ing
 export class NavbarComponent {
   readonly auth = inject(AuthService);
   readonly recipeActions = inject(RecipeDetailActionsService);
-  readonly inventoryNavigation = inject(InventoryNavigationService);
   private readonly router = inject(Router);
   private readonly recipes = inject(RecipeService);
   private readonly ingredients = inject(IngredientService);
@@ -38,10 +36,6 @@ export class NavbarComponent {
   readonly isPlannerPage = toSignal(this.router.events.pipe(
     filter(event => event instanceof NavigationEnd), startWith(null),
     map(() => ['planner', 'planner/day', 'planner/week'].includes(this.router.parseUrl(this.router.url).root.children['primary']?.segments.map(segment => segment.path).join('/') ?? '')),
-  ), { initialValue: false });
-  readonly isInventoryPage = toSignal(this.router.events.pipe(
-    filter(event => event instanceof NavigationEnd), startWith(null),
-    map(() => this.router.parseUrl(this.router.url).root.children['primary']?.segments.map(segment => segment.path).join('/') === 'inventory'),
   ), { initialValue: false });
   readonly detail = toSignal(combineLatest([
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd), startWith(null)),
@@ -104,12 +98,6 @@ export class NavbarComponent {
     if (!this.auth.canEdit() || this.deleting() || this.recipeActions.busy() || this.recipeActions.recipeId() !== recipe.id) return;
     this.closeMenu(true);
     this.recipeActions.requestPlanning(recipe.id);
-  }
-
-  inventoryAction(action: InventoryNavigationAction): void {
-    if (!this.auth.canEdit() || !this.isInventoryPage() || this.inventoryNavigation.blocked()) return;
-    this.closeMenu(true);
-    this.inventoryNavigation.request(action);
   }
 
   async remove(detail: Detail): Promise<void> {

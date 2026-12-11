@@ -1,6 +1,5 @@
-import { Ingredient, RecipeIngredientAmount } from '../models/recipe.model';
+import { RecipeIngredientAmount } from '../models/recipe.model';
 import { ShoppingItem, ShoppingRequirementRow } from '../models/shopping-list.model';
-import { InventoryPlace } from '../models/inventory.model';
 import { ingredientAmountLabel, positiveQuantity, SPICE_SPOON_GRAMS, validIngredientAmount } from './ingredient-measures.utils';
 
 const round = (value: number): number => Number(value.toPrecision(12));
@@ -43,39 +42,6 @@ export function shoppingRequirements(rows: ShoppingRequirementRow[]): ShoppingIt
   return [...items.values()].map(item => ({ ...item, amounts: combineShoppingAmounts(item.amounts!) }));
 }
 
-function metric(amount: RecipeIngredientAmount, ingredient?: Ingredient): { unit: string; value: number } | null {
-  if (amount.kind === 'glass' || !validIngredientAmount(amount)) return null;
-  if (amount.kind === 'spoon') return ingredient?.category === 'Especia' ? { unit: 'g', value: (amount.value ?? 1) * SPICE_SPOON_GRAMS } : null;
-  const equivalent = amount.unitQuantity ?? ingredient?.unitQuantity;
-  return amount.unit === 'pieza' && positiveQuantity(equivalent)
-    ? { unit: amount.baseUnit ?? ingredient?.baseUnit ?? (ingredient?.category === 'Liquidos' ? 'ml' : 'g'), value: round(amount.value! * equivalent) }
-    : { unit: amount.unit, value: amount.value! };
-}
-
-/** Each stock quantity is consumed from this calculation only, never from inventory. */
-export function subtractShoppingStock(items: ShoppingItem[], places: InventoryPlace[], ingredients: Ingredient[]): ShoppingItem[] {
-  const catalog = new Map(ingredients.map(ingredient => [ingredient.id.toLowerCase(), ingredient]));
-  const available = new Map<string, number>();
-  for (const place of places) for (const lot of place.items) {
-    if (!lot.ingredientId || lot.recipeId || !lot.amount) continue;
-    const id = lot.ingredientId.toLowerCase(); const measured = metric(lot.amount, catalog.get(id));
-    if (measured) { const key = `${id}:${measured.unit}`; available.set(key, round((available.get(key) ?? 0) + measured.value)); }
-  }
-  return items.flatMap(item => {
-    const ingredient = catalog.get(item.id.toLowerCase());
-    const amounts = (item.amounts ?? []).flatMap(amount => {
-      const measured = metric(amount, ingredient); if (!measured) return [amount];
-      const key = `${item.id.toLowerCase()}:${measured.unit}`; const held = available.get(key) ?? 0;
-      if (held <= 0) return [amount];
-      const used = Math.min(held, measured.value); available.set(key, round(held - used));
-      const missing = round(measured.value - used);
-      if (missing <= Math.max(measured.value, held) * 1e-12) return [];
-      return [{ kind: 'specific' as const, unit: measured.unit as 'g' | 'ml' | 'pieza', value: missing }];
-    });
-    return amounts.length || shoppingUnknownCount(item) ? [{ ...structuredClone(item), amounts: combineShoppingAmounts(amounts) }] : [];
-  });
-}
-
 export function shoppingUnknownCount(item: ShoppingItem): number { return item.unquantified ?? (item.amounts?.length ? 0 : 1); }
 export function shoppingDefaultQuantity(item: ShoppingItem): ShoppingItem {
   if (item.amounts?.length && !shoppingUnknownCount(item)) return item;
@@ -86,7 +52,4 @@ export function shoppingQuantityLabel(item: ShoppingItem): string {
   const parts = (item.amounts ?? []).map(amount => ingredientAmountLabel(amount, true)).filter(Boolean);
   if (shoppingUnknownCount(item)) parts.push('Cantidad por indicar');
   return parts.join(' + ') || 'Cantidad por indicar';
-}
-export function shoppingPurchaseReady(items: ShoppingItem[]): boolean {
-  return items.length > 0 && items.map(shoppingDefaultQuantity).every(item => !!item.amounts?.length && item.amounts.every(amount => amount.kind !== 'glass' && validIngredientAmount(amount)));
 }
