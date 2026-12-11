@@ -19,7 +19,7 @@ function setup(){
     state.calls.push({query:plain(query),offset,signal});const rows=structuredClone(state.rows),fail=state.fail,hold=state.hold;
     if(hold)await hold;if(fail)throw Error('Offline');return {items:rows,offset,total:rows.length};
   }};
-  const injections={RecipeService:recipes,InventoryService:{ingredientIds:()=>null},PlannerStateService:recipeState,DestroyRef:destroy,DOCUMENT:{activeElement:null}};
+  const injections={RecipeService:recipes,PlannerStateService:recipeState,DestroyRef:destroy,DOCUMENT:{activeElement:null}};
   const input=value=>{const read=()=>value;read.set=next=>{value=next;};return read;};input.required=()=>input('');
   const core={...angular,Component:()=>value=>value,input,output:()=>({emit:value=>state.outputs.push(value)}),
     viewChild:()=>()=>undefined,afterNextRender(){},inject:token=>injections[token],DestroyRef:'DestroyRef'};
@@ -29,38 +29,13 @@ function setup(){
   return {component,state,recipeState};
 }
 
-test('ingredient recipes start selected while the inventory entry selector still starts in the recipe catalogue',async()=>{
-  const {component}=setup();component.ngOnInit();assert.equal(component.source(),'stock');assert.equal(component.stockOpened(),true);
-  component.purpose.set('inventory');component.ngOnInit();assert.equal(component.source(),'recipes');await settle();
+test('the catalogue loads immediately and selection emits only once while preventing duplicates', async()=>{
+  const {component,state}=setup();await settle();assert.equal(state.calls.length,1);
+  component.excludedRecipeIds.set([card.id.toUpperCase()]);component.select(card);assert.equal(state.outputs.length,0);
+  component.excludedRecipeIds.set([]);component.select(card);component.select(card);assert.deepEqual(state.outputs,[card]);
 });
-test('opening stock recipes retains an independent panel without changing catalogue filters',async()=>{
-  const {component,state}=setup();component.ngOnInit();await settle();state.calls=[];
-  component.chooseSource('recipes');component.chooseSource('stock');assert.equal(component.stockOpened(),true);
-  assert.equal(component.source(),'stock');assert.equal(component.status.value,'all');assert.equal(state.calls.length,0);
-});
-test('switching stock and catalogue sources preserves the general catalogue search',async()=>{
-  const {component}=setup();component.ngOnInit();component.chooseSource('recipes');component.search.setValue('Arroz');component.status.setValue('pending');
-  await wait(350);component.chooseSource('stock');component.chooseSource('recipes');
-  assert.equal(component.search.value,'Arroz');assert.equal(component.status.value,'pending');assert.equal(component.stockOpened(),true);
-});
-test('keyboard tabs follow the visible order with Recetas hechas last, wrap and support Home and End',async()=>{
-  const {component}=setup();const focused=[];
-  const event=key=>({key,preventDefault(){},currentTarget:{parentElement:{querySelector:selector=>({focus:()=>focused.push(selector)})}}});
-  assert.deepEqual(plain(component.sources.map(tab=>tab.id)),['stock','recipes','inventory']);
-  assert.equal(component.sources.at(-1).label,'Recetas hechas');
-  component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'recipes');
-  component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'inventory');
-  component.sourceKey(event('End'));assert.equal(component.source(),'inventory');
-  component.sourceKey(event('ArrowRight'));assert.equal(component.source(),'stock');
-  component.sourceKey(event('ArrowLeft'));assert.equal(component.source(),'inventory');
-  component.sourceKey(event('Home'));assert.equal(component.source(),'stock');assert.equal(focused.length,6);await settle();
-});
-test('prepared inventory selection preserves the exact source and prevents duplicate planning',async()=>{
-  const {component,state}=setup();await settle();const selection={recipe:card,inventory:{placeId:'place',itemId:'lot',placeName:'Casa',space:'freezer'}};
-  component.excludedRecipeIds.set([card.id.toUpperCase()]);component.selectInventory(selection);assert.equal(state.outputs.length,0);
-  component.excludedRecipeIds.set([]);component.selectInventory(selection);component.selectInventory(selection);assert.deepEqual(state.outputs,[selection]);
-});
-test('all-match recipe pages never reuse an any-match cache entry for the same ingredients',()=>{
-  const common={search:'',pending:'all',sort:'recent',mealType:'',difficulty:'',ingredientIds:['a','b']};
-  assert.notEqual(filters.recipeFilterKey(common),filters.recipeFilterKey({...common,ingredientMatch:'all'}));
+test('catalogue filters survive searches and incomplete searches clear stale results',async()=>{
+  const {component}=setup();await settle();component.search.setValue('Arroz');component.status.setValue('pending');await wait(350);
+  assert.equal(component.search.value,'Arroz');assert.equal(component.status.value,'pending');
+  component.search.setValue('A');assert.equal(component.results().length,0);assert.equal(component.loading(),false);
 });

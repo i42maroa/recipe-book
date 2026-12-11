@@ -88,6 +88,10 @@ export class CacheService {
     const data: { key: string; raw: string; expiresAt: number; writtenAt: number }[] = [];
     for (const [storageKey, raw] of entries) {
       const key = storageKey.slice(this.prefix.length);
+      // Remove preferences left by the retired inventory on the next visit.
+      if (key.startsWith('inventory-selection:') || key.startsWith('freezer-selection:')) {
+        this.remove(key); continue;
+      }
       // Includes Supabase session keys written before the kind field existed.
       if (key.startsWith('sb-')) continue;
       try {

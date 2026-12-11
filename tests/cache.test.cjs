@@ -4,6 +4,16 @@ const { createClient } = require('@supabase/supabase-js');
 const { loadService, memoryStorage } = require('./helpers/load-service.cjs');
 
 const ttl = 30 * 24 * 60 * 60 * 1000;
+test('opening the app removes retired inventory preferences and preserves other data and sessions', () => {
+  const storage = memoryStorage();
+  const entry = JSON.stringify({ version: 1, value: 'value', expiresAt: Date.now() + ttl });
+  for (const key of ['inventory-selection:v1:site:owner', 'freezer-selection:v1:site:owner', 'recipe:one', 'sb-session']) storage.setItem('laurel:cache:' + key, entry);
+  const { cache } = setup(storage);
+  assert.equal(storage.getItem('laurel:cache:inventory-selection:v1:site:owner'), null);
+  assert.equal(storage.getItem('laurel:cache:freezer-selection:v1:site:owner'), null);
+  assert.equal(cache.get('recipe:one'), 'value');
+  assert.equal(cache.get('sb-session'), 'value');
+});
 function setup(storage = memoryStorage()) {
   let now = Date.now();
   class Clock extends Date { static now() { return now; } }

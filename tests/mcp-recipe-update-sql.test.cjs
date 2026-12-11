@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { test } = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
-const read = name => fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8');
+const read = name => fs.readFileSync(`supabase/history/${name}.sql`, 'utf8');
 const rid = '11111111-1111-4111-8111-111111111111';
 const tomato = '22222222-2222-4222-8222-222222222222';
 const spice = '33333333-3333-4333-8333-333333333333';

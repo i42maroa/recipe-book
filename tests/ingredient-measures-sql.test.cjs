@@ -8,17 +8,10 @@ const tomato='aaaaaaaa-1111-4111-8111-111111111111';
 const milk='bbbbbbbb-1111-4111-8111-111111111111';
 const spice='cccccccc-1111-4111-8111-111111111111';
 const rid='dddddddd-1111-4111-8111-111111111111';
-const place='eeeeeeee-1111-4111-8111-111111111111';
-const itemId='ffffffff-1111-4111-8111-111111111111';
-const secondId='ffffffff-2222-4222-8222-222222222222';
-const read=name=>fs.readFileSync(`supabase/migrations/${name}.sql`,'utf8');
+const read=name=>fs.readFileSync(`supabase/history/${name}.sql`,'utf8');
 let db, migrated;
 const ingredient=(id,name,category,base='g',unit=null,components=[])=>db.query('select public.save_ingredient($1::uuid,$2,$3,$4::jsonb,$5,$6::numeric) as id',[id,name,category,JSON.stringify(components),base,unit]);
 const recipe=(amounts,id=rid)=>db.query('select public.save_recipe($1::uuid,$2::jsonb)',[id,JSON.stringify({name:'Receta',pending:false,ingredientIds:Object.keys(amounts),ingredientAmounts:amounts,steps:['Preparar'],cuisineTypes:['Casa']})]);
-const apply=changes=>db.query('select public.apply_inventory_changes($1::jsonb)',[JSON.stringify(changes)]);
-const stock=async()=> (await db.query('select public.get_inventory() as inventory')).rows[0].inventory;
-const lot=(before,after)=>({placeId:place,itemId:(after??before).id,before,after});
-const entry=amount=>({id:itemId,ingredientId:tomato,category:'Verdura',name:'Tomate',recipeId:null,servings:null,space:'pantry',amount,enteredOn:'2026-10-12',arrivedOn:'2026-10-12'});
 
 before(async()=>{
   db=new PGlite();
@@ -90,35 +83,6 @@ test('elaboration components use the same configuration and preserve their conve
   assert.equal((await db.query('select count(*)::int as n from public.ingredient_components')).rows[0].n,2);
 });
 
-test('historical glasses and units without equivalences remain editable and transferable in partial quantities',async()=>{
-  await ingredient(tomato,'Tomate','Verdura','g',null);
-  await db.exec('reset role');
-  await db.query('insert into public.recipes(id,name,pending) values($1,$2,false)',[rid,'Anterior']);
-  await db.query("insert into public.recipe_ingredients(recipe_id,ingredient_id,amount_kind,amount_value,amount_unit) values($1,$2,'specific',3,'pieza'),($1,$3,'glass',null,null)",[rid,tomato,milk]);
-  await db.query('insert into public.inventory_places(owner_id,id,name) values($1,$2,$3)',[owner,place,'Casa']);
-  const original=entry({kind:'specific',value:3,unit:'pieza'});
-  await db.query('insert into public.inventory_entries(owner_id,place_id,id,entry) values($1,$2,$3,$4::jsonb)',[owner,place,itemId,JSON.stringify(original)]);
-  await db.exec('set role authenticated');
-  await recipe({[tomato]:{kind:'specific',value:3,unit:'pieza'},[milk]:{kind:'glass'}});
-  const reduced={...original,amount:{...original.amount,value:2}};
-  const moved={...original,id:secondId,space:'freezer',arrivedOn:'2026-10-27',amount:{...original.amount,value:1}};
-  const changes=[lot(original,reduced),lot(null,moved)];
-  await apply(changes); await apply(changes);
-  assert.equal((await stock())[0].items.length,2);
-  assert.deepEqual((await stock())[0].items.map(row=>row.amount.value),[2,1]);
-  await assert.rejects(apply([lot(reduced,{...reduced,amount:{...reduced.amount,value:4}})]),e=>e.code==='22023');
-});
-
-test('inventory permits configured unit snapshots and mixed measures but atomically rejects wrong bases',async()=>{
-  await apply([{placeId:place,itemId:null,before:null,after:{name:'Casa'}}]);
-  const units=entry({kind:'specific',value:3,unit:'pieza',baseUnit:'g',unitQuantity:150});
-  const grams={...entry({kind:'specific',value:500,unit:'g'}),id:secondId,enteredOn:'2026-10-16',arrivedOn:'2026-10-16'};
-  await apply([lot(null,units),lot(null,grams)]);
-  assert.deepEqual((await stock())[0].items.map(row=>row.amount.value),[3,500]);
-  await assert.rejects(apply([lot(units,{...units,name:'Otro'}),lot(grams,{...grams,amount:{kind:'specific',value:500,unit:'ml'}})]),e=>e.code==='22023');
-  assert.equal((await stock())[0].items[0].name,'Tomate');
-});
-
 test('only authenticated editors can call the new saves and the old ingredient signature is retired',async()=>{
   await db.exec("set test.editor='false'");
   await assert.rejects(ingredient(tomato,'Tomate','Verdura','g',150),e=>e.code==='42501');
@@ -128,41 +92,4 @@ test('only authenticated editors can call the new saves and the old ingredient s
   await db.exec('set role anon');
   await assert.rejects(ingredient(tomato,'Tomate','Verdura','g',150),e=>e.code==='42501');
   await assert.rejects(recipe({[tomato]:{kind:'specific',value:1,unit:'g'}}),e=>e.code==='42501');
-});
-
-test('inventory stores fractional spice tablespoons and moves only the requested amount',async()=>{
-  await apply([{placeId:place,itemId:null,before:null,after:{name:'Casa'}}]);
-  const original={...entry({kind:'spoon',value:2}),ingredientId:spice,category:'Especia',name:'Pimienta'};
-  await apply([lot(null,original)]);
-  const reduced={...original,amount:{kind:'spoon',value:1.5}};
-  const moved={...original,id:secondId,space:'freezer',arrivedOn:'2026-10-27',amount:{kind:'spoon',value:0.5}};
-  await apply([lot(original,reduced),lot(null,moved)]);
-  assert.deepEqual((await stock())[0].items.map(row=>row.amount.value),[1.5,0.5]);
-  await assert.rejects(apply([lot(reduced,{...reduced,amount:{kind:'spoon',value:0}})]),e=>e.code==='22023');
-});
-
-test('legacy free-product tablespoons can decrease without permitting new tablespoon products',async()=>{
-  await db.exec('reset role');
-  await db.query('insert into public.inventory_places(owner_id,id,name) values($1,$2,$3)',[owner,place,'Casa']);
-  const original={...entry({kind:'spoon'}),ingredientId:null,category:null,name:'Producto anterior'};
-  await db.query('insert into public.inventory_entries(owner_id,place_id,id,entry) values($1,$2,$3,$4::jsonb)',[owner,place,itemId,JSON.stringify(original)]);
-  await db.exec('set role authenticated');
-  const reduced={...original,amount:{kind:'spoon',value:0.5}};
-  await apply([lot(original,reduced)]);
-  assert.equal((await stock())[0].items[0].amount.value,0.5);
-  await assert.rejects(apply([lot(null,{...original,id:secondId})]),e=>e.code==='22023');
-});
-
-test('mixed batches accept unquantified products and ingredients and can remove complete lots',async()=>{
-  await recipe({[tomato]:{kind:'specific',value:150,unit:'g'}});
-  await apply([{placeId:place,itemId:null,before:null,after:{name:'Casa'}}]);
-  const ingredientLot=entry(null);
-  const productLot={...entry(null),id:secondId,ingredientId:null,category:null,name:'Producto libre'};
-  const recipeLot={...productLot,id:'99999999-2222-4222-8222-222222222222',recipeId:rid,servings:4,name:'Receta preparada'};
-  await apply([lot(null,ingredientLot),lot(null,productLot),lot(null,recipeLot)]);
-  assert.equal((await stock())[0].items.length,3);
-  const renamed={...productLot,name:'Producto renombrado'};
-  await apply([lot(productLot,renamed)]);
-  await apply([lot(ingredientLot,null),lot(renamed,null),lot(recipeLot,null)]);
-  assert.deepEqual((await stock())[0].items,[]);
 });

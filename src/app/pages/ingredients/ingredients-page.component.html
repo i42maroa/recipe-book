@@ -8,7 +8,7 @@
   @if (auth.canEdit()) {
     <button class="floating-add-button" type="button" aria-label="Añadir ingrediente" title="Añadir ingrediente" (click)="forms.openForm('ingredient')"><app-icon name="plus" /></button>
   }
-  <app-filter-container class="pantry-tools" gap="10px">
+  <app-filter-container class="ingredient-tools" gap="10px">
     <app-search-filter placeholder="Busca un ingrediente…" ariaLabel="Buscar ingredientes" [formControl]="search"></app-search-filter>
     <app-select-filter label="Categoría" filterType="ingredient-category" [options]="categoryOptions" [formControl]="category"></app-select-filter>
     <span class="ingredient-total">@if (ingredientService.loading.isLoading('ingredients')) { <app-skeleton class="total-skeleton" /> } @else { {{ ingredientService.error() ? '—' : ((filteredIngredients$ | async)?.length ?? 0) }} ingredientes }</span>
@@ -20,7 +20,7 @@
     @for (group of [0, 1]; track group) {
       <section class="ingredient-category-group" aria-hidden="true">
         <div class="category-heading"><app-skeleton class="category-skeleton" variant="title" /></div>
-        <div class="pantry-grid">@for (placeholder of [0, 1, 2, 3]; track placeholder) { <app-skeleton variant="ingredient-card" /> }</div>
+        <div class="ingredient-grid">@for (placeholder of [0, 1, 2, 3]; track placeholder) { <app-skeleton variant="ingredient-card" /> }</div>
       </section>
     }
   } @else if (ingredientService.error()) {
@@ -32,7 +32,7 @@
           <h2>{{ categoryLabel(group.category) }}</h2>
           <span>{{ group.items.length }}</span>
         </div>
-        <div class="pantry-grid">
+        <div class="ingredient-grid">
           @for (ingredient of group.items; track ingredient.id) {
             <app-ingredient-card [ingredient]="ingredient" (selected)="openIngredient($event)" />
           }
@@ -47,5 +47,5 @@
   }
   </div>
 
-  <aside class="pantry-tip"><p>Los ingredientes que forman parte de una receta están protegidos y no se pueden eliminar.</p></aside>
+  <aside class="ingredient-tip"><p>Los ingredientes que forman parte de una receta están protegidos y no se pueden eliminar.</p></aside>
 </section>

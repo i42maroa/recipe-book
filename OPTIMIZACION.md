@@ -1,15 +1,23 @@
 # Optimización de carga y llamadas
 
+## Revisión tras retirar el inventario
+
+Los listados sin filtro de ingredientes y las tarjetas del planificador solicitan únicamente los recuentos de ingredientes y alternativas. Ya no descargan los nombres e IDs de todos ellos para comparar existencias. Los nombres se consultan al activar el filtro de ingredientes, incluidas las coincidencias con alternativas; los detalles completos siguen cargándose al abrir la receta.
+
+El recuento de alternativas conserva la acción **Ver alternativas** al seleccionar una receta. La caché de resúmenes de planificación contiene solo ID, nombre, comensales, tipos de comida, estado y disponibilidad de alternativas. Solicitar resúmenes no copia ni devuelve las tarjetas con sus fotos. Las tarjetas completas permanecen disponibles para la vista de hoy y se reutilizan sin otra consulta.
+
+Se retira también la opción de ocultar el filtro de ingredientes, utilizada por los selectores de inventario eliminados. Estos cambios no requieren migraciones ni modifican datos guardados. Las pruebas verifican los campos solicitados, las coincidencias por alternativas, las fotos, la compatibilidad con esquemas anteriores y la reutilización de caché.
+
 ## Aplicación en Supabase
 
-Ejecuta [20261019000100_recipe_query_optimization.sql](supabase/migrations/20261019000100_recipe_query_optimization.sql) en SQL Editor después de las migraciones anteriores y antes de desplegar este frontend. La migración conserva los datos, los miembros y las políticas existentes.
+Ejecuta [20261019000100_recipe_query_optimization.sql](supabase/history/20261019000100_recipe_query_optimization.sql) en SQL Editor después de las migraciones anteriores y antes de desplegar este frontend. La migración conserva los datos, los miembros y las políticas existentes.
 
 - `get_recipe_stats()` devuelve total y pendientes en una sola consulta agregada. Se permite su ejecución pública para mantener la lectura pública.
 - `save_recipe_optimized(uuid,jsonb)` llama a `save_recipe` dentro de la misma transacción y compara el estado pendiente anterior con el nuevo. Solo los usuarios autenticados pueden ejecutarla y todas sus escrituras siguen sujetas a RLS. El estado anterior se lee y bloquea en el servidor para no decidir el refresco de contadores con una caché local obsoleta.
 
 La función anterior `save_recipe` se conserva para mantener compatibles los frontends ya desplegados. Esta nueva migración puede ejecutarse de nuevo: usa `create or replace` y vuelve a fijar los permisos. No se ha aplicado contra el proyecto remoto desde esta tarea.
 
-Para las valoraciones parciales, ejecuta también [20261019000200_partial_recipe_rating.sql](supabase/migrations/20261019000200_partial_recipe_rating.sql), después de las anteriores y antes de desplegar. Añade `rate_recipe(uuid,integer)` con `SECURITY INVOKER`, comprobación de editor y ejecución restringida a `authenticated`.
+Para las valoraciones parciales, ejecuta también [20261019000200_partial_recipe_rating.sql](supabase/history/20261019000200_partial_recipe_rating.sql), después de las anteriores y antes de desplegar. Añade `rate_recipe(uuid,integer)` con `SECURITY INVOKER`, comprobación de editor y ejecución restringida a `authenticated`.
 
 ## Cambios en el frontend
 
@@ -75,7 +83,7 @@ Los cambios de fotos añaden las lecturas, escrituras y subidas necesarias. Los 
 
 ## Fotos: borrado y sincronización seguros
 
-Aplica [20261020000300_atomic_recipe_photos.sql](supabase/migrations/20261020000300_atomic_recipe_photos.sql) después de las anteriores y antes de desplegar este frontend. `sync_recipe_photos` bloquea la receta, compara los metadatos actuales con la versión leída y aplica todos los cambios o ninguno. Una edición antigua recibe un conflicto en lugar de sustituir fotos nuevas. Conserva los identificadores de las fotos retenidas. Las funciones usan `SECURITY INVOKER`, RLS y comprobación de editor.
+Aplica [20261020000300_atomic_recipe_photos.sql](supabase/history/20261020000300_atomic_recipe_photos.sql) después de las anteriores y antes de desplegar este frontend. `sync_recipe_photos` bloquea la receta, compara los metadatos actuales con la versión leída y aplica todos los cambios o ninguno. Una edición antigua recibe un conflicto en lugar de sustituir fotos nuevas. Conserva los identificadores de las fotos retenidas. Las funciones usan `SECURITY INVOKER`, RLS y comprobación de editor.
 
 `delete_recipe_with_photos` elimina la receta y registra sus rutas en `recipe_photo_cleanup` dentro de una misma transacción. El cliente solo toca Storage después de recibir la confirmación. La cola conserva los archivos pendientes si Storage falla; `cleanupPending` comparte peticiones simultáneas, comprueba que no existan referencias activas y procesa hasta 100 archivos. Se reintenta en posteriores modificaciones de fotos o borrados de recetas. Los fallos de limpieza se notifican sin presentar el guardado o borrado confirmado como fallido. No se ha añadido una tarea programada de limpieza.
 
@@ -108,7 +116,7 @@ Crear o editar un ingrediente usa la RPC de escritura e incorpora los datos conf
 
 ## Mantenimiento del código
 
-La lógica del antiguo congelador está integrada en `inventory.model.ts` e `inventory.utils.ts`: alacena y congelador comparten validación, ordenación, cantidades y retiradas, conservando las medidas históricas. Las tarjetas y los detalles de recetas comparten la transformación de sus campos comunes. Los fondos sin foto se definen en `root.css` y las clases comunes en `styles.css`; se han retirado los estilos de controles sustituidos y de las antiguas páginas de error.
+Las tarjetas y los detalles de recetas comparten la transformación de sus campos comunes. Los fondos sin foto se definen en `root.css` y las clases comunes en `styles.css`; se han retirado los estilos de controles sustituidos y de las antiguas páginas de error.
 
 Los guardados diarios capturan una copia independiente y comprueban que sigue activa la misma cuenta después de verificar permisos. Invalidan las lecturas anteriores y las iniciadas durante la escritura, también cuando se pierde la respuesta. Compra reutiliza el bloqueo de scroll compartido para sus diálogos anidados.
 
@@ -130,4 +138,4 @@ Los resultados de intervalos idénticos se reutilizan durante cinco minutos, con
 
 Guardar, recargar y sustituir la lista desde el planning esperan a que termine cualquier creación de ingredientes. Se impide iniciar un alta durante el guardado, y una creación confirmada no anuncia su adición si el selector ya no puede modificar la lista.
 
-Ejecuta `npm run test:shopping` para las pruebas de servicios y utilidades, incluidas las de categorías, limpieza del borrador, incremento del contador, persistencia, límites, caché de intervalos y protección durante guardados y cambios de cuenta. `npm run test:shopping:sql` ejecuta diez pruebas con las migraciones reales de compra y categorías en PostgreSQL/WASM y usa la misma dependencia temporal PGlite de las pruebas SQL de fotos; no accede al proyecto remoto. La página requiere aplicar [20261020000400_shopping_lists.sql](supabase/migrations/20261020000400_shopping_lists.sql) y [20261021000100_ingredient_categories.sql](supabase/migrations/20261021000100_ingredient_categories.sql) antes de desplegar. Las categorías de los formularios, filtros y la validación local se derivan de `INGREDIENT_CATEGORIES`.
+Ejecuta `npm run test:shopping` para las pruebas de servicios y utilidades, incluidas las de categorías, limpieza del borrador, incremento del contador, persistencia, límites, caché de intervalos y protección durante guardados y cambios de cuenta. `npm run test:shopping:sql` ejecuta diez pruebas con las migraciones reales de compra y categorías en PostgreSQL/WASM y usa la misma dependencia temporal PGlite de las pruebas SQL de fotos; no accede al proyecto remoto. La página requiere aplicar [20261020000400_shopping_lists.sql](supabase/history/20261020000400_shopping_lists.sql) y [20261021000100_ingredient_categories.sql](supabase/history/20261021000100_ingredient_categories.sql) antes de desplegar. Las categorías de los formularios, filtros y la validación local se derivan de `INGREDIENT_CATEGORIES`.

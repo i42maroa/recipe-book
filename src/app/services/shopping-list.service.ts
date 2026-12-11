@@ -9,8 +9,7 @@ import { SupabaseService } from './supabase.service';
 import { IngredientService } from './ingredient.service';
 import { RecipeService } from './recipe.service';
 import { ScheduledMealService } from './scheduled-meal.service';
-import { combineShoppingAmounts, shoppingDefaultQuantity, shoppingPurchaseReady, shoppingRequirements } from '../utils/shopping-quantities.utils';
-import { localDate } from '../utils/scheduled-meal.utils';
+import { combineShoppingAmounts, shoppingDefaultQuantity, shoppingRequirements } from '../utils/shopping-quantities.utils';
 import { isUuid } from '../utils/uuid.utils';
 
 const MIGRATION = '20261020000400_shopping_lists.sql';
@@ -30,9 +29,6 @@ export class ShoppingListService {
   private owner: string | undefined;
   private generation = 0;
   private version = 0;
-  private purchaseAttempt: { operationId: string; placeId: string; date: string; items: ShoppingItem[]; version: number } | undefined;
-  readonly purchasePending = signal(false);
-  readonly pendingPurchasePlaceId = computed(() => this.purchasePending() ? this.purchaseAttempt?.placeId ?? '' : '');
   private savedFingerprint = signal(shoppingFingerprint([]));
   private readonly draft = signal<ShoppingItem[]>([]);
   readonly items = this.draft.asReadonly();
@@ -67,7 +63,6 @@ export class ShoppingListService {
       for (const request of this.previewRequests.values()) request.controller.abort();
       this.invalidatePreviews();
       this.owner = owner; this.generation++; this.version = 0;
-      this.purchaseAttempt = undefined; this.purchasePending.set(false);
       this.draft.set([]); this.savedFingerprint.set(shoppingFingerprint([]));
       this.ready.set(false); this.loading.set(false); this.saving.set(false); this.error.set(''); this.saveError.set('');
     }
@@ -82,7 +77,7 @@ export class ShoppingListService {
     const owner = this.syncOwner();
     if (!owner) throw new Error('Necesitas una sesión autorizada.');
     if (this.request?.generation === this.generation) return this.request.promise;
-    if ((this.ready() && !force) || this.saving() || this.purchasePending()) return;
+    if ((this.ready() && !force) || this.saving()) return;
     const generation = this.generation;
     const controller = new AbortController();
     this.loading.set(true); this.error.set('');
@@ -160,36 +155,7 @@ export class ShoppingListService {
   }
 
   private editable(): boolean {
-    return !!this.syncOwner() && this.ready() && !this.loading() && !this.saving() && !this.purchasePending();
-  }
-
-  async purchase(placeId: string): Promise<boolean> {
-    this.syncOwner();
-    if (!this.owner || !this.ready() || this.loading() || this.saving()) return false;
-    if (!this.purchaseAttempt) {
-      if (!isUuid(placeId) || !shoppingPurchaseReady(this.items())) { this.saveError.set('Indica todas las cantidades y el lugar antes de registrar la compra.'); return false; }
-      this.purchaseAttempt = { operationId: crypto.randomUUID(), placeId, date: localDate(), items: structuredClone(this.items().map(shoppingDefaultQuantity)), version: this.version };
-    }
-    const attempt = this.purchaseAttempt; const owner = this.owner; const generation = this.generation;
-    this.purchasePending.set(true); this.saving.set(true); this.saveError.set('');
-    try {
-      await this.auth.requireEditor(); if (!this.active(owner, generation)) return false;
-      const { data, error } = await this.supabase.requireClient().rpc('complete_shopping_purchase', {
-        p_operation_id: attempt.operationId, p_expected_version: attempt.version, p_items: attempt.items,
-        p_place_id: attempt.placeId, p_date: attempt.date,
-      });
-      if (!this.active(owner, generation)) return false;
-      if (error) {
-        if (['40001', '22023', '42501', 'PGRST202', '42883'].includes(error.code)) { this.purchaseAttempt = undefined; this.purchasePending.set(false); }
-        throw error;
-      }
-      const version = Number(data); if (!Number.isSafeInteger(version) || version < 1) throw new Error('No se pudo confirmar la compra. Reintenta para comprobarla sin duplicar existencias.');
-      this.version = version; this.draft.set([]); this.savedFingerprint.set(shoppingFingerprint([]));
-      this.purchaseAttempt = undefined; this.purchasePending.set(false); return true;
-    } catch (error) {
-      if (this.active(owner, generation)) this.saveError.set(this.message(error, 'No se pudo confirmar la compra. Reintenta sin cambiar el destino para evitar duplicados.'));
-      return false;
-    } finally { if (this.active(owner, generation)) this.saving.set(false); }
+    return !!this.syncOwner() && this.ready() && !this.loading() && !this.saving();
   }
 
   async save(): Promise<boolean> {
@@ -294,7 +260,7 @@ export class ShoppingListService {
 
   private message(error: unknown, fallback: string): string {
     const details = error as { code?: string; message?: string } | null;
-    if (details?.code === 'PGRST202' || details?.code === 'PGRST205') return `Falta actualizar la lista de la compra en Supabase. Aplica ${MIGRATION} y 20261027000600_shopping_quantities_purchase.sql.`;
+    if (details?.code === 'PGRST202' || details?.code === 'PGRST205') return `Falta actualizar la lista de la compra en Supabase. Aplica ${MIGRATION} y 20261211000100_remove_inventory.sql.`;
     return details?.message || fallback;
   }
 }

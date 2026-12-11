@@ -31,9 +31,8 @@ export class IngredientFilterComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly selectedIds = input<string[]>([]);
   readonly selectedIdsChange = output<string[]>();
-  readonly purpose = input<'recipe-filter' | 'shopping' | 'freezer' | 'inventory' | 'alternative'>('recipe-filter');
+  readonly purpose = input<'recipe-filter' | 'shopping' | 'alternative'>('recipe-filter');
   readonly showSelected = input(true);
-  readonly requireAll = input(false);
   readonly disabled = input(false);
   readonly addingIngredient = signal(false);
   readonly createError = signal('');

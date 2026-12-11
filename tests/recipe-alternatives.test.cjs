@@ -33,11 +33,10 @@ test('alternative groups keep the original and its own quantities separate from 
 });
 
 async function setup(selectable = true, choices = {}) {
-  const state = { allowed: true, owner: 'editor', outputs: [], renders: [], stock: null };
+  const state = { allowed: true, owner: 'editor', outputs: [], renders: [] };
   const injections = {
     AuthService: { user: () => ({ id: state.owner }), canEdit: () => state.allowed },
     IngredientService: { ingredients$: new BehaviorSubject(catalog), ensureLoaded: async () => {}, getById: id => catalog.find(item => item.id === id) },
-    InventoryService: { ingredientIds: () => state.stock, error: () => '', dirty: () => false, load: async () => {} },
     RecipeService: { loadRecipe: async () => recipe }, DestroyRef: { destroyed: false, onDestroy() {} },
     DOCUMENT: { activeElement: null, body: { style: { overflow: '' } } },
   };

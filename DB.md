@@ -39,7 +39,7 @@ Referencias oficiales:
 - Indicador fitness.
 - Dificultad opcional.
 - Uno o varios estilos/cocinas opcionales: española, mexicana, italiana, japonesa, etc.
-- Herramientas necesarias opcionales: horno, batidora, sartén y olla. Se guardan en `recipes.tools` (`text[] NOT NULL DEFAULT '{}'`), con valores del catálogo `RECIPE_TOOLS`, sin duplicados. La migración [20261204000100_recipe_tools.sql](supabase/migrations/20261204000100_recipe_tools.sql) amplía `save_recipe_optimized` para guardarlas en la misma transacción; omitir el campo conserva la selección y `[]` la elimina. No asigna herramientas a recetas existentes. Después, [20261204000200_recipe_tools_catalog.sql](supabase/migrations/20261204000200_recipe_tools_catalog.sql) limita la validación a esas cuatro opciones y normaliza selecciones anteriores.
+- Herramientas necesarias opcionales: horno, batidora, sartén y olla. Se guardan en `recipes.tools` (`text[] NOT NULL DEFAULT '{}'`), con valores del catálogo `RECIPE_TOOLS`, sin duplicados. La migración [20261204000100_recipe_tools.sql](supabase/history/20261204000100_recipe_tools.sql) amplía `save_recipe_optimized` para guardarlas en la misma transacción; omitir el campo conserva la selección y `[]` la elimina. No asigna herramientas a recetas existentes. Después, [20261204000200_recipe_tools_catalog.sql](supabase/history/20261204000200_recipe_tools_catalog.sql) limita la validación a esas cuatro opciones y normaliza selecciones anteriores.
 
 ### Ingrediente
 
@@ -53,7 +53,7 @@ Referencias oficiales:
 
 ### Cantidades
 
-Las alternativas se guardan en `recipe_ingredient_alternatives` y pertenecen a una relación receta–ingrediente. Cada opción referencia otro ingrediente y tiene su propia cantidad, posición y equivalencia; hereda la importancia del original. El modelo utiliza `Recipe.ingredientAlternatives`. Las comidas planificadas guardan `ingredientChoices` con la opción y cantidad seleccionadas; la compra usa esa instantánea en lugar de sumar todas las alternativas. Requiere [20261201000400_recipe_ingredient_alternatives.sql](supabase/migrations/20261201000400_recipe_ingredient_alternatives.sql).
+Las alternativas se guardan en `recipe_ingredient_alternatives` y pertenecen a una relación receta–ingrediente. Cada opción referencia otro ingrediente y tiene su propia cantidad, posición y equivalencia; hereda la importancia del original. El modelo utiliza `Recipe.ingredientAlternatives`. Las comidas planificadas guardan `ingredientChoices` con la opción y cantidad seleccionadas; la compra usa esa instantánea en lugar de sumar todas las alternativas. Requiere [20261201000400_recipe_ingredient_alternatives.sql](supabase/history/20261201000400_recipe_ingredient_alternatives.sql).
 
 La cantidad se guarda en la relación con la receta (o con la elaboración que la contiene). Debe poder representar:
 
@@ -63,7 +63,7 @@ La cantidad se guarda en la relación con la receta (o con la elaboración que l
 - Cucharadas positivas, incluidas fracciones, solo para Especias: 1 cucharada = 5 g.
 - Los vasos y cantidades anteriores se conservan como datos históricos; no se ofrecen vasos ni tazas para nuevas cantidades.
 
-La importancia también pertenece a la relación receta–ingrediente: `recipe_ingredients.role` acepta `main`, `secondary` u `optional`, con `NOT NULL DEFAULT 'main'`. La migración [20261201000300_recipe_ingredient_roles.sql](supabase/migrations/20261201000300_recipe_ingredient_roles.sql) asigna principal a todas las relaciones existentes sin modificar sus cantidades ni clasificar globalmente los ingredientes. El frontend utiliza `ingredientRoles`, un mapa de ID de ingrediente a importancia. Los guardados que omiten el mapa conservan los roles previos; las relaciones nuevas se crean como principales.
+La importancia también pertenece a la relación receta–ingrediente: `recipe_ingredients.role` acepta `main`, `secondary` u `optional`, con `NOT NULL DEFAULT 'main'`. La migración [20261201000300_recipe_ingredient_roles.sql](supabase/history/20261201000300_recipe_ingredient_roles.sql) asigna principal a todas las relaciones existentes sin modificar sus cantidades ni clasificar globalmente los ingredientes. El frontend utiliza `ingredientRoles`, un mapa de ID de ingrediente a importancia. Los guardados que omiten el mapa conservan los roles previos; las relaciones nuevas se crean como principales.
 
 La migración vigente de medidas es `20261027000200_ingredient_measures.sql`. Añade `base_unit` y `unit_quantity` a `ingredients`, y `amount_base_unit` / `amount_unit_quantity` a las relaciones con recetas y elaboraciones. El SQL inicial mostrado más abajo es la base histórica; las migraciones posteriores definen el esquema completo actual. La migración asigna g a los ingredientes existentes y ml a Líquidos, conservando todas sus cantidades y dejando las equivalencias pendientes de completar manualmente.
 
@@ -286,7 +286,7 @@ Los índices deben responder a consultas reales: cada índice adicional ocupa es
 
 La planificación utiliza `scheduled_meals`, con clave primaria `(owner_id, meal_date, slot)`. Cada registro guarda comensales y un array JSON de hasta cinco recetas con `recipeId` y `mode` (`scale` o `leftovers`). No existe un nombre ni identificador de plan ni favoritos en el modelo activo.
 
-La RPC `save_scheduled_day(date,jsonb)` guarda los huecos de un día en una transacción, incluyendo borrados, y no modifica otras fechas. RLS restringe lecturas y escrituras al propietario que pertenezca al grupo de editores. La tabla y conversión de datos previos están en [20261020000100_daily_meals.sql](supabase/migrations/20261020000100_daily_meals.sql); los datos históricos quedan como archivo sin acceso de navegador.
+La RPC `save_scheduled_day(date,jsonb)` guarda los huecos de un día en una transacción, incluyendo borrados, y no modifica otras fechas. RLS restringe lecturas y escrituras al propietario que pertenezca al grupo de editores. La tabla y conversión de datos previos están en [20261020000100_daily_meals.sql](supabase/history/20261020000100_daily_meals.sql); los datos históricos quedan como archivo sin acceso de navegador.
 
 ### Lista de la compra
 
@@ -312,7 +312,6 @@ create table public.shopping_list_items (
 );
 ```
 
-En Inventario se suman las cantidades por medida, por ejemplo **3 unidades + 500 g**, conservando todos los lotes y fechas. Las unidades no se convierten a peso para ese total. Las equivalencias permiten mostrar el peso o volumen en el detalle de recetas; cada cantidad nueva en unidades conserva la equivalencia utilizada aunque después cambie el catálogo. La lista de la compra sigue contando apariciones de ingredientes, sin un cálculo de cantidades.
 
 ### Fotografías
 
@@ -358,7 +357,7 @@ Registrar la base de cálculo y la fuente de los valores. El resultado por recet
 
 ## Seguridad: lectura pública y escritura autorizada
 
-La migración vigente es [20261018000100_editor_access.sql](supabase/migrations/20261018000100_editor_access.sql). Se aplica después del esquema y las migraciones de fotos y comensales y sustituye la escritura anónima anterior. Los pasos completos, configuración de Google y queries para gestionar miembros están en [SUPABASE.md](SUPABASE.md).
+La migración vigente es [20261018000100_editor_access.sql](supabase/history/20261018000100_editor_access.sql). Se aplica después del esquema y las migraciones de fotos y comensales y sustituye la escritura anónima anterior. Los pasos completos, configuración de Google y queries para gestionar miembros están en [SUPABASE.md](SUPABASE.md).
 
 - Todas las tablas del recetario enumeradas en la migración permiten lectura pública a `anon` y `authenticated`, incluidas relaciones, pasos y metadatos de fotos.
 - Insertar, actualizar y borrar exige sesión y pertenencia a `private.recipe_editors`. No hay propietarios por receta: los editores comparten la gestión del catálogo.
@@ -386,38 +385,6 @@ Mantener la base de datos detrás de una capa de acceso para no acoplar componen
 
 Las claves públicas configuradas en el frontend no son secretos. La seguridad efectiva debe proceder de RLS, permisos y políticas correctamente configuradas.
 
-## Inventario por lugares implementado
-
-La migración `supabase/migrations/20261027000100_inventory_places.sql`, aplicada después de las migraciones anteriores, añade `inventory_places` e `inventory_entries`. Cada lugar pertenece a un `owner_id` y contiene los dos espacios fijos Alacena (`pantry`) y Congelador (`freezer`), representados por el campo `space` de cada lote. Cada congelador anterior se convierte en un lugar con el mismo ID y nombre; sus lotes se mantienen en Congelador y Alacena empieza vacía. Las tablas y las RPC anteriores quedan archivadas sin acceso de navegador.
-
-Cada lote tiene ID propio, nombre y categoría como instantánea, `ingredientId` o `recipeId` opcional, cantidad o `servings`, `enteredOn` como fecha original y `arrivedOn` como fecha de llegada al espacio actual. Los ingredientes mantienen las cantidades del recetario; las recetas preparadas admiten solo raciones enteras positivas. Los productos libres tienen ambas referencias y categoría a null y no escriben en el catálogo. No hay claves foráneas al catálogo: renombrar o eliminar una receta no altera su nombre ni sus raciones almacenadas. `inventory_recipe_ids(uuid[])` comprueba qué enlaces al detalle siguen disponibles.
-
-RLS limita lecturas y escrituras al propietario autenticado con permiso de editor. `get_inventory()` recupera la colección y `apply_inventory_changes(jsonb)` compara los valores anteriores de las filas afectadas y aplica cada operación en una transacción. Los cambios en otros lotes no causan conflictos globales. El frontend guarda automáticamente mediante una cola y permite continuar editando; los fallos conservan el borrador para reintentar o cargar la versión guardada. Los reintentos de operaciones ya aplicadas no duplican lotes ni repiten retiradas. Búsqueda, ordenación y selección de espacio no escriben existencias.
-
-La aplicación permite añadir, editar y retirar lotes completos; la operativa Mover se ha eliminado. Los lotes procedentes de traslados anteriores conservan sus identificadores, `enteredOn` y `arrivedOn`. No se fusionan lotes ni se conserva un historial de destinos o consumos. Solo se permite eliminar un lugar vacío. Este ajuste no cambia el esquema. La implementación está en el repositorio y no confirma que se haya aplicado la migración al proyecto remoto.
-
-## Recetas del inventario en la planificación
-
-`supabase/migrations/20261027000400_inventory_planning.sql` añade un origen opcional `inventory: { placeId, itemId, placeName, space }` a cada receta dentro de `scheduled_meals.recipes`. No crea otra copia del plan ni altera `inventory_entries`. El nombre del lugar y el espacio se conservan como instantánea; la asociación identifica el lote concreto, no todas las existencias de esa receta.
-
-`save_scheduled_day` valida el formato y comprueba que los nuevos vínculos corresponden a un lote del propietario con la misma receta. Conserva un origen histórico ya guardado en esa misma fecha/comida cuando el lote se ha retirado, permitiendo editar las demás comidas. El guardado sigue siendo atómico y no descuenta ni reserva raciones. Las comidas anteriores sin origen mantienen su formato y comportamiento.
-
-`get_inventory_planning_links(p_from date)` devuelve un único array JSON de vínculos a lotes existentes, con lugar, lote, receta, fecha y comida. La consulta cruza únicamente datos del propietario autenticado con permiso de editor y usa `SECURITY INVOKER` y RLS. La interfaz solicita desde hoy para indicar **En planificación** y enlazar al calendario desde el detalle del lote. Al quitar una receta del plan y guardar, su vínculo desaparece de la consulta. Los planes históricos se conservan.
-
-`supabase/migrations/20261027000500_inventory_ingredient_search.sql` añade `search_recipes_with_all_ingredients(uuid[],text)`. Devuelve la relación de recetas para conservar las tarjetas de PostgREST y exige que cada ingrediente seleccionado aparezca directamente en la receta antes del recuento y la paginación. No expande componentes ni comprueba cantidades suficientes. Vacíos, nulos e ingredientes inexistentes no producen una búsqueda sin filtro; los duplicados no alteran el resultado. Utiliza `SECURITY INVOKER` y RLS, sin escribir datos. El selector de ingredientes del planner obtiene las opciones únicamente de las existencias privadas; la búsqueda de recetas sigue siendo pública y la búsqueda general por al menos un ingrediente conserva su RPC anterior.
-
-## Ingredientes del inventario en planificación
-
-Las marcas **En planificación** de ingredientes se calculan a partir de `scheduled_meals` del propietario desde hoy y de los ingredientes directos de cada receta en `recipe_ingredients`, sin tabla adicional ni escritura de stock. Se omiten las recetas planificadas desde un lote preparado, ya que sus ingredientes ya están cocinados. La marca corresponde al ingrediente completo en todos sus lotes, con fecha, comida y receta; no reserva cantidades ni impide retirar existencias. Al quitar y guardar su último uso futuro desaparece la marca. Las ediciones de recetas actualizan los ingredientes considerados.
-
-La búsqueda automática por inventario excluye esos IDs de sus coincidencias OR. Una receta puede incluir ingredientes planificados si coincide con algún otro ingrediente libre; el Recetario general no los excluye. Las lecturas privadas filtran propietario y mantienen RLS; ambas consultas se paginan y las referencias del catálogo se consultan en lotes de hasta 100 recetas. No se requiere migración nueva.
-
-## Cantidades de compra y registro en la alacena
-
-La migración `20261027000600_shopping_quantities_purchase.sql` amplía las instantáneas de compra con `amounts` (medidas y cantidades, incluidas equivalencias de unidades), `unquantified` y avisos opcionales. Mantiene los contadores históricos para conservar datos, pero el frontend ya no los usa como cantidades compradas. `shopping_plan_amounts` obtiene las necesidades por receta y comensales, excluyendo comida preparada del inventario. El frontend asigna 1 unidad por aparición sin cantidad indicada, sin escalar ese valor por comensales, y aplica la equivalencia por unidad si existe. Agrega medidas y, si se elige, descuenta stock compatible sin consumirlo. El valor por defecto no requiere cambios de esquema.
-
-`shopping_purchases` conserva una clave `(owner_id, operation_id)`, el contenido de la solicitud y la versión resultante. La RPC `complete_shopping_purchase` comprueba propietario, destino, cantidades y versión; crea lotes en Alacena, vacía `shopping_lists` y guarda el comprobante dentro de una transacción. Una repetición idéntica devuelve el comprobante antes de comprobar el destino o volver a escribir, incluso si desde entonces existe otra lista. La reutilización del identificador con otro contenido se rechaza. RLS y permisos aíslan los comprobantes por usuario/editor. Esta migración conserva las instantáneas y existencias existentes.
-
 ## Buenas prácticas de evolución
 
 1. Crear migraciones SQL para todo cambio de esquema y conservarlas en el repositorio.
@@ -431,3 +398,9 @@ La migración `20261027000600_shopping_quantities_purchase.sql` amplía las inst
 ## Conclusión
 
 Para este recetario, **Supabase con PostgreSQL** es la opción recomendada: representa claramente la relación muchos-a-muchos entre recetas e ingredientes, permite consultar desde ambos lados y protege las reglas de integridad en la propia base de datos. El esquema puede crecer con las funciones futuras sin almacenar listas duplicadas de referencias.
+
+## Simplificación del almacenamiento
+
+El esquema de instalación se consolida en [20261211000000_baseline.sql](supabase/migrations/20261211000000_baseline.sql). Los cambios anteriores se conservan en `supabase/history/` como referencia para pruebas y actualizaciones parciales. La instalación inicial solo se ejecuta en bases vacías; las bases existentes aplican únicamente cambios pendientes. Véase [supabase/README.md](supabase/README.md).
+
+La migración `20261211000100_remove_inventory.sql` elimina de forma definitiva las tablas y funciones de inventario actuales y archivadas, y los comprobantes de compra. Retira únicamente el campo `inventory` de las recetas planificadas, conservando recetas, orden, comensales, modos y alternativas. `shopping_plan_amounts` calcula todos los platos. Los planes rechazan campos ajenos a `recipeId`, `mode` e `ingredientChoices`.

@@ -18,8 +18,6 @@
           <section class="meal" [attr.aria-label]="slot.label"><div class="meal-heading"><h3>{{ slot.label }}</h3></div><div class="meal-entries"><div class="loading-entry"><app-skeleton variant="paragraph" /></div></div></section>
         }
       } @else {
-        @if (inventory.loading()) { <p class="loading-status" role="status">Comprobando los ingredientes del inventario…</p> }
-        @if (inventory.error()) { <div class="notice" role="alert">No se pudo comprobar qué ingredientes tienes. <button type="button" (click)="inventory.load(!inventory.dirty())">Reintentar inventario</button></div> }
         @for (meal of sections(); track meal.id) {
           @if (meal.recipes.length) {
             <section class="meal" [attr.aria-label]="meal.label">
@@ -27,9 +25,8 @@
               <div class="meal-entries">
                 @for (entry of meal.recipes; track entry.recipeId; let index = $index) {
                   <div class="planned-recipe">
-                    @if (cards()[entry.recipeId]; as recipe) { <app-recipe-card [recipe]="recipe" [priority]="index < 2" [inventoryIngredientIds]="inventory.ingredientIds()" [ingredientChoices]="entry.ingredientChoices ?? {}" (selected)="showRecipe($event)" /> }
+                    @if (cards()[entry.recipeId]; as recipe) { <app-recipe-card [recipe]="recipe" [priority]="index < 2" (selected)="showRecipe($event)" /> }
                     @else { <p class="unavailable-recipe">Receta no disponible.</p> }
-                    @if (entry.inventory; as source) { <p class="inventory-source">Del inventario · {{ source.placeName }} · {{ source.space === 'pantry' ? 'Alacena' : 'Congelador' }}</p> }
                   </div>
                 }
               </div>

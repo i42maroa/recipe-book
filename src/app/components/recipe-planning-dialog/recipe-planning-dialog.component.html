@@ -23,11 +23,8 @@
       <ng-template #recipePreview>
         <section class="recipe-preview" aria-label="Receta que vas a añadir">
           <p class="preview-label">Receta que vas a añadir</p>
-          <app-recipe-card [recipe]="previewCard()" [inventoryIngredientIds]="ingredients.loaded() && !ingredients.error() ? inventory.ingredientIds() : null" [ingredientChoices]="ingredientChoices()" [interactive]="false" [showPhoto]="false" />
+          <app-recipe-card [recipe]="previewCard()" [interactive]="false" [showPhoto]="false" />
           @if (hasAlternatives()) { <button type="button" (click)="alternativesOpen.set(true)">Ver alternativas</button> }
-          @if (inventory.loading() || !ingredients.loaded() && !ingredients.error()) { <p class="field-help" role="status">Comprobando los ingredientes…</p> }
-          @if (inventory.error()) { <div class="notice" role="alert"><p>No se pudo comprobar qué ingredientes tienes.</p><button type="button" (click)="loadInventory()">Reintentar inventario</button></div> }
-          @if (ingredients.error()) { <div class="notice" role="alert"><p>No se pudieron cargar los ingredientes de la receta.</p><button type="button" (click)="loadIngredients()">Reintentar ingredientes</button></div> }
         </section>
       </ng-template>
       @if (saveError()) { <div class="notice" role="alert"><p>{{ saveError() }}</p><button type="button" (click)="loadDay()">Actualizar comida</button></div> }

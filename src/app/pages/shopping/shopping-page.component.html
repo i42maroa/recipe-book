@@ -45,7 +45,6 @@
         <div class="list-actions">
           <button class="share-button" type="button" [disabled]="list.loading() || list.saving() || sharing()" (click)="share()"><app-icon name="share" />{{ sharing() ? 'Compartiendo…' : 'Compartir' }}</button>
           <button class="clear-button" type="button" [disabled]="locked()" (click)="clear()"><app-icon name="trash" />Limpiar</button>
-          <button class="purchase-button primary" type="button" [disabled]="list.loading() || list.saving() || purchaseBusy() || !purchaseReady()" (click)="openPurchase()"><app-icon name="inventory" />{{ list.purchasePending() ? 'Reintentar compra' : 'Añadir todo al inventario' }}</button>
         </div>
       }
     </div>
@@ -74,17 +73,7 @@
       } @else { <p class="empty-list" role="status">Todavía no has añadido ingredientes a tu lista de la compra.</p> }
     }
   </section>
-  @if (list.items().length && !purchaseReady()) { <p class="quantity-help">Indica las cantidades pendientes pulsando sobre cada cantidad antes de pasar la compra al inventario.</p> }
   @if (editingQuantity(); as item) { <app-shopping-amount-dialog [item]="item" [ingredient]="ingredients.getById(item.id)" (confirmed)="applyQuantity($event)" (closed)="editingQuantity.set(null)" /> }
-  <dialog #purchaseDialog class="replacement-dialog purchase-dialog" aria-labelledby="purchase-title" (cancel)="closePurchase($event)">
-    <h2 id="purchase-title">Registrar la compra en la alacena</h2>
-    <p>Se añadirán todas las cantidades como existencias nuevas con la fecha de hoy ({{ today.split('-').reverse().join('/') }}). La lista se vaciará cuando se confirme el guardado.</p>
-    @if (inventory.places().length) {
-      <label class="purchase-destination">Lugar<select [formControl]="destination" [attr.disabled]="list.saving() || list.purchasePending() ? '' : null">@for (place of inventory.places(); track place.id) { <option [value]="place.id">{{ place.name }} · Alacena</option> }</select></label>
-    } @else { <p>No tienes lugares. <a routerLink="/inventory">Crea un lugar en Inventario</a> para guardar la compra.</p> }
-    @if (list.saveError()) { <p class="notice" role="alert">{{ list.saveError() }}</p> }
-    <div class="dialog-actions"><button type="button" [disabled]="list.saving() || purchaseBusy()" (click)="closePurchase()">Cancelar</button><button class="primary" type="button" [disabled]="!destination.value || list.saving() || purchaseBusy()" (click)="confirmPurchase()">{{ list.saving() || purchaseBusy() ? 'Registrando…' : list.purchasePending() ? 'Reintentar compra' : 'Confirmar compra' }}</button></div>
-  </dialog>
 
   @if (list.saveError()) { <div class="notice" role="alert"><p>{{ list.saveError() }}</p><button type="button" [disabled]="list.saving() || list.loading() || creatingIngredient()" (click)="reload()">Cargar lista guardada</button></div> }
   @if (list.ready() && (list.dirty() || list.saving())) {

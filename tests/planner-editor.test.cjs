@@ -82,17 +82,6 @@ test('existing recipes, full meals and late saves after account changes cannot a
   assert.equal(state.successes.length,0);assert.equal(state.navigations.length,0);
 });
 
-test('selecting a prepared lot autosaves its source and retains it when another recipe is added after reloading',async()=>{
-  const inventory={placeId:first,itemId:second,placeName:'Galaroza',space:'freezer'};
-  const {page,state}=await setup();page.choose(today,'lunch');page.addFromInventory({recipe:card,inventory});await settle();
-  assert.deepEqual(plain(state.rows[0].recipes),[{recipeId:third,mode:'scale',inventory}]);
-  assert.equal(page.dirty(),false);assert.deepEqual(inventory,{placeId:first,itemId:second,placeName:'Galaroza',space:'freezer'});
-  const next=await setup({rows:state.rows});next.page.choose(today,'dinner');next.page.add({...card,id:first});await settle();
-  assert.deepEqual(plain(next.state.rows.find(row=>row.slot==='lunch').recipes),[{recipeId:third,mode:'scale',inventory}]);
-  const changed=structuredClone(state.rows);changed[0].recipes[0].inventory.itemId=first;
-  assert.notEqual(calendar.dayFingerprint(state.rows),calendar.dayFingerprint(changed));
-});
-
 test('applying an alternative saves only its chosen ingredient and retains that choice in later day edits',async()=>{
   const choices={ [first]:{ingredientId:second,amount:{kind:'specific',value:150,unit:'g'}} };
   const {page,state}=await setup({rows:[{date:today,slot:'lunch',servings:2,recipes:[{recipeId:third,mode:'scale'}]}]});

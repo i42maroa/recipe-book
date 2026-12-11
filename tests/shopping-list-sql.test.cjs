@@ -25,14 +25,14 @@ before(async () => {
     grant usage on schema auth to anon,authenticated;
     create function public.is_recipe_editor() returns boolean language sql stable as $$ select current_setting('test.editor',true) = 'true' $$;
     insert into auth.users values ('${owner}'),('${other}');`);
-  await db.exec(read('supabase/migrations/20261015000100_initial_schema.sql').split('create or replace function public.save_recipe')[0].replace('create extension if not exists pgcrypto;', ''));
-  const daily = read('supabase/migrations/20261020000100_daily_meals.sql');
+  await db.exec(read('supabase/history/20261015000100_initial_schema.sql').split('create or replace function public.save_recipe')[0].replace('create extension if not exists pgcrypto;', ''));
+  const daily = read('supabase/history/20261020000100_daily_meals.sql');
   await db.exec(daily.split('-- Preserve real dated meals.')[0]
     + daily.split('alter table public.scheduled_meals enable row level security;')[1].split('-- A single transaction')[0]
       .replace(/^/, 'alter table public.scheduled_meals enable row level security;') + 'commit;');
   await db.exec('grant select on public.ingredients,public.recipe_ingredients to authenticated;');
-  await db.exec(read('supabase/migrations/20261020000400_shopping_lists.sql'));
-  await db.exec(read('supabase/migrations/20261021000100_ingredient_categories.sql'));
+  await db.exec(read('supabase/history/20261020000400_shopping_lists.sql'));
+  await db.exec(read('supabase/history/20261021000100_ingredient_categories.sql'));
 });
 
 beforeEach(async () => {
@@ -80,7 +80,7 @@ test('new ingredient categories can be stored, counted from planning and saved i
 test('category migration can be reapplied, preserves existing data and keeps validation and grants restricted', async () => {
   await save([tomato],0);
   await db.exec('reset role');
-  await db.exec(read('supabase/migrations/20261021000100_ingredient_categories.sql'));
+  await db.exec(read('supabase/history/20261021000100_ingredient_categories.sql'));
   await assert.rejects(db.query('insert into public.ingredients(name,category) values(\'Invalid\',\'Unknown\')'), error => error.code === '23514');
   await db.exec('set role authenticated');
   assert.deepEqual((await rows('select items from public.shopping_lists'))[0].items, [tomato]);

@@ -19,8 +19,10 @@ import { missingRecipeAlternatives, missingRecipeTools } from '../utils/recipe-s
 const ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
 const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,position,alt_text)';
 const RECIPE_SELECT = `${RECIPE_BASE_SELECT},${ALTERNATIVE_SELECT}`;
-const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name)),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
-const RECIPE_CARD_SELECT = `${RECIPE_CARD_BASE_SELECT},recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))`;
+const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,position,alt_text)';
+const RECIPE_CARD_INGREDIENT_SELECT = 'matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))';
+const RECIPE_CARD_ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(alternative_ingredient_id,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
+const RECIPE_CARD_ALTERNATIVE_COUNT_SELECT = 'alternative_count:recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(count)';
 export interface RecipeFilters {
   search: string;
   pending: string;
@@ -28,7 +30,6 @@ export interface RecipeFilters {
   mealType: MealType | '';
   difficulty: RecipeDifficulty | '';
   ingredientIds?: string[];
-  ingredientMatch?: 'all';
 }
 export interface RecipeBatch {
   items: RecipeCard[];
@@ -106,12 +107,10 @@ export class RecipeService {
     const from = Math.max(0, Math.floor(offset));
     const batchSize = Math.max(1, Math.floor(limit));
     const ingredientIds = [...new Set(filters.ingredientIds ?? [])];
-    // With one ingredient, any-match and all-match are the same query.
-    const allIngredients = filters.ingredientMatch === 'all' && ingredientIds.length > 1;
     const withAlternatives = this.alternativesAvailable(), withTools = this.toolsAvailable();
-    const selection = (withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT) + (withTools ? ',tools' : '');
+    const selection = this.cardSelection(ingredientIds.length > 0, withAlternatives, withTools);
     let query = ingredientIds.length
-      ? client.rpc(allIngredients ? 'search_recipes_with_all_ingredients' : 'search_recipes_by_ingredients', { p_ingredient_ids: ingredientIds, p_sort: filters.sort }, { count: 'exact' }).returns<RecipeCardRow[]>()
+      ? client.rpc('search_recipes_by_ingredients', { p_ingredient_ids: ingredientIds, p_sort: filters.sort }, { count: 'exact' }).returns<RecipeCardRow[]>()
         .select(selection)
       : client.from('recipes').select(selection, { count: 'exact' });
     const search = filters.search.trim();
@@ -143,9 +142,6 @@ export class RecipeService {
         this.alternativesAvailable.set(false);
         return this.getBatch(filters, from, batchSize, signal);
       }
-      if (allIngredients && ['PGRST202', '42883'].includes(error.code)) {
-        return this.getAllIngredientMatches(filters, from, batchSize, signal);
-      }
       // Recipes may have been deleted since the previous batch was loaded.
       if (from > 0 && error.code === 'PGRST103') {
         const first = await query.range(0, 0);
@@ -162,29 +158,6 @@ export class RecipeService {
     return { items, total, offset: from };
   }
 
-  /** Compatibility for projects where the dedicated all-ingredient RPC is not installed yet. */
-  private async getAllIngredientMatches(filters: RecipeFilters, from: number, limit: number, signal?: AbortSignal): Promise<RecipeBatch> {
-    const ids = new Set((filters.ingredientIds ?? []).map(id => id.toLowerCase()));
-    const items: RecipeCard[] = [];
-    let offset = 0; let total = 0;
-    // Scan every candidate page before reporting the filtered count. Keep only
-    // the requested output page, preserving the server's ranking and filters.
-    for (;;) {
-      signal?.throwIfAborted();
-      const page = await this.getBatch({ ...filters, ingredientMatch: undefined }, offset, 200, signal);
-      signal?.throwIfAborted();
-      for (const recipe of page.items) {
-        const matches = new Set((recipe.matchedIngredients ?? []).map(ingredient => ingredient.id.toLowerCase()));
-        if (![...ids].every(id => matches.has(id))) continue;
-        if (total >= from && items.length < limit) items.push(recipe);
-        total++;
-      }
-      offset += page.items.length;
-      if (!page.items.length || offset >= page.total) break;
-    }
-    return { items, total, offset: from };
-  }
-
   async getCardsByIds(ids: string[], signal?: AbortSignal): Promise<RecipeCard[]> {
     const uniqueIds = [...new Set(ids)];
     const cards: RecipeCard[] = [];
@@ -192,7 +165,7 @@ export class RecipeService {
       signal?.throwIfAborted();
       const withAlternatives = this.alternativesAvailable();
       const withTools = this.toolsAvailable();
-      let query = this.supabase.requireClient().from('recipes').select((withAlternatives ? RECIPE_CARD_SELECT : RECIPE_CARD_BASE_SELECT) + (withTools ? ',tools' : ''))
+      let query = this.supabase.requireClient().from('recipes').select(this.cardSelection(false, withAlternatives, withTools))
         .in('id', uniqueIds.slice(offset, offset + 100));
       if (signal) query = query.abortSignal(signal);
       const { data, error } = await query.returns<RecipeCardRow[]>();
@@ -289,20 +262,23 @@ export class RecipeService {
     this.recipesSubject.next([...cache.values()]);
   }
 
+  private cardSelection(ingredientSearch: boolean, alternatives: boolean, tools: boolean): string {
+    return [RECIPE_CARD_BASE_SELECT,
+      ...(ingredientSearch ? [RECIPE_CARD_INGREDIENT_SELECT] : []),
+      ...(alternatives ? [ingredientSearch ? RECIPE_CARD_ALTERNATIVE_SELECT : RECIPE_CARD_ALTERNATIVE_COUNT_SELECT] : []),
+      ...(tools ? ['tools'] : []),
+    ].join(',');
+  }
+
   private mapCardRows(rows: RecipeCardRow[], ingredientIds: string[] = []): RecipeCard[] {
     const selectedIds = new Set(ingredientIds.map(id => id.toLowerCase()));
     return rows.map((row) => ({
       ...this.mapSummary(row),
       ingredientCount: row.recipe_ingredients?.[0]?.count ?? 0,
-      hasAlternatives: !!row.recipe_ingredient_alternatives?.length,
-      ...(row.matched_ingredients ? { ingredients: row.matched_ingredients.flatMap(item => {
-        if (!item.ingredients) return [];
-        const alternatives = (row.recipe_ingredient_alternatives ?? []).flatMap(alternative => alternative.ingredient_id === item.ingredient_id && alternative.ingredients ? [{ id: alternative.alternative_ingredient_id, name: alternative.ingredients.name }] : []);
-        return [{ id: item.ingredient_id, name: item.ingredients.name, ...(alternatives.length ? { alternatives } : {}) }];
-      }),
-      matchedIngredients: [...row.matched_ingredients, ...(row.recipe_ingredient_alternatives ?? []).map(item => ({ ingredient_id: item.alternative_ingredient_id, ingredients: item.ingredients }))].flatMap(item =>
+      hasAlternatives: (row.alternative_count?.[0]?.count ?? row.recipe_ingredient_alternatives?.length ?? 0) > 0,
+      matchedIngredients: selectedIds.size ? [...(row.matched_ingredients ?? []), ...(row.recipe_ingredient_alternatives ?? []).map(item => ({ ingredient_id: item.alternative_ingredient_id, ingredients: item.ingredients }))].flatMap(item =>
         item.ingredients && selectedIds.has(item.ingredient_id.toLowerCase())
-          ? [{ id: item.ingredient_id, name: item.ingredients.name }] : []) } : {}),
+          ? [{ id: item.ingredient_id, name: item.ingredients.name }] : []) : [],
     }));
   }
 

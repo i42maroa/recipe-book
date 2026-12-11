@@ -24,7 +24,7 @@ export class NotFoundPageComponent implements OnInit {
 
   get description(): string {
     if (this.resource() === 'recipe') return 'Puede que se haya eliminado o que el enlace no sea correcto. Hay más recetas esperando por ti.';
-    if (this.resource() === 'ingredient') return 'Puede que se haya eliminado o que el enlace no sea correcto. Puedes consultar el resto de tu despensa.';
+    if (this.resource() === 'ingredient') return 'Puede que se haya eliminado o que el enlace no sea correcto. Puedes consultar el catálogo de ingredientes.';
     return 'El enlace puede estar incompleto o la página ya no existe. Volvamos a la colección para encontrar algo rico.';
   }
 

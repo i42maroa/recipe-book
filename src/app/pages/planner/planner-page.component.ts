@@ -5,7 +5,6 @@ import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.com
 import { RecipeCard } from '../../models/recipe-card.model';
 import { MEAL_SLOTS, ScheduledMeal } from '../../models/scheduled-meal.model';
 import { AuthService } from '../../services/auth.service';
-import { InventoryService } from '../../services/inventory.service';
 import { PlannerStateService } from '../../services/planner-state.service';
 import { ScheduledMealService } from '../../services/scheduled-meal.service';
 import { calendarWeek, localDate } from '../../utils/scheduled-meal.utils';
@@ -22,7 +21,6 @@ export class PlannerPageComponent {
   private readonly auth = inject(AuthService);
   private readonly meals = inject(ScheduledMealService);
   private readonly state = inject(PlannerStateService);
-  readonly inventory = inject(InventoryService);
   private readonly router = inject(Router);
   private readonly owner = this.auth.user()?.id;
   private alive = true;
@@ -46,7 +44,6 @@ export class PlannerPageComponent {
         void this.router.navigate(['/login']);
       }
     });
-    void this.inventory.load(!!this.inventory.error() && !this.inventory.dirty()).catch(() => undefined);
     void this.load();
   }
 

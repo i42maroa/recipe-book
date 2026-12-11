@@ -6,7 +6,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { RecipePickerComponent } from '../../components/recipe-picker/recipe-picker.component';
 import { PlannerDayComponent } from '../../components/planner-day/planner-day.component';
 import { RecipeCard } from '../../models/recipe-card.model';
-import { InventoryPlanningSource, InventoryRecipeSelection } from '../../models/inventory-planning.model';
 import { MEAL_SLOTS, MealSlot, PortionMode, RecipeSummary, ScheduledRecipe } from '../../models/scheduled-meal.model';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
@@ -135,7 +134,7 @@ export class PlannerEditorPageComponent {
   mealServings(date: string, slot: MealSlot): number { return this.servings()[`${date}:${slot}`] ?? 2; }
   private dayMeals(date: string) {
     return this.slots.map(slot => ({ slot: slot.id, servings: this.mealServings(date, slot.id), recipes: this.forSlot(date, slot.id).map(entry => ({ recipeId: entry.recipeId, mode: entry.control.value,
-      ...(entry.inventory ? { inventory: entry.inventory } : {}), ...(entry.ingredientChoices && Object.keys(entry.ingredientChoices).length ? { ingredientChoices: entry.ingredientChoices } : {}) })) }));
+      ...(entry.ingredientChoices && Object.keys(entry.ingredientChoices).length ? { ingredientChoices: entry.ingredientChoices } : {}) })) }));
   }
   markDirty(date: string): void {
     const changed = dayFingerprint(this.dayMeals(date)) !== this.savedDays.get(date);
@@ -153,15 +152,12 @@ export class PlannerEditorPageComponent {
     const target = this.picker(); this.picker.set(null);
     if (target) afterNextRender(() => document.getElementById(`day-add-${target.date}`)?.focus({ preventScroll: true }), { injector: this.injector });
   }
-  addFromInventory(selection: InventoryRecipeSelection): void { this.add(selection.recipe, selection.inventory); }
-
-  add(recipe: RecipeCard, inventory?: InventoryPlanningSource): void {
+  add(recipe: RecipeCard): void {
     const target = this.picker();
     if (!target || this.busy() || this.forSlot(target.date, target.slot).length >= 5 || this.forSlot(target.date, target.slot).some(entry => entry.recipeId.toLowerCase() === recipe.id.toLowerCase())) return;
     this.summaries.update(rows => ({ ...rows, [recipe.id]: recipe }));
     this.state.rememberCard(recipe);
-    this.entries.update(rows => [...rows, { date: target.date, slot: target.slot, recipeId: recipe.id, mode: 'scale', key: this.key++, control: new FormControl<PortionMode>('scale', { nonNullable: true }),
-      ...(inventory ? { inventory: structuredClone(inventory) } : {}) }]);
+    this.entries.update(rows => [...rows, { date: target.date, slot: target.slot, recipeId: recipe.id, mode: 'scale', key: this.key++, control: new FormControl<PortionMode>('scale', { nonNullable: true }) }]);
     this.markDirty(target.date); this.closePicker();
     void this.saveDay(target.date);
   }
@@ -174,7 +170,7 @@ export class PlannerEditorPageComponent {
   openAlternatives(entry: { key: string | number }): void {
     if (this.busy() || this.loading()) return;
     const current = this.entries().find(row => row.key === entry.key);
-    if (current && !current.inventory) this.alternativesEntry.set(current);
+    if (current) this.alternativesEntry.set(current);
   }
   applyAlternatives(choices: RecipeIngredientChoices): void {
     const target = this.alternativesEntry();

@@ -19,7 +19,6 @@
       @if (auth.user() && auth.canEdit()) {
         <a class="nav-item" routerLink="/planner" routerLinkActive="active"><app-icon class="nav-icon" name="recipes" /> Planificación</a>
         <a class="nav-item" routerLink="/shopping" routerLinkActive="active"><app-icon class="nav-icon" name="shopping" /> Compra</a>
-        <a class="nav-item" routerLink="/inventory" routerLinkActive="active"><app-icon class="nav-icon" name="inventory" /> Inventario</a>
       }
     </nav>
     @if (auth.canEdit()) {
@@ -27,11 +26,6 @@
         <nav class="detail-nav planner-nav" aria-label="Acciones de planificación">
           <a class="nav-item plan-day-action" routerLink="/planner/day"><app-icon class="nav-icon" name="edit" /> Planificar día</a>
           <a class="nav-item plan-week-action" routerLink="/planner/week"><app-icon class="nav-icon" name="recipes" /> Planificar semana</a>
-        </nav>
-      }
-      @if (isInventoryPage()) {
-        <nav class="detail-nav inventory-nav" aria-label="Acciones del inventario">
-          <button class="nav-item" type="button" aria-haspopup="dialog" [disabled]="inventoryNavigation.blocked()" (click)="inventoryAction({ kind: 'places' })"><app-icon class="nav-icon" name="inventory" /> Selección lugar</button>
         </nav>
       }
       @if (detail(); as current) {

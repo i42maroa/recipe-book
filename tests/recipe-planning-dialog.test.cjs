@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
 const { test, before } = require('node:test');
-const { BehaviorSubject } = require('rxjs');
 const { loadService } = require('./helpers/load-service.cjs');
 const calendar = loadService('src/app/utils/scheduled-meal.utils.ts', {});
 const model = loadService('src/app/models/scheduled-meal.model.ts', {});
@@ -8,20 +7,15 @@ const today = '2026-12-01';
 const target = { id: 'aaaaaaaa-1111-4111-8111-111111111111', name: 'Arroz con tomate', servings: 2,
   ingredientIds: ['rice', 'tomato', 'salt'], mealTypes: ['Plato'], pending: false, minutes: 20, rating: null, photos: [] };
 const other = 'bbbbbbbb-1111-4111-8111-111111111111';
-const catalog = [{ id: 'rice', name: 'Arroz' }, { id: 'tomato', name: 'Tomate' }, { id: 'salt', name: 'Sal' }];
 const settle = () => new Promise(setImmediate);
 const plain = value => JSON.parse(JSON.stringify(value));
 let angular, forms;
 before(async () => { await import('@angular/compiler'); angular = await import('@angular/core'); forms = await import('@angular/forms'); });
 
 function setup(rows = []) {
-  const state = { owner: 'editor', allowed: true, rows, reads: [], writes: [], outputs: [], inventoryLoads: 0, catalogLoads: 0, hold: null, fail: false };
-  const ingredients = new BehaviorSubject(catalog);
-  const inventoryIds = angular.signal(null);
+  const state = { owner: 'editor', allowed: true, rows, reads: [], writes: [], outputs: [], hold: null, fail: false };
   const injections = {
     AuthService: { user: () => ({ id: state.owner }), canEdit: () => state.allowed },
-    IngredientService: { ingredients$: ingredients, ensureLoaded: async () => { state.catalogLoads++; } },
-    InventoryService: { ingredientIds: inventoryIds, error: () => '', dirty: () => false, load: async () => { state.inventoryLoads++; } },
     ScheduledMealService: {
       getDay: async (date, signal) => {
         state.reads.push({ date, signal }); const saved = structuredClone(state.rows), hold = state.hold;
@@ -51,25 +45,19 @@ function setup(rows = []) {
     '../../utils/dialog-scroll.utils': loadService('src/app/utils/dialog-scroll.utils.ts', {}),
   };
   const { RecipePlanningDialogComponent } = loadService('src/app/components/recipe-planning-dialog/recipe-planning-dialog.component.ts', injections, {}, modules);
-  return { dialog: new RecipePlanningDialogComponent(), state, ingredients, inventoryIds };
+  return { dialog: new RecipePlanningDialogComponent(), state };
 }
 
 test('meal selection previews the current recipe without writing or adding it to saved meals', async () => {
   const rows = [{ date: today, slot: 'lunch', servings: 4, recipes: [{ recipeId: other, mode: 'scale' }] }];
-  const { dialog, state, inventoryIds } = setup(rows);
+  const { dialog, state } = setup(rows);
   assert.equal(state.reads.length, 0);
   assert.equal(dialog.selectedSlot(), '');
-  assert.equal(state.inventoryLoads, 1);
-  assert.equal(state.catalogLoads, 1);
   dialog.date.setValue(today); await settle();
   dialog.chooseMeal('breakfast');
   assert.equal(dialog.selectedSlot(), 'breakfast');
-  assert.deepEqual(plain(dialog.previewCard().ingredients), catalog);
   assert.equal(dialog.previewCard().id, target.id);
-  assert.equal(inventoryIds(), null);
-  inventoryIds.set(['tomato', 'salt']);
-  assert.equal(dialog.inventory.ingredientIds().length, 2);
-  assert.equal(dialog.previewCard().ingredients.length, 3);
+  assert.equal(dialog.previewCard().ingredientCount, 3);
   dialog.chooseMeal('lunch');
   assert.equal(dialog.selectedSlot(), 'lunch');
   assert.equal(dialog.effectiveServings(), 4);
@@ -108,12 +96,11 @@ test('full meals and meals already containing the target cannot be selected for 
   dialog.chooseMeal('dinner'); assert.equal(dialog.selectedSlot(), 'dinner');
 });
 
-test('the preview follows catalogue updates and stock checks do not permit writes after an account change', async () => {
-  const { dialog, state, ingredients } = setup();
+test('the preview follows recipe updates and the session prevents writes after an account change', async () => {
+  const { dialog, state } = setup();
   dialog.date.setValue(today); await settle(); dialog.chooseMeal('dinner');
-  ingredients.next(catalog.map(item => ({ ...item, name: item.id === 'tomato' ? 'Tomate maduro' : item.name })));
-  assert.equal(dialog.previewCard().ingredients[1].name, 'Tomate maduro');
-  state.owner = 'other-editor'; dialog.loadInventory();
-  assert.equal(state.inventoryLoads, 1);
+  dialog.recipe.set({ ...target, name: 'Arroz actualizado' });
+  assert.equal(dialog.previewCard().name, 'Arroz actualizado');
+  state.owner = 'other-editor'; await dialog.submit({ preventDefault() {} });
   assert.equal(state.writes.length, 0);
 });
