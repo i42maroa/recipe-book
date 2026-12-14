@@ -5,7 +5,6 @@ const schema = loadService('src/app/utils/recipe-schema.utils.ts', {});
 const roles = loadService('src/app/utils/recipe-ingredients.utils.ts', {});
 const amounts = loadService('src/app/utils/ingredient-amount.utils.ts', {});
 const alternatives = loadService('src/app/utils/recipe-alternatives.utils.ts', {}, {}, { './ingredient-amount.utils': amounts });
-const calendar = loadService('src/app/utils/scheduled-meal.utils.ts', {});
 const id = 'aaaaaaaa-1111-4111-8111-111111111111';
 const ingredientId = 'bbbbbbbb-1111-4111-8111-111111111111';
 const missing = { code: 'PGRST200', details: "No relationship between 'recipes' and 'recipe_ingredient_alternatives'", message: 'Schema cache' };
@@ -55,10 +54,7 @@ function setup() {
     '../utils/search.utils': { MIN_SEARCH_LENGTH: 2 }, '../../environments/environment': { environment: { supabaseUrl: 'test' } } };
   const { RecipeService } = loadService('src/app/services/recipe.service.ts', injections, {}, modules);
   const service = new RecipeService({ configured: true, requireClient: () => client }, {}, {});
-  const { ScheduledMealService } = loadService('src/app/services/scheduled-meal.service.ts', { ...injections, SupabaseService: { requireClient: () => client } }, {}, {
-    '../utils/recipe-schema.utils': schema, '../utils/scheduled-meal.utils': calendar,
-  });
-  return { service, planning: new ScheduledMealService(), state };
+  return { service, state };
 }
 
 test('recipe lists recover from a missing alternatives migration and keep ingredient filters and cancellation', async () => {
@@ -72,7 +68,7 @@ test('recipe lists recover from a missing alternatives migration and keep ingred
   assert.ok(!state.calls[2].select.includes('recipe_ingredient_alternatives'));
 });
 
-test('parallel detail and planning-card requests both retry when the alternatives relation is absent', async () => {
+test('parallel detail and card requests both retry when the alternatives relation is absent', async () => {
   const { service, state } = setup(); let release; state.hold = new Promise(resolve => { release = resolve; });
   const detail = service.loadRecipe(id), cards = service.getCardsByIds([id]);
   release();
@@ -82,14 +78,8 @@ test('parallel detail and planning-card requests both retry when the alternative
   assert.equal(state.calls.length, 4);
 });
 
-test('planning summaries remain readable without the optional alternatives relationship', async () => {
-  const { planning, state } = setup(); const result = await planning.recipeSummaries([id]);
-  assert.equal(result[id].name, 'Arroz'); assert.equal(result[id].hasAlternatives, false);
-  assert.equal(state.calls.length, 2);
-  await planning.recipeSummaries([id]); assert.equal(state.calls.length, 3);
-});
 
-test('list, detail and planning cards use explicit foreign keys after alternatives add another relationship', async () => {
+test('list, detail and cards use explicit foreign keys after alternatives add another relationship', async () => {
   const { service, state } = setup(); state.missing = false; state.ambiguous = true;
   const page = await service.getBatch(filters);
   const recipe = await service.loadRecipe(id);
@@ -126,7 +116,7 @@ test('network, permission and unrelated schema errors are still reported instead
   }
 });
 
-test('tools are read on list cards, planning cards and recipe details and included in saves', async () => {
+test('tools are read on list cards, cards and recipe details and included in saves', async () => {
   const { service, state } = setup(); state.missing = false;
   for (const recipe of [(await service.getBatch(filters)).items[0], (await service.getCardsByIds([id]))[0], await service.loadRecipe(id)]) {
     assert.deepEqual(Array.from(recipe.tools), ['Horno', 'Batidora']);

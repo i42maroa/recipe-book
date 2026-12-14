@@ -18,26 +18,12 @@
     <fieldset class="add-panel" [disabled]="!list.ready() || locked()">
       <legend class="loading-status">Cómo añadir ingredientes a la lista de la compra</legend>
     @defer (when addOpen()) {
-    <div class="add-tabs" role="tablist" aria-label="Cómo añadir ingredientes">
-      <button id="shopping-tab-manual" type="button" role="tab" aria-controls="shopping-panel-manual" [disabled]="creatingIngredient()" [attr.aria-selected]="addMode() === 'manual'" [attr.tabindex]="addMode() === 'manual' ? 0 : -1" (click)="addMode.set('manual')" (keydown)="tabKeydown($event)">Manual</button>
-      @if (auth.canEdit()) {
-      <button id="shopping-tab-planning" type="button" role="tab" aria-controls="shopping-panel-planning" [disabled]="creatingIngredient()" [attr.aria-selected]="addMode() === 'planning'" [attr.tabindex]="addMode() === 'planning' ? 0 : -1" (click)="addMode.set('planning')" (keydown)="tabKeydown($event)">Según planning</button>
-      }
-    </div>
-    <div id="shopping-panel-manual" role="tabpanel" aria-labelledby="shopping-tab-manual" [hidden]="addMode() !== 'manual'">
       @if (list.ready()) { <app-ingredient-filter purpose="shopping" [disabled]="locked()" [showSelected]="false" [selectedIds]="selectedIds()" (selectedIdsChange)="add($event)" /> }
-    </div>
-    <div id="shopping-panel-planning" role="tabpanel" aria-labelledby="shopping-tab-planning" [hidden]="addMode() !== 'planning'">
-      @if (auth.canEdit() && list.ready() && addMode() === 'planning') { <app-shopping-plan-picker #planningPicker [disabled]="locked()" (selected)="addPlanning($event)" /> }
-    </div>
     }
     </fieldset>
     <footer class="add-dialog-footer">
       <p>Los cambios se guardan automáticamente en este navegador.</p>
-      @if (addMode() === 'manual') { <button class="primary" type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Listo</button> }
-      @else if (planningPicker(); as picker) {
-        @if (picker.previewReady()) { <button class="primary" type="button" [disabled]="!list.ready() || locked() || creatingIngredient()" (click)="picker.confirm()">Añadir</button> }
-      }
+      <button class="primary" type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Listo</button>
     </footer>
   </dialog>
 

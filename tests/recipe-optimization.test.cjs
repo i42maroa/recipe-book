@@ -81,7 +81,7 @@ test('unfiltered catalogue pages load counts without downloading ingredient or a
   assert.equal(page.items[0].matchedIngredients.length, 0);
 });
 
-test('planning cards retain photos and alternative availability using aggregate queries', async () => {
+test('profile cards retain photos and alternative availability using aggregate queries', async () => {
   const selections = [];
   const query = { select(value) { selections.push(value); return this; }, in() { return this; }, returns() { return this; },
     then(resolve) { resolve({ data: [{ id, recipe_ingredients: [{ count: 2 }], alternative_count: [{ count: 0 }], recipe_photos: [] },
@@ -615,7 +615,6 @@ test('failed counter refresh does not report the committed recipe as a failed sa
   state.failStats = false;
   await service.loadStats();
 });
-
 
 test('repeated saves while a request is pending submit just one write and cannot close the form', async () => {
   const { forms, service, state } = setup();

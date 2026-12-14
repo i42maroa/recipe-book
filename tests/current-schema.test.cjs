@@ -11,13 +11,14 @@ test('the current baseline matches the complete upgrade chain, including column 
   try {
     await platform(upgraded); await platform(clean);
     for (const migration of ['20261211000000_baseline', '20261211000100_remove_inventory', '20261211000200_profiles_publication',
-      '20261211000300_recipe_status_stats', '20261211000400_profile_usernames_users', '20261211000500_signup_usernames', '20261211010100_logic_fixes', '20261211010200_legacy_recipe_annotations']) await upgraded.exec(read(migration));
+      '20261211000300_recipe_status_stats', '20261211000400_profile_usernames_users', '20261211000500_signup_usernames', '20261211010100_logic_fixes', '20261211010200_legacy_recipe_annotations', '20261214000100_remove_planning']) await upgraded.exec(read(migration));
     await clean.exec(read('20261211010000_baseline'));
     const expected = await snapshot(upgraded);
     for (const [section, actual] of Object.entries(await snapshot(clean))) await t.test(section, () => assert.deepEqual(actual, expected[section]));
     await t.test('fresh installs accept the incremental review fixes without changing their schema', async () => {
       await clean.exec(read('20261211010100_logic_fixes'));
       await clean.exec(read('20261211010200_legacy_recipe_annotations'));
+      await clean.exec(read('20261214000100_remove_planning'));
       assert.deepEqual(await snapshot(clean), expected);
     });
   } finally { await upgraded.close(); await clean.close(); }

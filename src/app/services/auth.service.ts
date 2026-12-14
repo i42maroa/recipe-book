@@ -2,7 +2,6 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Session, User } from '@supabase/supabase-js';
 import { SupabaseService } from './supabase.service';
-import { isOAuthAuthorizationId } from '../utils/oauth.utils';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -122,12 +121,10 @@ export class AuthService {
     }
   }
 
-  async signInWithGoogle(authorizationId?: string): Promise<void> {
-    const destination = isOAuthAuthorizationId(authorizationId)
-      ? `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}` : '/login';
+  async signInWithGoogle(): Promise<void> {
     const { error } = await this.supabase.requireClient().auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}${destination}` },
+      options: { redirectTo: `${window.location.origin}/login` },
     });
     if (error) throw new Error('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
   }

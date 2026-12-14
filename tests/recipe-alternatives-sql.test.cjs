@@ -11,7 +11,7 @@ const base = { name: 'Arroz con leche', pending: false, servings: 4, ingredientI
   ingredientRoles: { [milk]: 'secondary', [rice]: 'main' }, ingredientAmounts: { [milk]: amount(200, 'ml'), [rice]: amount(100, 'g') }, steps: ['Cocer'], cuisineTypes: [] };
 const alternatives = { [milk]: [{ ingredientId: oat, amount: amount(200, 'ml') }, { ingredientId: yogurt, amount: amount(150, 'g') }] };
 
-test('recipe alternatives persist independently and planning uses only the chosen option for shopping', async t => {
+test('recipe alternatives preserve quantities, tools, searches and permissions', async t => {
   const db = new PGlite();
   try {
     await db.exec(`create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key);
@@ -39,10 +39,6 @@ test('recipe alternatives persist independently and planning uses only the chose
     set test.editor='true'; set request.jwt.claim.sub='${owner}'; set role authenticated;`);
     const save = (recipe = { ...base, ingredientAlternatives: alternatives }) => db.query('select * from public.save_recipe_optimized($1,$2)', [rid, JSON.stringify(recipe)]);
     const readAlternatives = async () => (await db.query('select ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit from public.recipe_ingredient_alternatives where recipe_id=$1 order by position', [rid])).rows;
-    const choices = { [milk]: { ingredientId: oat, amount: amount(200, 'ml') } };
-    const add = (slot, selected = choices) => db.query('select public.add_scheduled_recipe($1,$2,$3,$4,$5,$6) as result', [date, slot, 2, rid, 'scale', JSON.stringify(selected)]);
-    const planning = async () => (await db.query('select slot,servings,recipes from public.scheduled_meals where owner_id=auth.uid() order by slot')).rows;
-    const shopping = async () => (await db.query('select source,id,amount,factor from public.shopping_plan_amounts($1,$1) order by source', [date])).rows;
     await save();
     await db.exec('reset role');
     await db.exec(fs.readFileSync('supabase/history/20261204000100_recipe_tools.sql', 'utf8'));
@@ -97,34 +93,6 @@ test('recipe alternatives persist independently and planning uses only the chose
       assert.equal((await db.query('select id from public.search_recipes_by_ingredients($1)', [[oat]])).rows[0].id, rid);
       assert.equal((await db.query('select id from public.search_recipes_with_all_ingredients($1)', [[yogurt, rice]])).rows[0].id, rid);
     });
-    await t.test('a planned choice has its own quantity and replaces the original in shopping', async () => {
-      const result = (await add('lunch')).rows[0].result;
-      assert.deepEqual(result.meal.recipes[0].ingredientChoices, choices);
-      const rows = await shopping();
-      assert.ok(!rows.some(row => row.id === milk));
-      assert.deepEqual(rows.find(row => row.id === oat).amount, amount(200, 'ml'));
-      assert.equal(Number(rows.find(row => row.id === oat).factor), 0.5);
-      assert.equal((await add('lunch', {})).rows[0].result.added, false);
-      assert.deepEqual((await planning())[0].recipes[0].ingredientChoices, choices);
-      await add('dinner', {});
-      assert.ok((await shopping()).some(row => row.id === milk));
-    });
-    await t.test('unknown alternatives or forged amounts roll back a new meal', async () => {
-      const before = await planning();
-      for (const selected of [{ [milk]: { ingredientId: rice, amount: amount(100, 'g') } }, { [milk]: { ingredientId: oat, amount: amount(999, 'ml') } }, { [milk]: { ingredientId: milk, amount: null } }]) {
-        await assert.rejects(add('breakfast', selected), error => error.code === '22023');
-        assert.deepEqual(await planning(), before);
-      }
-    });
-    await t.test('saved selections retain their quantities after a recipe edit removes an alternative', async () => {
-      await save({ ...base, ingredientAlternatives: {} });
-      assert.equal((await readAlternatives()).length, 0);
-      const meals = await planning();
-      await db.query('select public.save_scheduled_day($1,$2)', [date, JSON.stringify(meals)]);
-      assert.deepEqual((await shopping()).find(row => row.id === oat).amount, amount(200, 'ml'));
-      await assert.rejects(add('breakfast'), error => error.code === '22023');
-      await save();
-    });
     await t.test('invalid alternatives never partially replace recipe ingredients or other alternatives', async () => {
       const before = await readAlternatives();
       for (const invalid of [{ [milk]: [{ ingredientId: milk, amount: null }] }, { [milk]: [alternatives[milk][0], alternatives[milk][0]] },
@@ -133,9 +101,7 @@ test('recipe alternatives persist independently and planning uses only the chose
         assert.deepEqual(await readAlternatives(), before);
       }
     });
-    await t.test('planned choices remain private and anonymous readers cannot edit alternatives', async () => {
-      await db.exec(`set request.jwt.claim.sub='${other}'`);
-      assert.equal((await shopping()).length, 0);
+    await t.test('anonymous readers can consult alternatives but cannot edit them', async () => {
       await db.exec('reset role; set role anon');
       assert.equal((await readAlternatives()).length, 2);
       await assert.rejects(save(), error => error.code === '42501');

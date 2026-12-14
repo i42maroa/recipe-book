@@ -1,6 +1,6 @@
 # MCP de Laurel
 
-Primera implementación, 23 de noviembre de 2026. El código y las migraciones están preparados para consulta de recetas, creación y planificación diaria desde ChatGPT web u otro cliente MCP. La activación de OAuth, las migraciones en Supabase, el despliegue y la conexión real con ChatGPT se realizan por separado: las comprobaciones locales no confirman su estado remoto.
+Primera implementación, 23 de noviembre de 2026. El código y las migraciones están preparados para consulta y edición de recetas e ingredientes desde ChatGPT web u otro cliente MCP. La activación de OAuth, las migraciones en Supabase, el despliegue y la conexión real con ChatGPT se realizan por separado: las comprobaciones locales no confirman su estado remoto.
 
 La versión 0.2.0 añade `update_recipe`, con cambios parciales y control de versión. Esta ampliación requiere la migración `20261124000100_mcp_recipe_updates.sql`, desplegar el servidor y volver a importar sus herramientas en ChatGPT. La herramienta nueva está comprobada localmente; su implementación no implica que se haya aplicado la migración remota ni modificado ninguna receta real.
 
@@ -20,7 +20,7 @@ El servidor está en `server/mcp/`, los puntos de entrada de Vercel en `api/mcp.
 
 Las funciones usan `api/tsconfig.json`, que hereda la configuración NodeNext de `tsconfig.mcp.json`. Vercel busca la configuración desde el directorio del punto de entrada; sin este archivo utilizaría el `module: preserve` de Angular y dejaría instrucciones `export` en archivos que el runtime carga como CommonJS. `build:mcp` usa la misma configuración que Vercel y una prueba comprueba la carga de ambos puntos de entrada con el cargador CommonJS.
 
-`module`, `moduleResolution`, `strict` y `strictNullChecks` también se declaran directamente en `api/tsconfig.json`: el empaquetador de Vercel puede introducir `strict: false` antes de resolver `extends` si falta `module` en el archivo inicial. Las pruebas reproducen ese paso previo y comprueban los tipos de ambas funciones; los UUID de las recetas siguen siendo obligatorios en el esquema de planificación.
+`module`, `moduleResolution`, `strict` y `strictNullChecks` también se declaran directamente en `api/tsconfig.json`: el empaquetador de Vercel puede introducir `strict: false` antes de resolver `extends` si falta `module` en el archivo inicial. Las pruebas reproducen ese paso previo y comprueban los tipos de ambas funciones.
 
 | Herramienta | Acceso | Comportamiento |
 | --- | --- | --- |
@@ -32,14 +32,12 @@ Las funciones usan `api/tsconfig.json`, que hereda la configuración NodeNext de
 | `create_ingredient` | Administrador autenticado | Crea un ingrediente con nombre, categoría, medida base y componentes opcionales; el servidor genera su ID. |
 | `update_ingredient` | Administrador autenticado | Edita solo los campos enviados y comprueba la versión de `get_ingredient`. Conserva los componentes y cantidades omitidos. |
 | `create_recipe` | Administrador autenticado | Crea una receta compartida mediante `save_recipe_optimized`, con `p_id = null`. |
-| `get_daily_plan` | Administrador autenticado | Devuelve fecha, comidas y una versión del día privado del usuario. |
-| `save_daily_plan` | Administrador autenticado | Reemplaza el día completo en una transacción y comprueba la versión anterior. |
 
 Las escrituras y los datos privados requieren OAuth. Las herramientas indican su esquema de autorización y sus efectos; las llamadas privadas sin sesión devuelven el desafío `mcp/www_authenticate` que permite al cliente iniciar la conexión. Un token incorrecto recibe HTTP 401 con `WWW-Authenticate`.
 
 ## Configuración en Supabase y Vercel
 
-1. Aplica, después de las migraciones existentes, `supabase/history/20261123000100_mcp_daily_planning.sql` y `supabase/history/20261123000200_mcp_oauth.sql`. La primera añade lectura y guardado de días con control de versión. La segunda prepara un registro privado de clientes OAuth y un hook de tokens; no habilita OAuth automáticamente ni añade clientes.
+1. Aplica las migraciones vigentes según [supabase/README.md](supabase/README.md). La configuración OAuth original está en `supabase/history/20261123000200_mcp_oauth.sql` y forma parte de la instalación consolidada; prepara un registro privado de clientes y un hook de tokens. No habilita OAuth automáticamente ni añade clientes.
 
    Para habilitar la edición de recetas de la versión 0.2.0, aplica después `supabase/history/20261124000100_mcp_recipe_updates.sql`. Reutiliza el guardado transaccional existente, sus políticas RLS y las reglas de medidas; no habilita la función para visitantes anónimos.
 
@@ -66,7 +64,7 @@ Las escrituras y los datos privados requieren OAuth. Las herramientas indican su
    ```
 
 6. En **Authentication > Hooks**, habilita el hook de acceso `public.laurel_mcp_access_token_hook`. Si ya existe otro hook, integra esta función en el existente y conserva sus reglas. El hook solo modifica los tokens de los clientes registrados: añade la audiencia del MCP, conserva `authenticated` para la API de datos e identifica el cliente y el scope `openid`. Las sesiones normales de Laurel conservan sus claims.
-7. Para Google, añade a **Authentication > URL Configuration > Redirect URLs** la vuelta a la pantalla de consentimiento con su identificador: `https://recipe-book-neon-two.vercel.app/oauth/consent?authorization_id=*`. Conserva el retorno `/login` existente. El callback configurado en Google sigue siendo el de Supabase; no es el callback OAuth de ChatGPT.
+7. Para Google, conserva en **Authentication > URL Configuration > Redirect URLs** el retorno existente `https://recipe-book-neon-two.vercel.app/login`. El modal guarda la ruta de consentimiento con su `authorization_id` en `sessionStorage` y la recupera después del callback. No necesita autorizar una URL diferente para cada solicitud de consentimiento. El callback configurado en Google sigue siendo el de Supabase; no es el callback OAuth de ChatGPT.
 8. Añade a Vercel la variable `MCP_OAUTH_CLIENT_IDS` con el ID registrado en el paso 4 y realiza un nuevo despliegue. Admite varios IDs separados por comas. El recurso debe coincidir exactamente en `MCP_RESOURCE_URL`, la tabla privada y la URL configurada en ChatGPT. El servidor rechaza claves secretas, tokens sin esa audiencia, clientes no autorizados, sesiones caducadas y usuarios sin permisos.
 9. Completa la conexión MCP en ChatGPT web con la URL `/mcp`. Para este servidor que combina consultas públicas y operaciones privadas, selecciona **OAuth o sin autenticación** si la interfaz ofrece ese modo: permite importar `initialize` y `tools/list` sin token y aplicar la autorización de cada herramienta. Si la interfaz solo ofrece OAuth, utiliza ese modo con un cliente previamente registrado. Indica en sus ajustes avanzados el Client ID y el Client Secret del mismo cliente confidencial; según la documentación de OpenAI, las credenciales estáticas se usan en lugar de registrar otro cliente. Si estás creando otra conexión, registra en ese mismo cliente la URI de retorno exacta de la conexión nueva. El método de autenticación del endpoint de tokens registrado en Supabase debe coincidir con el que utilice la conexión. Los registros del 24 de noviembre de 2026 confirman que la conexión actual envía `client_secret_post`: registra ese método en Supabase para ese cliente. No supongas que ChatGPT utiliza `client_secret_basic` porque sea el valor predeterminado de Supabase. Guarda los ajustes, inicia otro intento de conexión y completa el acceso en Laurel. Revisa el nombre del cliente, la cuenta y el destino antes de permitir la conexión. Si cambian las herramientas, actualiza su definición en ChatGPT. Referencia: [añadir un servidor MCP personalizado](https://developers.openai.com/api/docs/guides/custom-mcp-server).
 
@@ -139,11 +137,10 @@ Las pruebas ejecutan llamadas reales al SDK MCP, verifican una firma JWT con JWK
 - Para editar el catálogo consulta `get_ingredient` y envía `update_ingredient` con su `id`, la `version` exacta como `expectedVersion` y los campos solicitados en `changes`. Los campos omitidos se conservan. `derivedFromIds` reemplaza la lista completa de componentes; `[]` la vacía. `derivedFromAmounts` modifica solo las cantidades indicadas y `null` elimina una cantidad. `unitQuantity: null` desactiva unidades. Cambiar únicamente nombre, categoría o medidas conserva las cantidades y equivalencias históricas de los componentes. Ante `CONFLICT` vuelve a consultar. Ante una respuesta incierta busca o consulta antes de repetir la escritura. Si falta la función de edición, el MCP devuelve `MIGRATION_REQUIRED` con el nombre de la migración necesaria.
 - Las búsquedas por nombre usan `ilike`: ignoran mayúsculas, pero no eliminan acentos. La búsqueda por ingredientes de recetas coincide con al menos uno de los IDs seleccionados y conserva la clasificación de la RPC existente.
 - Las fechas son explícitas `YYYY-MM-DD`. El asistente debe resolver «hoy» o «mañana» según la zona del usuario y aclarar ambigüedades.
-- El guardado diario recibe `expectedVersion` de `get_daily_plan`, comparte el bloqueo por usuario y fecha con la web y rechaza cambios si el día ya no coincide. Si hay conflicto, se consulta otra vez y se conserva lo que el usuario no pidió modificar. Las comidas omitidas se eliminan y `meals: []` vacía el día.
 - No hay reintentos automáticos de escrituras. Si se pierde una respuesta, hay que consultar antes de repetir una creación: aún no hay claves de idempotencia persistentes.
 - El consentimiento autoriza al cliente OAuth con la identidad y los permisos del usuario. Esta versión limita las operaciones expuestas por el MCP a diez herramientas; no introduce nuevos scopes de negocio ni convierte el token de Supabase en una credencial limitada exclusivamente a estas herramientas.
 
-- Planificación semanal, borrado de recetas o ingredientes y compra no se exponen como herramientas.
+- El borrado de recetas o ingredientes y la compra no se exponen como herramientas.
 
 ## Referencias
 

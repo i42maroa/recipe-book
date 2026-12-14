@@ -1,0 +1,21 @@
+<fieldset class="difficulty-slider" [attr.data-level]="level()">
+  <legend>Dificultad</legend>
+  <div class="difficulty-preview">
+    <div class="flame" aria-hidden="true">
+      <svg viewBox="0 0 64 72" fill="none">
+        <path class="flame-side" d="M22 66C6 66 2 54 7 44c2 6 6 7 8 6-4-10-1-20 4-25-1 16 15 21 15 31 0 6-5 10-12 10ZM42 66c16 0 20-12 15-22-2 6-6 7-8 6 4-10 1-20-4-25 1 16-15 21-15 31 0 6 5 10 12 10Z" />
+        <g class="flame-core">
+          <path class="flame-outer" d="M32 5c4 16 20 24 20 40 0 14-9 22-20 22S12 59 12 45c0-8 3-14 8-20 0 8 3 12 6 14 8-10 10-20 6-34Z" />
+          <path class="flame-inner" d="M33 35c1 10 10 14 10 21 0 7-5 11-11 11S21 63 21 56c0-5 4-10 7-13 0 6 1 7 3 8 3-6 4-10 2-16Z" />
+        </g>
+      </svg>
+    </div>
+    <strong aria-hidden="true">{{ label() }}</strong>
+  </div>
+  <input class="difficulty-range" type="range" min="0" max="3" step="1" aria-label="Dificultad" [attr.aria-valuetext]="label()" [value]="level()" [style.--progress]="(level() / 3 * 100) + '%'" (input)="select(+$any($event.target).value)" />
+  <div class="difficulty-stops">
+    @for (option of levels; track option.value; let index = $index) {
+      <button type="button" [class.active]="level() === index" [attr.aria-pressed]="level() === index" (click)="select(index)">{{ option.label }}</button>
+    }
+  </div>
+</fieldset>

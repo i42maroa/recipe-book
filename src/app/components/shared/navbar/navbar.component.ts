@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/ro
 import { combineLatest, filter, map, startWith } from 'rxjs';
 import { Ingredient, Recipe } from '../../../models/recipe.model';
 import { AuthService } from '../../../services/auth.service';
+import { LoginDialogService } from '../../../services/login-dialog.service';
 import { CommunityService } from '../../../services/community.service';
 import { FormService } from '../../../services/form.service';
 import { IngredientService } from '../../../services/ingredient.service';
@@ -24,6 +25,7 @@ type Detail = { kind: 'recipe'; item: Recipe } | { kind: 'ingredient'; item: Ing
 })
 export class NavbarComponent {
   readonly auth = inject(AuthService);
+  readonly login = inject(LoginDialogService);
   readonly community = inject(CommunityService);
   readonly recipeActions = inject(RecipeDetailActionsService);
   private readonly router = inject(Router);
@@ -36,17 +38,9 @@ export class NavbarComponent {
   readonly menuOpen = signal(false);
   readonly deleting = signal(false);
   readonly signingOut = signal(false);
-  private readonly currentPath = toSignal(this.router.events.pipe(
-    filter(event => event instanceof NavigationEnd), startWith(null),
-    map(() => this.router.parseUrl(this.router.url).root.children['primary']?.segments.map(segment => segment.path).join('/') ?? ''),
-  ), { initialValue: '' });
   readonly isProfilePage = toSignal(this.router.events.pipe(
     filter(event => event instanceof NavigationEnd), startWith(null),
     map(() => this.router.parseUrl(this.router.url).root.children['primary']?.segments[0]?.path === 'profile'),
-  ), { initialValue: false });
-  readonly isPlannerPage = toSignal(this.router.events.pipe(
-    filter(event => event instanceof NavigationEnd), startWith(null),
-    map(() => ['planner', 'planner/day', 'planner/week'].includes(this.router.parseUrl(this.router.url).root.children['primary']?.segments.map(segment => segment.path).join('/') ?? '')),
   ), { initialValue: false });
   readonly detail = toSignal(combineLatest([
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd), startWith(null)),
@@ -70,9 +64,9 @@ export class NavbarComponent {
 
   constructor() {
     effect(() => {
-      const profile = this.community.profile(), owner = this.auth.user()?.id, path = this.currentPath();
-      if (owner && profile?.id === owner && profile.needsUsername && !['login', 'oauth/consent'].includes(path)) {
-        void this.router.navigate(['/login'], { replaceUrl: true });
+      const profile = this.community.profile(), owner = this.auth.user()?.id;
+      if (owner && profile?.id === owner && profile.needsUsername) {
+        untracked(() => this.login.open());
       }
     });
     effect(() => {
@@ -120,12 +114,6 @@ export class NavbarComponent {
     this.forms.openForm(detail.kind, detail.item);
   }
 
-
-  plan(recipe: Recipe): void {
-    if (!this.auth.canEdit() || this.deleting() || this.recipeActions.busy() || this.recipeActions.recipeId() !== recipe.id) return;
-    this.closeMenu(true);
-    this.recipeActions.requestPlanning(recipe.id);
-  }
 
   interact(recipe: Recipe, action: 'rating' | 'annotation' | 'pending'): void {
     if (!this.auth.user() || (recipe.status !== 'published' && !(action === 'annotation' && this.auth.canEdit())) || this.deleting() || this.recipeActions.busy() || this.recipeActions.recipeId() !== recipe.id) return;

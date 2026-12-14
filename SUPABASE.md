@@ -1,6 +1,6 @@
 # Configurar Supabase
 
-Para instalar o actualizar, comienza por [las tres migraciones activas](#1-aplicar-las-migraciones). El esquema consolidado ya incluye las funcionalidades descritas a continuación.
+Para instalar o actualizar, comienza por [las cuatro migraciones activas](#1-aplicar-las-migraciones). El esquema consolidado ya incluye las funcionalidades descritas a continuación.
 
 ## Herramientas necesarias de las recetas
 
@@ -14,14 +14,14 @@ Mientras la columna no está disponible, los listados y las tarjetas reintentan 
 
 ## Acceso
 
-Consulta [Perfiles, permisos y publicación](PROFILES.md) para el comportamiento vigente: visitantes ven solo recetas Hechas; miembros gestionan su perfil, preferencias, votos, aportaciones y compra local; administradores editan y planifican. El bucket de fotos es privado y se utilizan enlaces firmados. La navegación incluye acceso al registro y al perfil.
+Consulta [Perfiles, permisos y publicación](PROFILES.md) para el comportamiento vigente: visitantes ven solo recetas Hechas; miembros gestionan su perfil, preferencias, votos, aportaciones y compra local; administradores editan el catálogo. El bucket de fotos es privado y se utilizan enlaces firmados. La navegación incluye acceso al registro y al perfil.
 
 ## 1. Aplicar las migraciones
 
-Hay tres migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
+Hay cuatro migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
 
-- **Esta base existente, actualizada hasta la 005:** ejecuta [20261211010100_logic_fixes.sql](supabase/migrations/20261211010100_logic_fixes.sql) si falta y después [20261211010200_legacy_recipe_annotations.sql](supabase/migrations/20261211010200_legacy_recipe_annotations.sql). Esta última importa las notas como aportaciones de @marinerito y no repite notas ya migradas.
-- **Proyecto vacío:** ejecuta [20261211010000_baseline.sql](supabase/migrations/20261211010000_baseline.sql) y después las migraciones 101 y 102 en orden. La instalación completa ya contiene las definiciones actuales; la importación no requiere que exista @marinerito mientras no haya notas antiguas pendientes.
+- **Esta base existente, actualizada hasta la 005:** ejecuta [20261211010100_logic_fixes.sql](supabase/migrations/20261211010100_logic_fixes.sql) si falta y después [20261211010200_legacy_recipe_annotations.sql](supabase/migrations/20261211010200_legacy_recipe_annotations.sql). La 102 importa las notas como aportaciones de @marinerito y no repite notas ya migradas. Después ejecuta [20261214000100_remove_planning.sql](supabase/migrations/20261214000100_remove_planning.sql) para retirar las comidas y los planes antiguos.
+- **Proyecto vacío:** ejecuta [20261211010000_baseline.sql](supabase/migrations/20261211010000_baseline.sql) y después las migraciones 101, 102 y `20261214000100_remove_planning.sql` en orden. La instalación completa ya contiene las definiciones actuales; la importación no requiere que exista @marinerito mientras no haya notas antiguas pendientes.
 - **Proyecto antiguo incompleto:** aplica únicamente los archivos históricos pendientes antes de la actualización vigente.
 
 No ejecutes la instalación completa sobre tablas existentes. Las seis migraciones anteriores se conservan sin cambios en [el archivo del 11 de diciembre](supabase/history/20261211/README.md). La consolidación no modifica el esquema ni el historial remoto. Esta revisión no ha ejecutado la nueva actualización en Supabase.
@@ -46,7 +46,7 @@ Las secciones sobre migraciones históricas sirven para instalaciones antiguas i
 3. En **Redirect URLs**, añade las URLs exactas de vuelta al front: `http://localhost:4200/login` y `https://tu-dominio.es/login`. Añade otras solo si realmente usas esos entornos. El front utiliza el origen actual más `/login` como `redirectTo`.
 4. Si la cuenta de Google todavía no existe en Supabase Auth, permite el alta de usuarios para que el primer login OAuth cree su cuenta. No se concede acceso de edición automáticamente. Si has desactivado los nuevos registros, la cuenta debe existir previamente y poder vincularse al proveedor; comprueba esa configuración antes de probar.
 
-Al pulsar **Continuar con Google** se abre el acceso de Google y, tras completar el flujo, Supabase devuelve al usuario a `/login` y el front consulta sus permisos. Una cuenta que acaba de entrar puede ver las recetas sin estar autorizada para cambiarlas.
+El botón **Login** abre un modal desde cualquier pantalla. Al pulsar **Continuar con Google**, el frontend guarda temporalmente la ruta de origen y Supabase devuelve al usuario a `/login`. El guard procesa la sesión antes de recuperar esa ruta y abrir el modal para completar el perfil cuando sea necesario. Al terminar el acceso, el modal se cierra en la pantalla de origen. Si no puede recuperarse el contexto, utiliza `/recipes`. No es necesario cambiar las URLs de retorno ya configuradas.
 
 La lista de cuentas de prueba de Google y la lista de editores de la base de datos son distintas: estar en la primera permite probar OAuth; estar en la segunda permite editar.
 
@@ -54,7 +54,7 @@ Referencias oficiales: [Login con Google](https://supabase.com/docs/guides/auth/
 
 ## 3. Crear cuentas y autorizar editores
 
-Para Google, entra una primera vez desde `/login` y localiza el usuario creado en **Authentication → Users**. Para correo y contraseña, el formulario de registro de `/login` pide nombre público, @usuario único, correo y contraseña. Habilita el proveedor Email y configura la confirmación de correo en Supabase; el enlace vuelve a `/login`. El front no incluye recuperación de contraseña.
+Para Google, abre **Login** desde el navbar y localiza el usuario creado en **Authentication → Users**. Para correo y contraseña, el registro del modal pide nombre público, @usuario único, correo y contraseña. Habilita el proveedor Email y configura la confirmación de correo en Supabase; el enlace vuelve a `/login`, que abre el mismo modal. El front no incluye recuperación de contraseña.
 
 Desde SQL Editor, busca el UUID del usuario:
 
@@ -106,37 +106,15 @@ Ejecuta `npm install` si faltan dependencias y `npm start`. La CLI instalada req
 
 ## 5. Comprobar el resultado
 
-Comprueba con tres sesiones reales: visitante, miembro y administrador. El visitante debe ver solo Hechas y no poder obtener borradores ni sus fotos; el miembro solo debe modificar su perfil, preferencias y aportaciones; el administrador debe editar, publicar con foto, planificar y moderar. Verifica los datos también mediante la API, no solo ocultando botones.
+Comprueba con tres sesiones reales: visitante, miembro y administrador. El visitante debe ver solo Hechas y no poder obtener borradores ni sus fotos; el miembro solo debe modificar su perfil, preferencias y aportaciones; el administrador debe editar, publicar con foto y moderar. Verifica los datos también mediante la API, no solo ocultando botones.
 
 Comprueba desde dos cuentas el aislamiento de preferencias y compra local. No pruebes RLS como administrador de SQL Editor ni con `service_role`. Las pruebas locales se describen en [PROFILES.md](PROFILES.md).
 
-## Comidas privadas por fecha
-
-Aplica [20261020000100_daily_meals.sql](supabase/history/20261020000100_daily_meals.sql) después de las migraciones anteriores y antes de desplegar esta versión. Crea `scheduled_meals` y la RPC `save_scheduled_day(date,jsonb)`, sin entidad de plan ni favoritos.
-
-Cada registro pertenece a un usuario, fecha y desayuno/comida/cena. La clave primaria impide más de un registro por hueco; las validaciones impiden más de cinco recetas o repetir una receta en el mismo hueco. Los comensales deben ser enteros entre 1 y 100. Lecturas y escrituras requieren `owner_id = auth.uid()` y pertenencia al grupo de editores. No hay acceso anónimo.
-
-La RPC guarda un día de forma atómica y conserva las demás fechas. Recibe solo fecha y comidas: el propietario se obtiene de la sesión del servidor. Una lista vacía elimina las comidas de ese día. El bloqueo transaccional por usuario/fecha serializa guardados del mismo día; entre dos pestañas prevalece el último guardado completo.
-
-La migración bloquea las escrituras antiguas mientras transfiere los datos. Para cada propietario y fecha elige el registro anterior actualizado más recientemente, incluidos los huecos vacíos, mantiene comensales y preparación y quita duplicados del mismo hueco. Los favoritos no se convierten en comidas fechadas. `meal_plans` se conserva como archivo, pero se revocan sus permisos de navegador. No se borran los datos antiguos ni se necesitan claves nuevas.
-
-Comprueba con sesiones reales de dos editores que puedan consultar y guardar sus propias comidas, sin acceder a las del otro. Verifica que anónimos y cuentas sin permiso no puedan leer o escribir, que la RPC no permita elegir otro propietario, que guardar un día no cambie el siguiente, que quitar la última receta lo vacíe y que se rechacen duplicados, seis recetas por hueco y modos no válidos. Comprueba también que la antigua API `meal_plans` ya no permita lecturas desde el navegador. Usa la clave pública y las sesiones correspondientes: SQL Editor como administrador omite RLS.
-
 ## Lista de la compra
 
-La lista actual vive exclusivamente en `localStorage`, con guardado automático por cuenta y navegador. Cualquier cuenta registrada puede usarla. No se guarda ni carga una lista desde Supabase. Los administradores pueden calcular ingredientes consultando su planificación mediante `shopping_plan_amounts`.
+La lista actual vive exclusivamente en `localStorage`, con guardado automático por cuenta y navegador. Cualquier cuenta registrada puede usarla. No se guarda ni carga una lista desde Supabase.
 
 La migración de perfiles elimina `shopping_lists` y `save_shopping_list`. Comparte o exporta las listas anteriores antes de aplicarla si quieres conservarlas. No hay conversión automática ni sincronización entre dispositivos. Consulta [PROFILES.md](PROFILES.md).
-
-## Añadir una receta a Planificación desde su detalle
-
-Antes de publicar esta acción, ejecuta [20261026000300_add_scheduled_recipe.sql](supabase/history/20261026000300_add_scheduled_recipe.sql) en un proyecto con las migraciones anteriores aplicadas. No se ha ejecutado contra Supabase remoto desde este cambio. No necesita nuevas tablas ni modifica las comidas existentes al instalarse.
-
-La RPC `add_scheduled_recipe(date,text,integer,uuid,text)` recibe fecha, comida, comensales, receta y modo de preparación. Usa `SECURITY INVOKER`, las políticas existentes de `scheduled_meals` y el mismo bloqueo por propietario/fecha de `save_scheduled_day`. El propietario se obtiene de `auth.uid()`; exige pertenecer al grupo de editores y comprueba que la receta exista.
-
-Si la comida está vacía, la crea. Si existe, conserva sus comensales, recetas y preparaciones y añade únicamente la nueva receta. Comprueba el máximo de cinco recetas y los duplicados sin distinguir mayúsculas del UUID. Si una petición se repite después de haberse aplicado, devuelve la comida existente sin duplicar ni cambiar la preparación. Si los comensales de una comida existente difieren de los mostrados al confirmar, devuelve un conflicto para actualizar la vista previa. La respuesta indica si se añadió la receta e incluye el hueco guardado, no el día entero.
-
-`npm run test:planner:sql` ejecuta nueve pruebas de las migraciones reales en PostgreSQL/WASM local. Comprueba conservación de otras recetas, comidas y fechas, reintentos, límites, validación, conflictos y aislamiento entre usuarios. No confirma los permisos ni el estado del proyecto remoto.
 
 ## Categorías Líquidos y Frutos secos
 
@@ -168,15 +146,13 @@ Añade `ingredients.annotations` y la firma `save_ingredient(uuid,text,text,json
 
 Las recetas relacionadas incorporan `meal_types` en la misma consulta de nombre y cantidades; mostrar el tipo de plato no requiere otra migración. La prueba `tests/ingredient-annotations-sql.test.cjs` comprueba persistencia, borrado, compatibilidad, reversión ante errores y permisos con PostgreSQL local.
 
-## Alternativas de ingredientes y elección en planificación
+## Alternativas de ingredientes
 
 Aplica [20261201000400_recipe_ingredient_alternatives.sql](supabase/history/20261201000400_recipe_ingredient_alternatives.sql) después de las migraciones anteriores y recarga la aplicación. Esta tarea no la ha aplicado al proyecto remoto.
 
 Añade `recipe_ingredient_alternatives`, enlazada a la receta y al ingrediente original, con alternativas ordenadas, cantidades y equivalencias propias. Actualiza `save_recipe` para guardar las opciones en la misma transacción; los clientes que omiten `ingredientAlternatives` conservan las opciones existentes. Las alternativas comparten la importancia del ingrediente original, sin alterar el catálogo global.
 
-Amplía las comidas planificadas con `ingredientChoices`: el ID y la cantidad de la opción elegida quedan guardados en la comida. La RPC de adición rápida admite un sexto argumento opcional mediante una firma nueva; la firma anterior sigue disponible. El guardado del día valida las elecciones y conserva las ya guardadas aunque después se edite la receta. `shopping_plan_amounts` utiliza únicamente el original o la opción elegida, con el factor de comensales correspondiente. Las búsquedas de recetas consideran también los ingredientes alternativos. Mantiene RLS, permisos de edición y los límites de cinco recetas por comida.
-
-Antes de instalarla, la lectura pública comprobada el 2 de diciembre de 2026 devolvía `PGRST200` al incluir la relación de alternativas y funcionaba al omitirla. El frontend aplica esa compatibilidad a listado, detalle, tarjetas y resúmenes; los errores de red, permisos y otras relaciones no se ocultan. Los guardados no sobrescriben alternativas que no se han podido leer. Las pruebas SQL locales verifican guardado, búsqueda, elección, cantidades de compra, privacidad, permisos y reversión ante errores.
+Antes de instalarla, la lectura pública comprobada el 2 de diciembre de 2026 devolvía `PGRST200` al incluir la relación de alternativas y funcionaba al omitirla. El frontend aplica esa compatibilidad a listado, detalle, tarjetas y resúmenes; los errores de red, permisos y otras relaciones no se ocultan. Los guardados no sobrescriben alternativas que no se han podido leer. Las pruebas SQL locales verifican guardado, búsqueda, cantidades, permisos y reversión ante errores.
 
 Una comprobación posterior confirmó la relación instalada y reprodujo `PGRST201` al consultar `recipe_ingredients(...)` sin identificar la clave foránea. La tabla de alternativas permite que PostgREST infiera otra relación entre las mismas tablas. El cliente y la lectura MCP utilizan `recipe_ingredients!recipe_ingredients_recipe_id_fkey(...)` y `ingredients!recipe_ingredients_ingredient_id_fkey(...)`; las alternativas y las consultas inversas también indican su clave. Se verificaron listado, detalle, tarjetas, filtros y recetas relacionadas con consultas reales de solo lectura después de esta corrección. No requiere otra migración.
 
@@ -190,10 +166,14 @@ Actualiza `save_recipe` para aceptar `ingredientRoles` en el JSON y validar sus 
 
 ## Cantidades de compra
 
-La generación de compra ajusta cantidades a los comensales y al modo de preparación, usa la alternativa elegida y agrupa medidas compatibles. Cada aparición sin cantidad indicada aporta una unidad sin escalar ese valor por comensales. La lista se guarda con control de versión y RLS.
+Las cantidades de la compra se editan manualmente y se guardan automáticamente en el navegador. Se pueden usar gramos, mililitros o unidades con su equivalencia; no se consulta un calendario ni se escalan recetas.
 
 ## Retirada del inventario
 
-Aplica [20261211000100_remove_inventory.sql](supabase/history/20261211/20261211000100_remove_inventory.sql) después de las migraciones anteriores y antes de desplegar esta versión. Elimina las existencias actuales y archivadas, lugares, congeladores, comprobantes de compra y sus RPC, sin guardar una copia. Retira los vínculos de los planes conservando sus recetas, orden, comensales, modos y alternativas. La generación de compra incluye todos los platos y los planes rechazan nuevos campos de inventario.
+Aplica [20261211000100_remove_inventory.sql](supabase/history/20261211/20261211000100_remove_inventory.sql) después de las migraciones anteriores y antes de desplegar esta versión. Elimina las existencias actuales y archivadas, lugares, congeladores, comprobantes de compra y sus RPC, sin guardar una copia.
 
 La interfaz y el MCP dejan de ofrecer esta funcionalidad; actualiza también las herramientas del cliente MCP. La prueba tests/remove-inventory-sql.test.cjs ejecuta la transición con datos en PostgreSQL local. La migración no se ha aplicado al proyecto remoto desde esta tarea.
+
+## Retirada de la planificación
+
+Aplica [20261214000100_remove_planning.sql](supabase/migrations/20261214000100_remove_planning.sql) en la base existente. Elimina `scheduled_meals`, los planes archivados de `meal_plans` y las funciones de consulta, guardado y cálculo de compra por fechas. El borrado de esos datos es definitivo; conserva recetas, ingredientes, alternativas, perfiles e interacciones. El frontend y el MCP dejan de ofrecer estas funciones. La compra es manual y local. La migración está preparada y probada localmente, sin aplicar a Supabase remoto. Consulta [supabase/README.md](supabase/README.md).

@@ -1,0 +1,42 @@
+<section class="collection-page" [attr.aria-busy]="loading()" aria-labelledby="collection-title">
+  <header class="collection-heading">
+    <h1 id="collection-title">{{ list?.label ?? 'Mi colección' }}</h1>
+  </header>
+
+  @if (error()) { <div class="notice" role="alert"><p>{{ error() }}</p><button type="button" [disabled]="loading() || busy() || community.busy()" (click)="load()">Reintentar</button></div> }
+
+  @if (!list) {
+    <div class="collection-lists" aria-label="Mis listas">
+      @for (item of lists; track item.id) {
+        @let count = item.id === 'pending' ? pendingIds().length : favoriteIds().length;
+        <a class="list-card" [routerLink]="['/collection', item.id]">
+          <span class="list-cover" aria-hidden="true"><app-icon [name]="item.icon" /></span>
+          <div class="list-info"><h2>{{ item.label }}</h2><span class="list-count">{{ loading() ? 'Cargando tu lista…' : ready() ? count + ' ' + (count === 1 ? item.singular : item.plural) : 'Tus ' + item.plural }}</span></div>
+        </a>
+      }
+    </div>
+    @if (loading()) { <p class="loading-status" role="status">Cargando tus listas…</p> }
+  } @else if (loading()) {
+    <p class="loading-status" role="status">{{ list.loading }}</p>
+    <div class="recipe-grid">@for (card of [0, 1, 2]; track card) { <app-skeleton variant="recipe-card" /> }</div>
+  } @else if (ready()) {
+    <p class="result-count" role="status">{{ entries().length }} {{ entries().length === 1 ? 'receta' : 'recetas' }}</p>
+    @if (entries().length) {
+      <div class="recipe-grid">
+        @for (recipe of entries(); track recipe.id) {
+          <app-recipe-card [recipe]="recipe" [showFavorite]="list.id === 'favorites'" [favorite]="community.preference(recipe.id).favorite"
+            [showPending]="list.id === 'pending'" [pending]="community.preference(recipe.id).to_cook"
+            [favoriteDisabled]="busy() || community.busy()" [pendingDisabled]="busy() || community.busy()"
+            (favoriteToggled)="removeFavorite($event.id)" (pendingToggled)="removePending($event.id)" (selected)="show($event)" />
+        }
+      </div>
+    } @else {
+      <div class="empty-collection">
+        <span class="empty-icon" aria-hidden="true"><app-icon [name]="list.icon" /></span>
+        <h2>{{ list.emptyTitle }}</h2>
+        <p>{{ list.emptyHint }}</p>
+        <a class="explore-link" routerLink="/recipes">Explorar recetas<app-icon name="arrow-right" /></a>
+      </div>
+    }
+  }
+</section>

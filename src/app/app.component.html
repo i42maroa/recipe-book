@@ -7,7 +7,17 @@
     <router-outlet></router-outlet>
   </main>
 </div>
+<app-bottom-nav />
 <app-notification-center></app-notification-center>
+@if (login.request()) {
+  @defer (on immediate) {
+    <app-login-dialog />
+  } @loading {
+    <div class="form-loading" role="status">Cargando acceso…</div>
+  } @error {
+    <div class="form-loading" role="alert">No se pudo cargar el acceso. <button type="button" (click)="login.close()">Cerrar</button></div>
+  }
+}
 @defer (when community.ratingPrompt()) {
   @if (community.ratingPrompt(); as prompt) { <app-recipe-rating-prompt [prompt]="prompt" /> }
 }

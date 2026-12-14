@@ -19,9 +19,6 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-pr
 .dialog-summary { margin-top: 8px; }
 .add-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .add-dialog-footer button { flex-shrink: 0; margin-inline-start: auto; }
-.add-tabs { display: flex; gap: 4px; margin-bottom: 20px; padding-bottom: 8px; border-bottom: 1px solid var(--color-secondary); }
-.add-tabs button { flex: 1; max-width: 200px; background: transparent; border-color: transparent; }
-.add-tabs button[aria-selected="true"] { background: var(--color-surface); border-color: var(--color-secondary); color: var(--color-primary-dark); font-weight: 600; }
 .shopping-list { margin-top: 28px; padding: 22px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
 .list-heading { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .list-heading h2 { margin: 0; }

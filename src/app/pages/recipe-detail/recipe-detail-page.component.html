@@ -101,9 +101,6 @@
         </div>
       }
       </header>
-      @if (lastPlanned(); as planned) {
-        <div class="recipe-planning-notice" role="status"><p>{{ planningMessage() }}</p><a routerLink="/planner/week" [queryParams]="{ start: planned.meal.date }">Ver planificación<app-icon name="arrow-right" /></a></div>
-      }
       <div class="recipe-detail-columns" [class.ingredients-only]="!steps.length">
         <section class="recipe-ingredients">
           <div class="ingredients-heading">
@@ -150,7 +147,6 @@
       }
     </div>
   </article>
-  @if (planningOpen() && auth.canEdit()) { <app-recipe-planning-dialog [recipe]="recipe" (saved)="recipePlanned($event)" (closed)="planningOpen.set(false)" /> }
   @if (alternativesOpen()) { <app-recipe-alternatives-dialog [recipeId]="recipe.id" [recipe]="recipe" (closed)="alternativesOpen.set(false)" /> }
   @defer (when lightboxOpen) { @if (lightboxOpen) { <app-photo-lightbox [photos]="recipe.photos ?? []" [recipeName]="recipe.name" [initialIndex]="activePhotoIndex" (closed)="lightboxOpen = false" /> } }
 } @else {

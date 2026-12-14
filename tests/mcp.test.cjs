@@ -5,7 +5,7 @@ const { createServer: createNodeServer } = require('node:http');
 const { createClient } = require('@supabase/supabase-js');
 const { createHttpHandler, validateClaims } = require('../out-tsc/mcp/server/mcp/http.js');
 const { loadConfig } = require('../out-tsc/mcp/server/mcp/config.js');
-const { createRecipeSchema, saveDailyPlanSchema, updateRecipeSchema, createIngredientSchema, updateIngredientSchema } = require('../out-tsc/mcp/server/mcp/schemas.js');
+const { createRecipeSchema, updateRecipeSchema, createIngredientSchema, updateIngredientSchema } = require('../out-tsc/mcp/server/mcp/schemas.js');
 const { LaurelService } = require('../out-tsc/mcp/server/mcp/service.js');
 
 const recipeId = '00000000-0000-0000-0000-000000000001';
@@ -31,8 +31,7 @@ function fixture(options = {}) {
       return Promise.resolve({ data: name === 'is_recipe_editor' ? state.allowed : name === 'save_recipe_optimized' ? [{ id: state.savedId }]
         : name === 'update_mcp_recipe' ? { id: recipeId, version: recipeVersion }
         : name === 'save_ingredient' ? state.savedId
-        : name === 'update_mcp_ingredient' ? { id: ingredientId, version: recipeVersion }
-        : name === 'get_mcp_scheduled_day' ? { date: args.p_date, meals: [], version: 'a'.repeat(32) } : null,
+        : name === 'update_mcp_ingredient' ? { id: ingredientId, version: recipeVersion } : null,
       error: name === 'is_recipe_editor' ? null : state.rpcError });
     },
     from: name => builder(name),
@@ -66,22 +65,19 @@ async function rpc(handler, method, params = {}, extraHeaders = {}) {
   return { response, data };
 }
 
-test('MCP negotiates a real protocol handshake and lists ten tools without login', async () => {
+test('MCP negotiates a real protocol handshake and lists eight tools without login', async () => {
   const { handler } = fixture();
   const init = await rpc(handler, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   assert.equal(init.data.result.serverInfo.name, 'laurel');
   const { data } = await rpc(handler, 'tools/list');
-  assert.deepEqual(data.result.tools.map(tool => tool.name).sort(), ['create_ingredient', 'create_recipe', 'get_daily_plan', 'get_ingredient', 'get_recipe', 'save_daily_plan', 'search_ingredients', 'search_recipes', 'update_ingredient', 'update_recipe']);
+  assert.deepEqual(data.result.tools.map(tool => tool.name).sort(), ['create_ingredient', 'create_recipe', 'get_ingredient', 'get_recipe', 'search_ingredients', 'search_recipes', 'update_ingredient', 'update_recipe']);
   for (const name of ['get_ingredient', 'create_ingredient', 'update_ingredient']) {
     const tool = data.result.tools.find(tool => tool.name === name);
     assert.equal(tool.annotations.readOnlyHint, name === 'get_ingredient');
     assert.equal(tool.annotations.destructiveHint, name === 'update_ingredient');
     assert.equal(tool._meta.securitySchemes[0].type, name === 'get_ingredient' ? 'noauth' : 'oauth2');
   }
-  const save = data.result.tools.find(tool => tool.name === 'save_daily_plan');
-  assert.equal(save.annotations.destructiveHint, true);
-  assert.equal(save._meta.securitySchemes[0].type, 'oauth2');
   const update = data.result.tools.find(tool => tool.name === 'update_recipe');
   assert.equal(update.annotations.destructiveHint, true);
   assert.equal(update._meta.securitySchemes[0].type, 'oauth2');
@@ -114,13 +110,11 @@ test('recipe detail sorts preparation steps and reports a missing recipe', async
 
 test('private tools return an OAuth challenge without making database calls', async () => {
   const { handler, calls } = fixture();
-  for (const name of ['create_recipe', 'get_daily_plan', 'save_daily_plan', 'update_recipe', 'create_ingredient', 'update_ingredient']) {
+  for (const name of ['create_recipe', 'update_recipe', 'create_ingredient', 'update_ingredient']) {
     const args = name === 'create_recipe' ? { name: 'Ensalada', ingredientIds: [ingredientId] }
-      : name === 'get_daily_plan' ? { date: '2026-11-23' }
       : name === 'update_recipe' ? { id: recipeId, expectedVersion: recipeVersion, changes: { servings: 2 } }
       : name === 'create_ingredient' ? { name: 'Tomate', category: 'Verdura', baseUnit: 'g' }
-      : name === 'update_ingredient' ? { id: ingredientId, expectedVersion: recipeVersion, changes: { name: 'Tomate nuevo' } }
-      : { date: '2026-11-23', meals: [], expectedVersion: 'a'.repeat(32) };
+      : { id: ingredientId, expectedVersion: recipeVersion, changes: { name: 'Tomate nuevo' } };
     const { data } = await rpc(handler, 'tools/call', { name, arguments: args });
     assert.equal(data.result.isError, true);
     assert.match(data.result._meta['mcp/www_authenticate'][0], /oauth-protected-resource/);
@@ -221,7 +215,7 @@ test('metadata is public, uncached and advertises the canonical resource and iss
 test('bad token signatures and wrong claims fail before tools execute', async () => {
   const { handler, state, calls } = fixture();
   state.authError = Error('bad signature');
-  const result = await rpc(handler, 'tools/call', { name: 'get_daily_plan', arguments: { date: '2026-11-23' } }, { Authorization: 'Bearer fake' });
+  const result = await rpc(handler, 'tools/call', { name: 'create_recipe', arguments: { name: 'Ensalada', ingredientIds: [ingredientId] } }, { Authorization: 'Bearer fake' });
   assert.equal(result.response.status, 401);
   assert.match(result.response.headers.get('www-authenticate'), /resource_metadata/);
   assert.equal(calls.filter(call => call.name || call.table).length, 0);
@@ -264,7 +258,7 @@ test('discovery diagnostics record anonymous and authenticated lists and cannot 
   for (const headers of [{}, { Authorization: 'Bearer private-token' }]) {
     const result = await rpc(handler, 'tools/list', {}, headers);
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.result.tools.length, 10);
+    assert.equal(result.data.result.tools.length, 8);
   }
   assert.deepEqual(logs.map(entry => [entry.method, entry.status, entry.authorization]),
     [['tools/list', 200, 'absent'], ['tools/list', 200, 'accepted']]);
@@ -302,7 +296,7 @@ test('authenticated requests use separate clients and forward the caller token t
   const { handler, calls, state } = fixture();
   for (const token of ['first-user-token', 'second-user-token']) {
     state.tokenClaims = { ...claims(), sub: token === 'first-user-token' ? owner : ingredientId };
-    const result = await rpc(handler, 'tools/call', { name: 'get_daily_plan', arguments: { date: '2026-11-23' } }, { Authorization: `Bearer ${token}` });
+    const result = await rpc(handler, 'tools/call', { name: 'create_recipe', arguments: { name: 'Ensalada', ingredientIds: [ingredientId] } }, { Authorization: `Bearer ${token}` });
     assert.equal(result.data.result.isError, undefined);
   }
   const scoped = calls.filter(call => call.factory?.accessToken);
@@ -312,12 +306,12 @@ test('authenticated requests use separate clients and forward the caller token t
   assert.equal(scoped[0].factory.auth.persistSession, false);
 });
 
-test('non-editors cannot create recipes or access a private daily plan', async () => {
+test('non-editors cannot create recipes', async () => {
   const { handler, state, calls } = fixture();
   state.allowed = false;
-  const result = await rpc(handler, 'tools/call', { name: 'get_daily_plan', arguments: { date: '2026-11-23' } }, { Authorization: 'Bearer fake' });
+  const result = await rpc(handler, 'tools/call', { name: 'create_recipe', arguments: { name: 'Ensalada', ingredientIds: [ingredientId] } }, { Authorization: 'Bearer fake' });
   assert.equal(result.data.result.structuredContent.code, 'FORBIDDEN');
-  assert.equal(calls.filter(call => call.name === 'get_mcp_scheduled_day').length, 0);
+  assert.equal(calls.filter(call => call.name === 'save_recipe_optimized').length, 0);
 });
 
 test('creation reuses the transactional save, fixes p_id to null and returns the committed ID', async () => {
@@ -381,31 +375,6 @@ test('recipe updates forward only requested changes and the exact version withou
   assert.equal(denied.data.result.structuredContent.code, 'FORBIDDEN');
   assert.equal(calls.filter(call => call.name === 'update_mcp_recipe').length, 5);
   assert.equal(calls.filter(call => call.name === 'save_recipe_optimized' || call.table).length, 0);
-});
-
-test('daily plans reject impossible dates, repeated slots/recipes, foreign owners and inventory payloads', () => {
-  const meal = { slot: 'lunch', servings: 2, recipes: [{ recipeId, mode: 'scale' }] };
-  const base = { date: '2026-11-23', meals: [meal], expectedVersion: 'a'.repeat(32) };
-  for (const value of [{ ...base, date: '2026-02-30' }, { ...base, owner_id: owner }, { ...base, expectedVersion: undefined },
-    { ...base, meals: [meal, meal] }, { ...base, meals: [{ ...meal, servings: 0 }] },
-    { ...base, meals: [{ ...meal, recipes: [{ mode: 'scale' }] }] },
-    { ...base, meals: [{ ...meal, recipes: [meal.recipes[0], { recipeId: recipeId.toUpperCase(), mode: 'scale' }] }] },
-    { ...base, meals: [{ ...meal, recipes: [{ recipeId, inventory: {} }] }] }]) {
-    assert.equal(saveDailyPlanSchema.safeParse(value).success, false);
-  }
-  assert.equal(saveDailyPlanSchema.safeParse({ ...base, meals: [] }).success, true);
-});
-
-test('daily save forwards the expected version and reports conflicts without retrying', async () => {
-  const { handler, calls, state } = fixture();
-  state.rpcError = { code: 'PT409', message: 'sensitive details' };
-  const result = await rpc(handler, 'tools/call', { name: 'save_daily_plan', arguments: { date: '2026-11-23', meals: [], expectedVersion: 'a'.repeat(32) } }, { Authorization: 'Bearer fake' });
-  assert.equal(result.data.result.isError, true);
-  assert.equal(result.data.result.structuredContent.code, 'CONFLICT');
-  const saves = calls.filter(call => call.name === 'save_mcp_scheduled_day');
-  assert.equal(saves.length, 1);
-  assert.equal(saves[0].args.p_expected_version, 'a'.repeat(32));
-  assert.doesNotMatch(JSON.stringify(result.data), /sensitive details/);
 });
 
 test('transport rejects hostile origins, batches, oversized payloads and non-JSON bodies', async () => {

@@ -3,17 +3,18 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import type { OAuthAuthorizationDetails } from '@supabase/supabase-js';
 import { AuthService } from '../../services/auth.service';
 import { SupabaseService } from '../../services/supabase.service';
-import { LoginPageComponent } from '../login/login-page.component';
+import { LoginDialogService } from '../../services/login-dialog.service';
 import { ButtonComponent } from '../../components/shared/button/button.component';
 import { isOAuthAuthorizationId } from '../../utils/oauth.utils';
 
 @Component({
   selector: 'app-oauth-consent-page', standalone: true,
-  imports: [RouterLink, LoginPageComponent, ButtonComponent],
+  imports: [RouterLink, ButtonComponent],
   templateUrl: './oauth-consent-page.component.html', styleUrl: './oauth-consent-page.component.css',
 })
 export class OAuthConsentPageComponent {
   readonly auth = inject(AuthService);
+  readonly login = inject(LoginDialogService);
   private readonly supabase = inject(SupabaseService);
   private readonly route = inject(ActivatedRoute);
   readonly details = signal<OAuthAuthorizationDetails | null>(null);

@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  --bottom-nav-offset: 0px;
 
   /* Colores principales */
   --color-primary: #41664c;
@@ -44,4 +45,7 @@
   /* Tipografía */
   --font-serif: 'Playfair Display', Georgia, serif;
   --font-sans: 'DM Sans', Arial, sans-serif;
+}
+@media (max-width: 1120px) {
+  :root { --bottom-nav-offset: calc(68px + env(safe-area-inset-bottom, 0px)); }
 }

@@ -30,7 +30,6 @@ export type RecipeDifficulty = 'Fácil' | 'Media' | 'Difícil';
 export type RecipeStatus = 'draft' | 'testing' | 'published';
 export type RecipeIngredientRole = 'main' | 'secondary' | 'optional';
 export interface RecipeIngredientAlternative { ingredientId: string; amount: RecipeIngredientAmount | null }
-export type RecipeIngredientChoices = Record<string, RecipeIngredientAlternative>;
 
 export interface Recipe {
   id: string;

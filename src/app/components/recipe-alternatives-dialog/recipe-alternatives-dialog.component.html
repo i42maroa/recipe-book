@@ -6,27 +6,22 @@
     @if (groups().length) { <div class="exchange-headings"><span>Original</span><span class="alternative-heading">Alternativa</span></div> }
     @for (group of groups(); track group.id) {
       @let original = group.options[0];
-      <section class="group" [attr.role]="selectable() ? 'radiogroup' : null" [attr.aria-label]="'Opciones para ' + group.name">
-        @if (selectable()) {
-          <label class="keep-original"><input type="radio" [name]="'alternative-' + group.id" [checked]="selected(group.id, original.ingredientId)" (change)="choose(group.id, original)"><span>Mantener {{ original.name }}</span></label>
-        }
+      <section class="group" [attr.aria-label]="'Opciones para ' + group.name">
         @for (option of group.options.slice(1); track option.ingredientId) {
-          <label class="exchange-row" [class.selectable]="selectable()" [class.selected]="selectable() && selected(group.id, option.ingredientId)">
+          <div class="exchange-row">
             <span class="ingredient-side">
               <strong>{{ original.name }}</strong>
               @if (amountLabel(original); as amount) { <span class="amount">{{ amount }}</span> }
             </span>
             <app-icon class="exchange-icon" name="swap" />
             <span class="ingredient-side replacement">
-              @if (selectable()) { <input type="radio" [name]="'alternative-' + group.id" [checked]="selected(group.id, option.ingredientId)" [attr.aria-label]="'Usar ' + option.name + ' en lugar de ' + original.name" (change)="choose(group.id, option)"> }
               <span class="ingredient-info"><strong>{{ option.name }}</strong>
                 @if (amountLabel(option); as amount) { <span class="amount">{{ amount }}</span> }
               </span>
             </span>
-          </label>
+          </div>
         }
       </section>
     } @empty { <p>Esta receta no tiene alternativas configuradas.</p> }
   }
-  @if (selectable()) { <footer><button type="button" (click)="closed.emit()">Cancelar</button><button type="button" class="primary" [disabled]="loading() || !!error()" (click)="apply()">Aplicar opciones</button></footer> }
 </dialog>

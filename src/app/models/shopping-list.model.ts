@@ -6,15 +6,3 @@ export interface ShoppingItem extends Pick<Ingredient, 'id' | 'name' | 'category
   unquantified?: number;
   notes?: string[];
 }
-
-export interface ShoppingRequirementRow {
-  source: string;
-  id: string;
-  name: string;
-  category: Ingredient['category'];
-  base_unit: 'g' | 'ml';
-  unit_quantity: number | null;
-  amount: RecipeIngredientAmount | null;
-  factor: number;
-  missing_servings: boolean;
-}

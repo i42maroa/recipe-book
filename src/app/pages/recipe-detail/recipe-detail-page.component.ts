@@ -1,5 +1,6 @@
 import { RecipeCommunityComponent } from '../../components/recipe-community/recipe-community.component';
 import { AuthService } from '../../services/auth.service';
+import { LoginDialogService } from '../../services/login-dialog.service';
 import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 import { environment } from '../../../environments/environment';
 import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
@@ -25,13 +26,11 @@ import { isUuid } from '../../utils/uuid.utils';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
 import { groupRecipeIngredients } from '../../utils/recipe-ingredients.utils';
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
-import { RecipePlanningDialogComponent } from '../../components/recipe-planning-dialog/recipe-planning-dialog.component';
-import { MEAL_SLOTS, ScheduledRecipeAddition } from '../../models/scheduled-meal.model';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipePlanningDialogComponent, RecipeAlternativesDialogComponent],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
@@ -55,17 +54,7 @@ export class RecipeDetailPageComponent {
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
-  readonly planningOpen = signal(false);
   readonly alternativesOpen = signal(false);
-  readonly lastPlanned = signal<ScheduledRecipeAddition | null>(null);
-  readonly planningMessage = computed(() => {
-    const result = this.lastPlanned();
-    if (!result) return '';
-    const slot = MEAL_SLOTS.find(item => item.id === result.meal.slot)?.label.toLowerCase();
-    const date = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-      .format(new Date(`${result.meal.date}T00:00:00Z`));
-    return `${result.added ? 'Receta añadida' : 'La receta ya estaba añadida'} ${slot === 'desayuno' ? 'al desayuno' : `a la ${slot}`} del ${date}.`;
-  });
   private readonly route = inject(ActivatedRoute);
   private readonly ratingRequested = toSignal(this.route.queryParamMap.pipe(map(params => params.get('rate') === '1'), distinctUntilChanged()), { initialValue: false });
   private readonly recipeService = inject(RecipeService);
@@ -73,6 +62,7 @@ export class RecipeDetailPageComponent {
   readonly ingredientService = inject(IngredientService);
   private readonly notifications = inject(NotificationService);
   readonly auth = inject(AuthService);
+  private readonly login = inject(LoginDialogService);
 
   readonly ingredients$ = this.ingredientService.ingredients$;
   private readonly retries = new Subject<void>();
@@ -85,7 +75,6 @@ export class RecipeDetailPageComponent {
       this.lightboxOpen = false;
       this.isRating.set(false);
 
-      this.planningOpen.set(false); this.lastPlanned.set(null);
       this.alternativesOpen.set(false);
       return isUuid(id) ? from(this.recipeService.loadRecipe(id)).pipe(
         map(() => ({ id, loading: false, error: false })),
@@ -112,17 +101,13 @@ export class RecipeDetailPageComponent {
       const current = this.auth.canEdit() ? this.auth.user()?.id : undefined;
       if (current !== audience) { audience = current; untracked(() => this.retries.next()); }
     });
-    let planningOwner = this.auth.user()?.id;
     effect(() => {
       const view = this.view();
-      const owner = this.auth.user()?.id;
-      if (owner !== planningOwner) { planningOwner = owner; this.planningOpen.set(false); this.lastPlanned.set(null); }
       this.actions.recipeId.set(view && !view.loading && !view.error ? view.recipe?.id ?? null : null);
-      this.actions.busy.set(this.planningOpen() || this.savingRating() || this.community.busy() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
+      this.actions.busy.set(this.savingRating() || this.community.busy() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
       this.actions.preferencesReady.set(this.preferencesReady());
       this.actions.annotationReady.set(this.annotations()?.ownReady() ?? false);
       this.actions.hasAnnotation.set(!!this.annotations()?.ownComment());
-      if (!this.auth.canEdit()) { this.planningOpen.set(false); this.lastPlanned.set(null); }
     });
     effect(() => {
       const view = this.view(), owner = this.auth.user()?.id;
@@ -151,12 +136,6 @@ export class RecipeDetailPageComponent {
     this.actions.pending$.pipe(takeUntilDestroyed()).subscribe(id => {
       const recipe = this.actionRecipe(id); if (recipe) void this.togglePreference(recipe, 'to_cook');
     });
-    this.actions.planning$.pipe(takeUntilDestroyed()).subscribe(id => {
-      const view = this.view();
-      if (this.auth.canEdit() && view?.recipe?.id === id && !view.loading && !view.error) {
-        this.planningOpen.set(true);
-      }
-    });
     destroyRef.onDestroy(() => { this.actions.recipeId.set(null); this.actions.busy.set(false); this.actions.preferencesReady.set(false); this.actions.annotationReady.set(false); this.actions.hasAnnotation.set(false); });
     void this.ingredientService.ensureLoaded().catch(() => undefined);
   }
@@ -184,7 +163,7 @@ export class RecipeDetailPageComponent {
   }
 
   async togglePreference(recipe: Recipe, field: 'favorite' | 'to_cook'): Promise<void> {
-    if (!this.auth.user()) { await this.router.navigate(['/login']); return; }
+    if (!this.auth.user()) { this.login.open(); return; }
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.community.busy() || this.savingRating()) return;
     const owner = this.auth.user()?.id, revision = this.preferenceRevision;
     try { await this.community.setPreference(recipe.id, { [field]: !this.community.preference(recipe.id)[field] }, recipe.name); }
@@ -217,11 +196,6 @@ export class RecipeDetailPageComponent {
       catch { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error('La puntuación está guardada, pero no se pudo actualizar la media. Recarga la receta.'); }
     } catch (error) { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error((error as { message?: string })?.message || 'No se pudo guardar la valoración.'); }
     finally { if (this.activeInteraction(owner, recipe.id, revision)) this.savingRating.set(false); }
-  }
-
-  recipePlanned(result: ScheduledRecipeAddition): void {
-    this.lastPlanned.set(result); this.planningOpen.set(false);
-    this.notifications.success(this.planningMessage());
   }
 
   async shareRecipe(recipe: Recipe): Promise<void> {

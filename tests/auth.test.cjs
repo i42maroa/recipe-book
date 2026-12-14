@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadService } = require('./helpers/load-service.cjs');
-const oauthUtils = loadService('src/app/utils/oauth.utils.ts', {});
 
 function setup() {
   const document = new EventTarget();
@@ -40,20 +39,16 @@ function setup() {
     DOCUMENT: document,
     DestroyRef: { onDestroy: (handler) => cleanup.push(handler) },
     SupabaseService: { client, requireClient: () => client },
-  }, { window: { location: { origin: 'https://laurel.example.com' } } }, { '../utils/oauth.utils': oauthUtils });
+  }, { window: { location: { origin: 'https://laurel.example.com' } } });
   return { auth: new AuthService(), state, document, dispose: () => cleanup.forEach((handler) => handler()) };
 }
 
-test('Google login preserves the opaque Supabase authorization ID in its consent return URL', async () => {
+test('Google login always returns through the existing allowlisted login callback', async () => {
   const { auth, state, dispose } = setup();
   try {
-    const authorizationId = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345';
-    await auth.signInWithGoogle(authorizationId);
-    assert.equal(state.oauthRequests[0].options.redirectTo, `https://laurel.example.com/oauth/consent?authorization_id=${authorizationId}`);
-    for (const invalid of [undefined, '', '../../elsewhere', 'abc?next=elsewhere']) {
-      await auth.signInWithGoogle(invalid);
-      assert.equal(state.oauthRequests.at(-1).options.redirectTo, 'https://laurel.example.com/login');
-    }
+    await auth.signInWithGoogle();
+    assert.equal(state.oauthRequests[0].provider, 'google');
+    assert.equal(state.oauthRequests[0].options.redirectTo, 'https://laurel.example.com/login');
   } finally { dispose(); }
 });
 
