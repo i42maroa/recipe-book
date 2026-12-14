@@ -1,12 +1,12 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, ElementRef, HostListener, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import { ShoppingPlanPickerComponent } from '../../components/shopping-plan-picker/shopping-plan-picker.component';
 import { IngredientFilterComponent } from '../../components/shared/filters/ingredient-filter/ingredient-filter.component';
 import { IconComponent } from '../../components/shared/icon/icon.component';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
 import { ShoppingItem } from '../../models/shopping-list.model';
 import { AuthService } from '../../services/auth.service';
+import { LoginDialogService } from '../../services/login-dialog.service';
 import { IngredientService } from '../../services/ingredient.service';
 import { NotificationService } from '../../services/notification.service';
 import { ShoppingListService } from '../../services/shopping-list.service';
@@ -19,13 +19,14 @@ import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 
 @Component({
   selector: 'app-shopping-page', standalone: true,
-  imports: [IngredientFilterComponent, ShoppingPlanPickerComponent, ShoppingAmountDialogComponent, IconComponent, SkeletonComponent],
+  imports: [IngredientFilterComponent, ShoppingAmountDialogComponent, IconComponent, SkeletonComponent],
   templateUrl: './shopping-page.component.html',
   styleUrl: './shopping-page.component.css',
 })
 export class ShoppingPageComponent {
   readonly list = inject(ShoppingListService);
   readonly auth = inject(AuthService);
+  private readonly login = inject(LoginDialogService);
   readonly ingredients = inject(IngredientService);
   private readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
@@ -33,7 +34,6 @@ export class ShoppingPageComponent {
   private readonly document = inject(DOCUMENT);
   private readonly addDialog = viewChild<ElementRef<HTMLDialogElement>>('addDialog');
   private readonly ingredientPicker = viewChild(IngredientFilterComponent);
-  readonly planningPicker = viewChild<ShoppingPlanPickerComponent>('planningPicker');
   readonly editingQuantity = signal<ShoppingItem | null>(null);
   readonly quantityLabel = shoppingQuantityLabel;
   readonly amountLabel = (amount: RecipeIngredientAmount): string => ingredientAmountLabel(amount, true) ?? '';
@@ -42,7 +42,6 @@ export class ShoppingPageComponent {
   readonly locked = computed(() => this.list.loading() || this.list.saving());
   readonly creatingIngredient = computed(() => this.ingredientPicker()?.addingIngredient() ?? false);
   readonly addOpen = signal(false);
-  readonly addMode = signal<'manual' | 'planning'>('manual');
   readonly sharing = signal(false);
   readonly manualShareText = signal('');
   readonly selectedIds = computed(() => this.list.items().map(item => item.id));
@@ -53,7 +52,7 @@ export class ShoppingPageComponent {
       if (!this.auth.user() || this.auth.user()?.id !== this.owner) {
         this.editingQuantity.set(null);
         this.addOpen.set(false); this.addDialog()?.nativeElement.close();
-        this.addMode.set('manual'); this.manualShareText.set(''); void this.router.navigate(['/login']);
+        this.manualShareText.set(''); this.login.open({ returnUrl: '/shopping' }); void this.router.navigate(['/recipes']);
       }
     });
     effect(onCleanup => {
@@ -90,26 +89,6 @@ export class ShoppingPageComponent {
   remove(id: string): void { this.list.remove(id); this.manualShareText.set(''); }
 
   clear(): void { this.list.clear(); this.manualShareText.set(''); }
-
-  tabKeydown(event: KeyboardEvent): void {
-    if (this.creatingIngredient() || !this.auth.canEdit()) return;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const mode = event.key === 'Home' ? 'manual' : event.key === 'End' ? 'planning'
-      : this.addMode() === 'manual' ? 'planning' : 'manual';
-    this.addMode.set(mode);
-    const tab = event.currentTarget as HTMLElement;
-    tab.parentElement?.querySelector<HTMLButtonElement>(`#shopping-tab-${mode}`)?.focus();
-  }
-
-  addPlanning(items: ShoppingItem[]): void {
-    if (!this.addOpen() || this.addMode() !== 'planning' || !this.auth.user() || this.auth.user()?.id !== this.owner || this.locked() || this.creatingIngredient()) return;
-    try {
-      if (!this.list.addPlanning(items)) return;
-      this.manualShareText.set(''); this.closeAdd(); this.addMode.set('manual');
-      this.notifications.success('Ingredientes del planning añadidos. Guardados en este navegador.');
-    } catch (error) { this.notifications.error(error instanceof Error ? error.message : 'No se pudieron añadir los ingredientes del planning.'); }
-  }
 
   async save(): Promise<void> {
     if (this.creatingIngredient()) return;

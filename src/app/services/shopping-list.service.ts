@@ -1,35 +1,17 @@
 import { DOCUMENT } from '@angular/common';
 import { environment } from '../../environments/environment';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { merge } from 'rxjs';
 import type { Ingredient, RecipeIngredientAmount } from '../models/recipe.model';
-import type { ShoppingItem, ShoppingRequirementRow } from '../models/shopping-list.model';
-import { addManualShoppingItems, addPlannedShoppingItems, shoppingFingerprint, validShoppingItems, validShoppingRange } from '../utils/shopping-list.utils';
+import type { ShoppingItem } from '../models/shopping-list.model';
+import { addManualShoppingItems, shoppingFingerprint, validShoppingItems } from '../utils/shopping-list.utils';
 import { AuthService } from './auth.service';
-import { SupabaseService } from './supabase.service';
-import { IngredientService } from './ingredient.service';
-import { RecipeService } from './recipe.service';
-import { ScheduledMealService } from './scheduled-meal.service';
-import { combineShoppingAmounts, shoppingDefaultQuantity, shoppingRequirements } from '../utils/shopping-quantities.utils';
-import { isUuid } from '../utils/uuid.utils';
-
-const PREVIEW_TTL = 300_000;
-const MAX_PREVIEWS = 20;
-
-interface PlanningRequest {
-  promise: Promise<ShoppingItem[]>;
-  controller: AbortController;
-  consumers: number;
-}
+import { combineShoppingAmounts, shoppingDefaultQuantity } from '../utils/shopping-quantities.utils';
 
 @Injectable({ providedIn: 'root' })
 export class ShoppingListService {
   private readonly auth = inject(AuthService);
   private readonly document = inject(DOCUMENT);
-  private readonly supabase = inject(SupabaseService);
   private owner: string | undefined;
-  private generation = 0;
   private savedFingerprint = signal(shoppingFingerprint([]));
   private readonly draft = signal<ShoppingItem[]>([]);
   readonly items = this.draft.asReadonly();
@@ -39,37 +21,18 @@ export class ShoppingListService {
   readonly error = signal('');
   readonly saveError = signal('');
   readonly dirty = computed(() => shoppingFingerprint(this.items()) !== this.savedFingerprint());
-  private previewRevision = 0;
-  private readonly previews = new Map<string, { items: ShoppingItem[]; expires: number }>();
-  private readonly previewRequests = new Map<string, PlanningRequest>();
-
   constructor() {
     effect(() => { this.syncOwner(); });
-    merge(inject(RecipeService).changes$, inject(ScheduledMealService).changes$, inject(IngredientService).ingredientIndex$)
-      .pipe(takeUntilDestroyed()).subscribe(() => this.invalidatePreviews());
-  }
-
-  private invalidatePreviews(): void {
-    this.previewRevision++;
-    this.previews.clear();
-    // Existing consumers may finish, but their results must not repopulate the cache.
-    this.previewRequests.clear();
   }
 
   private syncOwner(): string | undefined {
     const owner = this.auth.user()?.id;
     if (owner !== this.owner) {
-      for (const request of this.previewRequests.values()) request.controller.abort();
-      this.invalidatePreviews();
-      this.owner = owner; this.generation++;
+      this.owner = owner;
       this.draft.set([]); this.savedFingerprint.set(shoppingFingerprint([]));
       this.ready.set(false); this.loading.set(false); this.saving.set(false); this.error.set(''); this.saveError.set('');
     }
     return owner;
-  }
-
-  private active(owner: string, generation: number): boolean {
-    return this.auth.user()?.id === owner && this.owner === owner && this.generation === generation;
   }
 
   private storageKey(): string { return 'laurel:shopping:v1:' + environment.supabaseUrl + ':' + this.owner; }
@@ -95,11 +58,6 @@ export class ShoppingListService {
   add(ingredients: Ingredient[]): void {
     if (!this.editable()) return;
     this.draft.set(addManualShoppingItems(this.items(), ingredients)); this.saveError.set(''); this.persist();
-  }
-
-  addPlanning(items: ShoppingItem[]): boolean {
-    if (!this.editable()) return false;
-    this.draft.set(addPlannedShoppingItems(this.items(), items)); this.saveError.set(''); this.persist(); return true;
   }
 
   remove(id: string): void {
@@ -156,84 +114,4 @@ export class ShoppingListService {
       this.saveError.set('No se pudo guardar en este navegador. Se conserva el borrador para reintentar.'); return false;
     } finally { this.saving.set(false); }
   }
-
-  async fromPlanning(from: string, to: string, signal: AbortSignal): Promise<ShoppingItem[]> {
-    if (!validShoppingRange(from, to)) throw new Error('Selecciona un intervalo de fechas válido.');
-    const owner = this.syncOwner(); const generation = this.generation;
-    if (!owner) throw new Error('Necesitas una sesión autorizada.');
-    if (!this.auth.canEdit()) throw new Error('Necesitas una sesión de administrador para consultar la planificación.');
-    signal.throwIfAborted();
-    if (!this.active(owner, generation)) throw new Error('La sesión ha cambiado.');
-    const key = `${from}:${to}`;
-    const cached = this.previews.get(key);
-    if (cached && cached.expires > Date.now()) return structuredClone(cached.items);
-    this.previews.delete(key);
-    let request = this.previewRequests.get(key);
-    if (request?.controller.signal.aborted) request = undefined;
-    if (!request) {
-      const controller = new AbortController();
-      const revision = this.previewRevision;
-      const promise = this.readPlanning(from, to, owner, generation, controller.signal).then(items => {
-        if (revision === this.previewRevision && !controller.signal.aborted && this.active(owner, generation)) {
-          this.previews.set(key, { items: structuredClone(items), expires: Date.now() + PREVIEW_TTL });
-          while (this.previews.size > MAX_PREVIEWS) this.previews.delete(this.previews.keys().next().value!);
-        }
-        return items;
-      });
-      request = { promise, controller, consumers: 0 };
-      this.previewRequests.set(key, request);
-    }
-    return this.waitForPlanning(key, request, signal);
-  }
-
-  private waitForPlanning(key: string, request: PlanningRequest, signal: AbortSignal): Promise<ShoppingItem[]> {
-    request.consumers++;
-    let aborted: () => void;
-    return new Promise<ShoppingItem[]>((resolve, reject) => {
-      aborted = () => reject(signal.reason);
-      signal.addEventListener('abort', aborted, { once: true });
-      request.promise.then(items => {
-        if (signal.aborted) aborted();
-        else resolve(structuredClone(items));
-      }, reject);
-    }).finally(() => {
-      signal.removeEventListener('abort', aborted);
-      request.consumers--;
-      if (!request.consumers) {
-        request.controller.abort();
-        if (this.previewRequests.get(key) === request) this.previewRequests.delete(key);
-      }
-    });
-  }
-
-  private async readPlanning(from: string, to: string, owner: string, generation: number, signal: AbortSignal): Promise<ShoppingItem[]> {
-    await this.auth.requireEditor();
-    const rows: ShoppingRequirementRow[] = [];
-    let total: number | null = null;
-    for (;;) {
-      signal.throwIfAborted();
-      if (!this.active(owner, generation) || !this.auth.canEdit()) throw new Error('La sesión ha cambiado.');
-      const { data, count, error } = await this.supabase.requireClient().rpc('shopping_plan_amounts', {
-        p_from: from, p_to: to,
-      }, rows.length === 0 ? { count: 'exact' } : {}).order('source')
-        .range(rows.length, rows.length + 199).abortSignal(signal);
-      signal.throwIfAborted();
-      if (!this.active(owner, generation) || !this.auth.canEdit()) throw new Error('La sesión ha cambiado.');
-      if (error) throw new Error(this.message(error, 'No se pudieron calcular los ingredientes del planning.'));
-      if (rows.length === 0) total = count ?? null;
-      if (!Array.isArray(data)) throw new Error('No se pudo interpretar la lista de ingredientes del planning.');
-      const batch: ShoppingRequirementRow[] = data.map(row => ({ ...row, factor: Number(row.factor), unit_quantity: row.unit_quantity === null ? null : Number(row.unit_quantity) }));
-      if (batch.some(row => typeof row.source !== 'string' || typeof row.id !== 'string' || !isUuid(row.id)
-        || typeof row.missing_servings !== 'boolean' || !['g', 'ml'].includes(row.base_unit) || !Number.isFinite(row.factor) || row.factor <= 0)) throw new Error('Las cantidades calculadas no son válidas.');
-      rows.push(...batch);
-      if (!batch.length && total !== null && rows.length < total) throw new Error('El planning ha cambiado durante el cálculo. Vuelve a intentarlo.');
-      if (!batch.length || (total !== null && rows.length >= total)) break;
-    }
-    if (new Set(rows.map(row => row.source)).size !== rows.length) throw new Error('El planning ha cambiado durante el cálculo. Vuelve a intentarlo.');
-    const items = shoppingRequirements(rows);
-    if (!validShoppingItems(items)) throw new Error('La lista calculada contiene ingredientes repetidos. Vuelve a intentarlo.');
-    return items;
-  }
-
-  private message(error: unknown, fallback: string): string { return (error as { message?: string })?.message || fallback; }
 }

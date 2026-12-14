@@ -63,19 +63,6 @@ create table "public"."ingredients" (
   "annotations" text
 );
 
-create table "public"."meal_plans" (
-  "id" uuid default gen_random_uuid() not null,
-  "owner_id" uuid default auth.uid() not null,
-  "name" text not null,
-  "kind" text not null,
-  "start_date" date not null,
-  "end_date" date not null,
-  "servings" integer not null,
-  "entries" jsonb default '[]'::jsonb not null,
-  "created_at" timestamp with time zone default now() not null,
-  "updated_at" timestamp with time zone default now() not null
-);
-
 create table "public"."profiles" (
   "id" uuid not null,
   "display_name" text not null,
@@ -169,15 +156,6 @@ create table "public"."recipes" (
   "rating_count" integer default 0 not null
 );
 
-create table "public"."scheduled_meals" (
-  "owner_id" uuid default auth.uid() not null,
-  "meal_date" date not null,
-  "slot" text not null,
-  "servings" integer not null,
-  "recipes" jsonb not null,
-  "updated_at" timestamp with time zone default now() not null
-);
-
 CREATE OR REPLACE FUNCTION private.complete_profile_username()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -236,75 +214,6 @@ begin
   return null;
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.add_scheduled_recipe(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-declare
-  current_meal public.scheduled_meals%rowtype;
-  was_added boolean := false;
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then
-    raise exception 'Necesitas pertenecer al grupo de editores.' using errcode = '42501';
-  end if;
-  if p_date is null or p_date < date '0001-01-01' or p_date > date '9999-12-31'
-    or p_slot is null or p_slot not in ('breakfast', 'lunch', 'dinner')
-    or p_servings is null or p_servings not between 1 and 100
-    or p_recipe_id is null or p_mode is null or p_mode not in ('scale', 'leftovers') then
-    raise exception 'Revisa la fecha, la comida, los comensales y la preparación.' using errcode = '22023';
-  end if;
-
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text || ':' || p_date::text, 0));
-  perform 1 from public.recipes where id = p_recipe_id for key share;
-  if not found then raise exception 'La receta ya no está disponible.' using errcode = '22023'; end if;
-
-  select * into current_meal from public.scheduled_meals
-    where owner_id = auth.uid() and meal_date = p_date and slot = p_slot for update;
-  if not found then
-    insert into public.scheduled_meals(owner_id, meal_date, slot, servings, recipes)
-    values (auth.uid(), p_date, p_slot, p_servings, jsonb_build_array(jsonb_build_object('recipeId', p_recipe_id, 'mode', p_mode)))
-    returning * into current_meal;
-    was_added := true;
-  elsif not exists (select 1 from jsonb_array_elements(current_meal.recipes) item where lower(item->>'recipeId') = p_recipe_id::text) then
-    if current_meal.servings <> p_servings then
-      raise exception 'Los comensales de esta comida han cambiado. Actualiza la comida antes de añadir la receta.' using errcode = '40001';
-    end if;
-    if jsonb_array_length(current_meal.recipes) >= 5 then
-      raise exception 'Esta comida ya contiene el máximo de cinco recetas. Actualiza la comida o elige otra.' using errcode = '22023';
-    end if;
-    update public.scheduled_meals set recipes = recipes || jsonb_build_array(jsonb_build_object('recipeId', p_recipe_id, 'mode', p_mode)), updated_at = now()
-      where owner_id = auth.uid() and meal_date = p_date and slot = p_slot returning * into current_meal;
-    was_added := true;
-  end if;
-  -- Duplicate requests (including retries after a lost response) do not mutate the meal.
-  return jsonb_build_object('added', was_added, 'meal', jsonb_build_object('date', current_meal.meal_date,
-    'slot', current_meal.slot, 'servings', current_meal.servings, 'recipes', current_meal.recipes));
-end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.add_scheduled_recipe(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text, p_ingredient_choices jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-declare result jsonb; entries jsonb;
-begin
-  result := public.add_scheduled_recipe(p_date,p_slot,p_servings,p_recipe_id,p_mode);
-  if (result->>'added')::boolean then
-    perform public.check_recipe_choices(p_recipe_id,p_ingredient_choices);
-    if p_ingredient_choices<>'{}'::jsonb then
-      update public.scheduled_meals m set recipes=(select jsonb_agg(case when lower(item->>'recipeId')=p_recipe_id::text
-        then item || jsonb_build_object('ingredientChoices',p_ingredient_choices) else item end order by ordinality)
-        from jsonb_array_elements(m.recipes) with ordinality expanded(item,ordinality)),updated_at=now()
-        where m.owner_id=auth.uid() and m.meal_date=p_date and m.slot=p_slot returning m.recipes into entries;
-      result := jsonb_set(result,'{meal,recipes}',entries);
-    end if;
-  end if;
-  return result;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.admin_profiles()
  RETURNS TABLE(id uuid, display_name text, role text)
  LANGUAGE plpgsql
@@ -355,25 +264,6 @@ begin
       lower(concat_ws(' ',p.display_name,p.username,u.email)))>0
     order by p.username,p.id offset p_offset limit p_limit;
 end $function$;
-
-CREATE OR REPLACE FUNCTION public.check_recipe_choices(recipe_id uuid, choices jsonb, previous_choices jsonb DEFAULT NULL::jsonb)
- RETURNS void
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-declare entry record; alternative public.recipe_ingredient_alternatives%rowtype; expected jsonb;
-begin
-  if not public.valid_recipe_choices(choices) then raise exception 'Opciones de ingredientes no v?lidas.' using errcode='22023'; end if;
-  for entry in select key,value from jsonb_each(choices) loop
-    if previous_choices->entry.key=entry.value then continue; end if;
-    select * into alternative from public.recipe_ingredient_alternatives a where a.recipe_id=check_recipe_choices.recipe_id
-      and a.ingredient_id=entry.key::uuid and a.alternative_ingredient_id=(entry.value->>'ingredientId')::uuid;
-    if not found then raise exception 'La alternativa ya no est? disponible. Revisa las opciones de la receta.' using errcode='22023'; end if;
-    expected := case when alternative.amount_kind='none' then 'null'::jsonb else public.measured_amount_json(alternative.amount_kind,alternative.amount_value,alternative.amount_unit,alternative.amount_base_unit,alternative.amount_unit_quantity) end;
-    if entry.value->'amount' is distinct from expected then raise exception 'La cantidad de la alternativa ha cambiado. Revisa las opciones de la receta.' using errcode='22023'; end if;
-  end loop;
-end;
-$function$;
 
 CREATE OR REPLACE FUNCTION public.checked_ingredient_amount(p_id uuid, p_amount jsonb, p_existing jsonb)
  RETURNS jsonb
@@ -450,24 +340,6 @@ begin
     into result from public.profiles where id=auth.uid();
   return result;
 end $function$;
-
-CREATE OR REPLACE FUNCTION public.get_mcp_scheduled_day(p_date date)
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE
- SET search_path TO ''
-AS $function$
-declare meals jsonb;
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then
-    raise exception 'Necesitas una sesión autorizada.' using errcode = '42501';
-  end if;
-  if p_date is null then raise exception 'Fecha no válida.' using errcode = '22023'; end if;
-  select coalesce(jsonb_agg(jsonb_build_object('slot', slot, 'servings', servings, 'recipes', recipes) order by slot), '[]'::jsonb)
-    into meals from public.scheduled_meals where owner_id = auth.uid() and meal_date = p_date;
-  return jsonb_build_object('date', p_date, 'meals', meals, 'version', md5(meals::text));
-end;
-$function$;
 
 CREATE OR REPLACE FUNCTION public.get_recipe_stats()
  RETURNS TABLE(total bigint, pending bigint, draft bigint, done bigint)
@@ -646,32 +518,6 @@ begin
   iid := public.save_ingredient(p_id,p_name,p_category,p_components,p_base_unit,p_unit_quantity);
   update public.ingredients set annotations=nullif(trim(p_annotations),'') where id=iid;
   return iid;
-end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.save_mcp_scheduled_day(p_date date, p_meals jsonb, p_expected_version text)
- RETURNS void
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-declare current_day jsonb;
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then
-    raise exception 'Necesitas una sesión autorizada.' using errcode = '42501';
-  end if;
-  if p_date is null or p_expected_version is null then raise exception 'Fecha o versión no válida.' using errcode = '22023'; end if;
-  -- Same lock as the web's save_scheduled_day and add_scheduled_recipe.
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text || ':' || p_date::text, 0));
-  current_day := public.get_mcp_scheduled_day(p_date);
-  if current_day->>'version' is distinct from p_expected_version then
-    raise exception 'El día ha cambiado.' using errcode = 'PT409';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p_meals) meal,
-      lateral jsonb_array_elements(meal->'recipes') recipe
-      where not exists (select 1 from public.recipes r where r.id = (recipe->>'recipeId')::uuid)) then
-    raise exception 'Alguna receta ya no existe.' using errcode = '23503';
-  end if;
-  perform public.save_scheduled_day(p_date, p_meals);
 end;
 $function$;
 
@@ -885,46 +731,6 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.save_scheduled_day(p_date date, p_meals jsonb)
- RETURNS void
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-declare item jsonb; recipe jsonb; previous_choices jsonb;
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then
-    raise exception 'Necesitas pertenecer al grupo de editores.' using errcode='42501'; end if;
-  if p_date is null or jsonb_typeof(p_meals) is distinct from 'array' then
-    raise exception 'Fecha o comidas no válidas.' using errcode='22023'; end if;
-  if jsonb_array_length(p_meals)>3 or exists(select 1 from jsonb_array_elements(p_meals) e group by e->>'slot' having count(*)>1) then
-    raise exception 'Cada comida debe aparecer una sola vez.' using errcode='22023'; end if;
-  for item in select value from jsonb_array_elements(p_meals) loop
-    if jsonb_typeof(item) is distinct from 'object'
-      or jsonb_typeof(item->'slot') is distinct from 'string' or item->>'slot' not in ('breakfast','lunch','dinner')
-      or jsonb_typeof(item->'servings') is distinct from 'number' or item->>'servings' !~ '^[0-9]+$'
-      or (item->>'servings')::numeric not between 1 and 100 or not public.valid_scheduled_recipes(item->'recipes') then
-      raise exception 'Comida, comensales o recetas no válidos.' using errcode='22023'; end if;
-  end loop;
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text || ':' || p_date::text,0));
-  for item in select value from jsonb_array_elements(p_meals) loop
-    for recipe in select value from jsonb_array_elements(item->'recipes') loop
-      if recipe ? 'ingredientChoices' then
-        select old->'ingredientChoices' into previous_choices from public.scheduled_meals saved cross join lateral jsonb_array_elements(saved.recipes) old
-          where saved.owner_id=auth.uid() and saved.meal_date=p_date and saved.slot=item->>'slot' and lower(old->>'recipeId')=lower(recipe->>'recipeId');
-        perform public.check_recipe_choices((recipe->>'recipeId')::uuid,recipe->'ingredientChoices',previous_choices);
-      end if;
-    end loop;
-  end loop;
-  delete from public.scheduled_meals where owner_id=auth.uid() and meal_date=p_date;
-  for item in select value from jsonb_array_elements(p_meals) loop
-    if jsonb_array_length(item->'recipes')>0 then
-      insert into public.scheduled_meals(owner_id,meal_date,slot,servings,recipes)
-      values(auth.uid(),p_date,item->>'slot',(item->>'servings')::integer,item->'recipes');
-    end if;
-  end loop;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.search_recipes_by_ingredients(p_ingredient_ids uuid[], p_sort text DEFAULT 'recent'::text)
  RETURNS SETOF recipes
  LANGUAGE sql
@@ -989,53 +795,6 @@ begin
   if current_version is distinct from p_expected_version then raise exception 'La receta ha cambiado. Recárgala antes de publicar.' using errcode='PT409'; end if;
   update public.recipes set status=p_status,updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond') where id=p_id;
 end $function$;
-
-CREATE OR REPLACE FUNCTION public.shopping_ingredients_from_plan(p_from date, p_to date)
- RETURNS TABLE(id uuid, name text, category text, occurrences bigint)
- LANGUAGE plpgsql
- STABLE
- SET search_path TO ''
-AS $function$
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then
-    raise exception 'Necesitas pertenecer al grupo de editores.' using errcode = '42501';
-  end if;
-  if p_from is null or p_to is null or p_from > p_to then
-    raise exception 'El intervalo de fechas no es válido.' using errcode = '22023';
-  end if;
-  return query
-    select i.id, i.name, i.category, count(*)
-    from public.scheduled_meals m
-    cross join lateral jsonb_array_elements(m.recipes) entry
-    join public.recipe_ingredients ri on ri.recipe_id = (entry->>'recipeId')::uuid
-    join public.ingredients i on i.id = ri.ingredient_id
-    where m.owner_id = auth.uid() and m.meal_date between p_from and p_to
-    group by i.id, i.name, i.category;
-end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.shopping_plan_amounts(p_from date, p_to date)
- RETURNS TABLE(source text, id uuid, name text, category text, base_unit text, unit_quantity numeric, amount jsonb, factor numeric, missing_servings boolean)
- LANGUAGE plpgsql
- STABLE
- SET search_path TO ''
-AS $function$
-begin
-  if auth.uid() is null or not public.is_recipe_editor() then raise exception 'Necesitas pertenecer al grupo de editores.' using errcode='42501'; end if;
-  if p_from is null or p_to is null or p_from>p_to then raise exception 'El intervalo de fechas no es válido.' using errcode='22023'; end if;
-  return query select m.meal_date::text || ':' || m.slot || ':' || r.id::text || ':' || ri.ingredient_id::text,
-    i.id,i.name,i.category,i.base_unit,i.unit_quantity,
-    case when entry->'ingredientChoices' ? ri.ingredient_id::text then nullif(entry->'ingredientChoices'->ri.ingredient_id::text->'amount','null'::jsonb) when ri.amount_kind='none' then null::jsonb else public.measured_amount_json(ri.amount_kind,ri.amount_value,ri.amount_unit,ri.amount_base_unit,ri.amount_unit_quantity) end,
-    case when r.servings is null then 1::numeric
-      when entry->>'mode'='leftovers' then ceil(m.servings::numeric/r.servings)
-      else m.servings::numeric/r.servings end,
-    r.servings is null
-  from public.scheduled_meals m cross join lateral jsonb_array_elements(m.recipes) entry
-  join public.recipes r on r.id=(entry->>'recipeId')::uuid
-  join public.recipe_ingredients ri on ri.recipe_id=r.id join public.ingredients i on i.id=coalesce((entry->'ingredientChoices'->ri.ingredient_id::text->>'ingredientId')::uuid,ri.ingredient_id)
-  where m.owner_id=auth.uid() and m.meal_date between p_from and p_to;
-end;
-$function$;
 
 CREATE OR REPLACE FUNCTION public.sync_recipe_photos(p_recipe_id uuid, p_expected jsonb, p_photos jsonb)
  RETURNS void
@@ -1103,34 +862,6 @@ CREATE OR REPLACE FUNCTION public.touch_contribution()
  SET search_path TO ''
 AS $function$
 begin new.updated_at:=now(); return new; end $function$;
-
-CREATE OR REPLACE FUNCTION public.touch_meal_plan()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.unique_meal_plan_recipes(p_entries jsonb)
- RETURNS boolean
- LANGUAGE plpgsql
- IMMUTABLE
- SET search_path TO ''
-AS $function$
-begin
-  if jsonb_typeof(p_entries) is distinct from 'array' then return false; end if;
-  return not exists (
-    select 1 from jsonb_array_elements(p_entries) e
-    group by (e->>'day')::numeric, e->>'slot', lower(e->>'recipeId')
-    having count(*) > 1
-  );
-exception when others then return false;
-end;
-$function$;
 
 CREATE OR REPLACE FUNCTION public.update_mcp_ingredient(p_id uuid, p_changes jsonb, p_expected_version timestamp with time zone)
  RETURNS jsonb
@@ -1369,39 +1100,6 @@ AS $function$
   from (select lower(regexp_replace(btrim(p_username),'^@','')) as handle) normalized;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.valid_meal_plan_entries(p_entries jsonb, p_days integer)
- RETURNS boolean
- LANGUAGE plpgsql
- IMMUTABLE
- SET search_path TO ''
-AS $function$
-declare
-  item jsonb;
-begin
-  if jsonb_typeof(p_entries) is distinct from 'array' then return false; end if;
-  if jsonb_array_length(p_entries) > 210 then return false; end if;
-  for item in select value from jsonb_array_elements(p_entries) loop
-    if jsonb_typeof(item) is distinct from 'object'
-      or not (item ?& array['day', 'slot', 'recipeId', 'mode'])
-      or jsonb_typeof(item->'day') is distinct from 'number'
-      or (item->>'day') !~ '^[0-9]+$'
-      or (item->>'day')::numeric < 0 or (item->>'day')::numeric >= p_days
-      or jsonb_typeof(item->'slot') is distinct from 'string'
-      or (item->>'slot') not in ('breakfast', 'lunch', 'dinner')
-      or jsonb_typeof(item->'mode') is distinct from 'string'
-      or (item->>'mode') not in ('scale', 'leftovers')
-      or jsonb_typeof(item->'recipeId') is distinct from 'string'
-      or (item->>'recipeId') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    then return false; end if;
-  end loop;
-  return not exists (
-    select 1 from jsonb_array_elements(p_entries) e
-    group by (e->>'day')::numeric, e->>'slot' having count(*) > 5
-  );
-exception when others then return false;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.valid_measured_amount(amount jsonb)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -1427,29 +1125,6 @@ exception when others then return false;
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.valid_recipe_choices(choices jsonb)
- RETURNS boolean
- LANGUAGE plpgsql
- IMMUTABLE
- SET search_path TO ''
-AS $function$
-declare entry record;
-begin
-  if jsonb_typeof(choices) is distinct from 'object' then return false; end if;
-  for entry in select key,value from jsonb_each(choices) loop
-    if entry.key !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      or jsonb_typeof(entry.value) is distinct from 'object'
-      or jsonb_typeof(entry.value->'ingredientId') is distinct from 'string'
-      or entry.value->>'ingredientId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      or lower(entry.value->>'ingredientId')=lower(entry.key)
-      or not (entry.value ? 'amount') then return false; end if;
-    if entry.value->'amount'<>'null'::jsonb and public.valid_measured_amount(entry.value->'amount') is distinct from true then return false; end if;
-  end loop;
-  return true;
-exception when others then return false;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.valid_recipe_tools(p_tools text[])
  RETURNS boolean
  LANGUAGE plpgsql
@@ -1462,29 +1137,6 @@ begin
     and not exists(select 1 from unnest(p_tools) tool where tool is null or tool not in
       ('Horno','Batidora','Sartén','Olla'))
     and cardinality(p_tools)=(select count(distinct tool) from unnest(p_tools) tool);
-end;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.valid_scheduled_recipes(p_recipes jsonb)
- RETURNS boolean
- LANGUAGE plpgsql
- IMMUTABLE
- SET search_path TO ''
-AS $function$
-declare item jsonb;
-begin
-  if jsonb_typeof(p_recipes) is distinct from 'array' or jsonb_array_length(p_recipes)>5 then return false; end if;
-  for item in select value from jsonb_array_elements(p_recipes) loop
-    if jsonb_typeof(item) is distinct from 'object'
-      or jsonb_typeof(item->'recipeId') is distinct from 'string'
-      or (item->>'recipeId') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      or jsonb_typeof(item->'mode') is distinct from 'string'
-      or (item->>'mode') not in ('scale','leftovers')
-      or (item ? 'ingredientChoices' and not public.valid_recipe_choices(item->'ingredientChoices')) then return false; end if;
-    if exists (select 1 from jsonb_object_keys(item) key where key not in ('recipeId','mode','ingredientChoices')) then return false; end if;
-  end loop;
-  return not exists(select 1 from jsonb_array_elements(p_recipes) e group by lower(e->>'recipeId') having count(*)>1);
-exception when others then return false;
 end;
 $function$;
 
@@ -1562,20 +1214,6 @@ alter table "public"."ingredients" add constraint "ingredients_category_check" C
 alter table "public"."ingredients" add constraint "ingredients_name_key" UNIQUE (name);
 
 alter table "public"."ingredients" add constraint "ingredients_pkey" PRIMARY KEY (id);
-
-alter table "public"."meal_plans" add constraint "meal_plans_check" CHECK ((end_date - start_date) >= 0 AND (end_date - start_date) <= 13);
-
-alter table "public"."meal_plans" add constraint "meal_plans_check1" CHECK (valid_meal_plan_entries(entries, end_date - start_date + 1));
-
-alter table "public"."meal_plans" add constraint "meal_plans_kind_check" CHECK (kind = ANY (ARRAY['plan'::text, 'favorite'::text]));
-
-alter table "public"."meal_plans" add constraint "meal_plans_name_check" CHECK (char_length(btrim(name)) >= 1 AND char_length(btrim(name)) <= 100);
-
-alter table "public"."meal_plans" add constraint "meal_plans_pkey" PRIMARY KEY (id);
-
-alter table "public"."meal_plans" add constraint "meal_plans_servings_check" CHECK (servings >= 1 AND servings <= 100);
-
-alter table "public"."meal_plans" add constraint "meal_plans_unique_recipes" CHECK (unique_meal_plan_recipes(entries)) NOT VALID;
 
 alter table "public"."profiles" add constraint "profiles_display_name_check" CHECK (char_length(btrim(display_name)) >= 1 AND char_length(btrim(display_name)) <= 80);
 
@@ -1659,14 +1297,6 @@ alter table "public"."recipes" add constraint "recipes_servings_check" CHECK (se
 
 alter table "public"."recipes" add constraint "recipes_status_check" CHECK (status = ANY (ARRAY['draft'::text, 'testing'::text, 'published'::text]));
 
-alter table "public"."scheduled_meals" add constraint "scheduled_meals_pkey" PRIMARY KEY (owner_id, meal_date, slot);
-
-alter table "public"."scheduled_meals" add constraint "scheduled_meals_recipes_check" CHECK (jsonb_array_length(recipes) >= 1 AND jsonb_array_length(recipes) <= 5 AND valid_scheduled_recipes(recipes));
-
-alter table "public"."scheduled_meals" add constraint "scheduled_meals_servings_check" CHECK (servings >= 1 AND servings <= 100);
-
-alter table "public"."scheduled_meals" add constraint "scheduled_meals_slot_check" CHECK (slot = ANY (ARRAY['breakfast'::text, 'lunch'::text, 'dinner'::text]));
-
 alter table "private"."legacy_published_recipes" add constraint "legacy_published_recipes_recipe_id_fkey" FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE;
 
 alter table "private"."legacy_recipe_annotations" add constraint "legacy_recipe_annotations_comment_id_fkey" FOREIGN KEY (comment_id) REFERENCES recipe_comments(id) ON DELETE SET NULL;
@@ -1680,8 +1310,6 @@ alter table "private"."recipe_editors" add constraint "recipe_editors_user_id_fk
 alter table "public"."ingredient_components" add constraint "ingredient_components_component_ingredient_id_fkey" FOREIGN KEY (component_ingredient_id) REFERENCES ingredients(id) ON DELETE RESTRICT;
 
 alter table "public"."ingredient_components" add constraint "ingredient_components_parent_ingredient_id_fkey" FOREIGN KEY (parent_ingredient_id) REFERENCES ingredients(id) ON DELETE CASCADE;
-
-alter table "public"."meal_plans" add constraint "meal_plans_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 alter table "public"."profiles" add constraint "profiles_id_fkey" FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
@@ -1711,10 +1339,6 @@ alter table "public"."recipe_preferences" add constraint "recipe_preferences_rec
 
 alter table "public"."recipe_steps" add constraint "recipe_steps_recipe_id_fkey" FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE;
 
-alter table "public"."scheduled_meals" add constraint "scheduled_meals_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES auth.users(id) ON DELETE CASCADE;
-
-CREATE INDEX meal_plans_owner_updated_idx ON public.meal_plans USING btree (owner_id, updated_at DESC, id);
-
 CREATE INDEX recipe_comments_owner_date ON public.recipe_comments USING btree (owner_id, created_at DESC, id);
 
 CREATE INDEX recipe_comments_recipe_date ON public.recipe_comments USING btree (recipe_id, created_at, id);
@@ -1741,8 +1365,6 @@ alter table "public"."ingredient_components" enable row level security;
 
 alter table "public"."ingredients" enable row level security;
 
-alter table "public"."meal_plans" enable row level security;
-
 alter table "public"."profiles" enable row level security;
 
 alter table "public"."recipe_comments" enable row level security;
@@ -1762,8 +1384,6 @@ alter table "public"."recipe_preferences" enable row level security;
 alter table "public"."recipe_steps" enable row level security;
 
 alter table "public"."recipes" enable row level security;
-
-alter table "public"."scheduled_meals" enable row level security;
 
 create policy "mcp_oauth_hook_read" on "private"."mcp_oauth_clients" as PERMISSIVE for SELECT to "supabase_auth_admin" using (true);
 
@@ -1790,8 +1410,6 @@ create policy "editor_insert" on "public"."ingredients" as PERMISSIVE for INSERT
 create policy "editor_update" on "public"."ingredients" as PERMISSIVE for UPDATE to "authenticated" using (( SELECT is_recipe_editor() AS is_recipe_editor)) with check (( SELECT is_recipe_editor() AS is_recipe_editor));
 
 create policy "public_read" on "public"."ingredients" as PERMISSIVE for SELECT to "anon","authenticated" using (true);
-
-create policy "meal_plans_owner_editor" on "public"."meal_plans" as PERMISSIVE for ALL to "authenticated" using (((owner_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_recipe_editor() AS is_recipe_editor))) with check (((owner_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_recipe_editor() AS is_recipe_editor)));
 
 create policy "own_profile" on "public"."profiles" as PERMISSIVE for UPDATE to "authenticated" using ((id = auth.uid())) with check ((id = auth.uid()));
 
@@ -1891,8 +1509,6 @@ create policy "editor_update" on "public"."recipes" as PERMISSIVE for UPDATE to 
 
 create policy "published_recipes" on "public"."recipes" as PERMISSIVE for SELECT to "anon","authenticated" using (((status = 'published'::text) OR is_recipe_editor()));
 
-create policy "scheduled_meals_owner_editor" on "public"."scheduled_meals" as PERMISSIVE for ALL to "authenticated" using (((owner_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_recipe_editor() AS is_recipe_editor))) with check (((owner_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_recipe_editor() AS is_recipe_editor)));
-
 create policy "recipe_photos_editor_delete" on "storage"."objects" as PERMISSIVE for DELETE to "authenticated" using (((bucket_id = 'recipe-photos'::text) AND ( SELECT is_recipe_editor() AS is_recipe_editor)));
 
 create policy "recipe_photos_editor_insert" on "storage"."objects" as PERMISSIVE for INSERT to "authenticated" with check (((bucket_id = 'recipe-photos'::text) AND ( SELECT is_recipe_editor() AS is_recipe_editor)));
@@ -1910,8 +1526,6 @@ create policy "recipe_photos_write_guard_insert" on "storage"."objects" as RESTR
 create policy "recipe_photos_write_guard_update" on "storage"."objects" as RESTRICTIVE for UPDATE to "anon","authenticated" using (((bucket_id <> 'recipe-photos'::text) OR ( SELECT is_recipe_editor() AS is_recipe_editor))) with check (((bucket_id <> 'recipe-photos'::text) OR ( SELECT is_recipe_editor() AS is_recipe_editor)));
 
 CREATE TRIGGER user_profile_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION private.create_user_profile();
-
-CREATE TRIGGER meal_plans_updated BEFORE UPDATE ON meal_plans FOR EACH ROW EXECUTE FUNCTION touch_meal_plan();
 
 CREATE TRIGGER profile_username_chosen BEFORE UPDATE OF username ON profiles FOR EACH ROW EXECUTE FUNCTION private.complete_profile_username();
 
@@ -1941,8 +1555,6 @@ revoke all on "public"."ingredient_components" from public,anon,authenticated,su
 
 revoke all on "public"."ingredients" from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on "public"."meal_plans" from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on "public"."profiles" from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on "public"."recipe_comments" from public,anon,authenticated,supabase_auth_admin;
@@ -1962,8 +1574,6 @@ revoke all on "public"."recipe_preferences" from public,anon,authenticated,supab
 revoke all on "public"."recipe_steps" from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on "public"."recipes" from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on "public"."scheduled_meals" from public,anon,authenticated,supabase_auth_admin;
 
 grant SELECT on "private"."mcp_oauth_clients" to "supabase_auth_admin";
 
@@ -2075,14 +1685,6 @@ grant SELECT on "public"."recipes" to "authenticated";
 
 grant UPDATE on "public"."recipes" to "authenticated";
 
-grant DELETE on "public"."scheduled_meals" to "authenticated";
-
-grant INSERT on "public"."scheduled_meals" to "authenticated";
-
-grant SELECT on "public"."scheduled_meals" to "authenticated";
-
-grant UPDATE on "public"."scheduled_meals" to "authenticated";
-
 grant SELECT("display_name") on "public"."profiles" to "anon";
 
 grant SELECT("display_name") on "public"."profiles" to "authenticated";
@@ -2119,25 +1721,17 @@ revoke all on function "private"."create_user_profile"() from public,anon,authen
 
 revoke all on function "private"."validate_recipe_publication"() from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."add_scheduled_recipe"(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text) from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."add_scheduled_recipe"(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text, p_ingredient_choices jsonb) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."admin_profiles"() from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."admin_set_role"(p_id uuid, p_admin boolean) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."admin_users"(p_search text, p_offset integer, p_limit integer) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."check_recipe_choices"(recipe_id uuid, choices jsonb, previous_choices jsonb) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."checked_ingredient_amount"(p_id uuid, p_amount jsonb, p_existing jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."delete_recipe_with_photos"(p_id uuid) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."ensure_profile"() from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."get_mcp_scheduled_day"(p_date date) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."get_recipe_stats"() from public,anon,authenticated,supabase_auth_admin;
 
@@ -2163,8 +1757,6 @@ revoke all on function "public"."save_ingredient"(p_id uuid, p_name text, p_cate
 
 revoke all on function "public"."save_ingredient"(p_id uuid, p_name text, p_category text, p_components jsonb, p_base_unit text, p_unit_quantity numeric, p_annotations text) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."save_mcp_scheduled_day"(p_date date, p_meals jsonb, p_expected_version text) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."save_recipe"(p_id uuid, p_recipe jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."save_recipe_before_profiles"(p_id uuid, p_recipe jsonb) from public,anon,authenticated,supabase_auth_admin;
@@ -2175,25 +1767,15 @@ revoke all on function "public"."save_recipe_optimized"(p_id uuid, p_recipe json
 
 revoke all on function "public"."save_recipe_optimized_before_profiles"(p_id uuid, p_recipe jsonb) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."save_scheduled_day"(p_date date, p_meals jsonb) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."search_recipes_by_ingredients"(p_ingredient_ids uuid[], p_sort text) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."set_recipe_preferences"(p_recipe_id uuid, p_changes jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."set_recipe_publication"(p_id uuid, p_status text, p_expected_version timestamp with time zone) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."shopping_ingredients_from_plan"(p_from date, p_to date) from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."shopping_plan_amounts"(p_from date, p_to date) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."sync_recipe_photos"(p_recipe_id uuid, p_expected jsonb, p_photos jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."touch_contribution"() from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."touch_meal_plan"() from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."unique_meal_plan_recipes"(p_entries jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."update_mcp_ingredient"(p_id uuid, p_changes jsonb, p_expected_version timestamp with time zone) from public,anon,authenticated,supabase_auth_admin;
 
@@ -2201,21 +1783,11 @@ revoke all on function "public"."update_mcp_recipe"(p_id uuid, p_changes jsonb, 
 
 revoke all on function "public"."username_available"(p_username text) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."valid_meal_plan_entries"(p_entries jsonb, p_days integer) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."valid_measured_amount"(amount jsonb) from public,anon,authenticated,supabase_auth_admin;
-
-revoke all on function "public"."valid_recipe_choices"(choices jsonb) from public,anon,authenticated,supabase_auth_admin;
 
 revoke all on function "public"."valid_recipe_tools"(p_tools text[]) from public,anon,authenticated,supabase_auth_admin;
 
-revoke all on function "public"."valid_scheduled_recipes"(p_recipes jsonb) from public,anon,authenticated,supabase_auth_admin;
-
 revoke all on function "public"."valid_shopping_items"(p_items jsonb) from public,anon,authenticated,supabase_auth_admin;
-
-grant EXECUTE on function "public"."add_scheduled_recipe"(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text) to "authenticated";
-
-grant EXECUTE on function "public"."add_scheduled_recipe"(p_date date, p_slot text, p_servings integer, p_recipe_id uuid, p_mode text, p_ingredient_choices jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."admin_profiles"() to "authenticated";
 
@@ -2223,15 +1795,11 @@ grant EXECUTE on function "public"."admin_set_role"(p_id uuid, p_admin boolean) 
 
 grant EXECUTE on function "public"."admin_users"(p_search text, p_offset integer, p_limit integer) to "authenticated";
 
-grant EXECUTE on function "public"."check_recipe_choices"(recipe_id uuid, choices jsonb, previous_choices jsonb) to "authenticated";
-
 grant EXECUTE on function "public"."checked_ingredient_amount"(p_id uuid, p_amount jsonb, p_existing jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."delete_recipe_with_photos"(p_id uuid) to "authenticated";
 
 grant EXECUTE on function "public"."ensure_profile"() to "authenticated";
-
-grant EXECUTE on function "public"."get_mcp_scheduled_day"(p_date date) to "authenticated";
 
 grant EXECUTE on function "public"."get_recipe_stats"() to "anon";
 
@@ -2255,15 +1823,11 @@ grant EXECUTE on function "public"."save_ingredient"(p_id uuid, p_name text, p_c
 
 grant EXECUTE on function "public"."save_ingredient"(p_id uuid, p_name text, p_category text, p_components jsonb, p_base_unit text, p_unit_quantity numeric, p_annotations text) to "authenticated";
 
-grant EXECUTE on function "public"."save_mcp_scheduled_day"(p_date date, p_meals jsonb, p_expected_version text) to "authenticated";
-
 grant EXECUTE on function "public"."save_recipe"(p_id uuid, p_recipe jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."save_recipe_comment"(p_recipe_id uuid, p_body text, p_id uuid) to "authenticated";
 
 grant EXECUTE on function "public"."save_recipe_optimized"(p_id uuid, p_recipe jsonb) to "authenticated";
-
-grant EXECUTE on function "public"."save_scheduled_day"(p_date date, p_meals jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."search_recipes_by_ingredients"(p_ingredient_ids uuid[], p_sort text) to "anon";
 
@@ -2273,13 +1837,7 @@ grant EXECUTE on function "public"."set_recipe_preferences"(p_recipe_id uuid, p_
 
 grant EXECUTE on function "public"."set_recipe_publication"(p_id uuid, p_status text, p_expected_version timestamp with time zone) to "authenticated";
 
-grant EXECUTE on function "public"."shopping_ingredients_from_plan"(p_from date, p_to date) to "authenticated";
-
-grant EXECUTE on function "public"."shopping_plan_amounts"(p_from date, p_to date) to "authenticated";
-
 grant EXECUTE on function "public"."sync_recipe_photos"(p_recipe_id uuid, p_expected jsonb, p_photos jsonb) to "authenticated";
-
-grant EXECUTE on function "public"."unique_meal_plan_recipes"(p_entries jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."update_mcp_ingredient"(p_id uuid, p_changes jsonb, p_expected_version timestamp with time zone) to "authenticated";
 
@@ -2289,17 +1847,11 @@ grant EXECUTE on function "public"."username_available"(p_username text) to "ano
 
 grant EXECUTE on function "public"."username_available"(p_username text) to "authenticated";
 
-grant EXECUTE on function "public"."valid_meal_plan_entries"(p_entries jsonb, p_days integer) to "authenticated";
-
 grant EXECUTE on function "public"."valid_measured_amount"(amount jsonb) to "authenticated";
-
-grant EXECUTE on function "public"."valid_recipe_choices"(choices jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."valid_recipe_tools"(p_tools text[]) to "anon";
 
 grant EXECUTE on function "public"."valid_recipe_tools"(p_tools text[]) to "authenticated";
-
-grant EXECUTE on function "public"."valid_scheduled_recipes"(p_recipes jsonb) to "authenticated";
 
 grant EXECUTE on function "public"."valid_shopping_items"(p_items jsonb) to "authenticated";
 

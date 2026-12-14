@@ -9,6 +9,7 @@ body {
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
+html { scroll-padding-bottom: calc(var(--bottom-nav-offset) + 16px); }
 @media (max-width: 1120px) {
   body:has(app-navbar .sidebar.is-expanded) {
     overflow: hidden;
@@ -129,9 +130,9 @@ p {
 @media (max-width: 1024px) {
   .floating-add-button {
     position: fixed;
-    z-index: 4;
+    z-index: 2;
     right: max(20px, env(safe-area-inset-right));
-    bottom: max(20px, env(safe-area-inset-bottom));
+    bottom: calc(20px + var(--bottom-nav-offset));
     display: grid;
     width: 56px;
     height: 56px;

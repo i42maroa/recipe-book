@@ -1,16 +1,19 @@
 ﻿# Migraciones de Laurel
 
-`migrations/` contiene tres archivos activos:
+`migrations/` contiene cuatro archivos activos:
 
 | Archivo | Uso |
 | --- | --- |
-| [20261211010000_baseline.sql](migrations/20261211010000_baseline.sql) | Esquema actual completo para un proyecto Supabase vacío, con perfiles, usuarios únicos, publicación, interacciones y fotos privadas. Sin inventario ni listas de compra en el servidor. |
+| [20261211010000_baseline.sql](migrations/20261211010000_baseline.sql) | Esquema actual completo para un proyecto Supabase vacío, con perfiles, usuarios únicos, publicación, interacciones y fotos privadas. Sin inventario, planificación ni listas de compra en el servidor. |
 | [20261211010100_logic_fixes.sql](migrations/20261211010100_logic_fixes.sql) | Correcciones para bases ya actualizadas hasta `20261211000500_signup_usernames.sql`. Ejecutar antes de la migración de anotaciones. |
 | [20261211010200_legacy_recipe_annotations.sql](migrations/20261211010200_legacy_recipe_annotations.sql) | Importa las notas antiguas como aportaciones de @marinerito, conserva originales y evita repetir la importación. |
+| [20261214000100_remove_planning.sql](migrations/20261214000100_remove_planning.sql) | Elimina comidas fechadas, planes archivados y sus RPCs. Conserva recetas, ingredientes, alternativas, perfiles e interacciones. |
 
 ## Base existente de este proyecto
 
-Las migraciones anteriores hasta `20261211000500_signup_usernames.sql` ya están aplicadas según la confirmación del usuario. Si aún falta la revisión anterior, ejecuta `20261211010100_logic_fixes.sql`. Después aplica **`20261211010200_legacy_recipe_annotations.sql`**. Si la 101 ya está aplicada, ejecuta solo la 102. No ejecutes la instalación completa sobre esta base.
+Las migraciones anteriores hasta `20261211000500_signup_usernames.sql` ya están aplicadas según la confirmación del usuario. Si aún faltan las revisiones anteriores, ejecuta `20261211010100_logic_fixes.sql` y `20261211010200_legacy_recipe_annotations.sql`, en ese orden. Después aplica **`20261214000100_remove_planning.sql`**. Si la 101 y la 102 ya están aplicadas, ejecuta solo la retirada de planificación. No ejecutes la instalación completa sobre esta base.
+
+La retirada elimina definitivamente los datos de `scheduled_meals` y `meal_plans`, sus validadores y funciones de consulta, guardado y cálculo de compra por fechas. El frontend deja de ofrecer estas pantallas y el MCP queda limitado a recetas e ingredientes. La lista de compra manual continúa en el navegador.
 
 La actualización valida las recetas al terminar cada transacción, guarda anotaciones con bloqueo por usuario y receta, valida votos enteros y comprueba los permisos administrativos bajo bloqueo. No elimina recetas, perfiles, preferencias ni anotaciones. Las anotaciones duplicadas antiguas se conservan; los guardados nuevos de la aplicación reutilizan la anotación más reciente.
 
@@ -20,7 +23,7 @@ La revisión ha preparado y probado el SQL localmente. No ha aplicado estas corr
 
 ## Proyecto nuevo
 
-Ejecuta los tres archivos activos en orden. La instalación completa contiene únicamente las definiciones finales de tablas, funciones, índices, restricciones, RLS, permisos, triggers y configuración del bucket `recipe-photos`. No concatena todos los pasos históricos ni incluye datos de usuarios, recetas, administradores o clientes OAuth. Auth, Storage y los roles de Supabase los proporciona la plataforma.
+Ejecuta los cuatro archivos activos en orden. La instalación completa ya excluye los objetos retirados y contiene únicamente las definiciones finales de tablas, funciones, índices, restricciones, RLS, permisos, triggers y configuración del bucket `recipe-photos`. No concatena todos los pasos históricos ni incluye datos de usuarios, recetas, administradores o clientes OAuth. Auth, Storage y los roles de Supabase los proporciona la plataforma.
 
 Configura después Auth, administradores y clientes OAuth según [SUPABASE.md](../SUPABASE.md) y [MCP.md](../MCP.md).
 
@@ -32,12 +35,12 @@ Aplica únicamente los cambios que falten y respeta su orden; después ejecuta `
 
 ## Supabase CLI
 
-Mover archivos locales no modifica `supabase_migrations.schema_migrations`. En una instalación nueva se ejecutan los tres archivos activos. Para esta base existente, la vía directa es SQL Editor con la actualización indicada arriba.
+Mover archivos locales no modifica `supabase_migrations.schema_migrations`. En una instalación nueva se ejecutan los cuatro archivos activos. Para esta base existente, la vía directa es SQL Editor con las actualizaciones indicadas arriba.
 
 Antes de utilizar `db push` contra una base existente, compara `supabase migration list --remote` con el esquema real y el archivo histórico. La nueva instalación completa debe figurar como ya representada por el esquema existente, sin ejecutar su SQL. No borres entradas ni marques una actualización como aplicada sin verificarla. Esta revisión no ejecuta reparaciones del historial remoto.
 
 ## Verificación y regeneración
 
-`npm run test:schema` compara la instalación consolidada actual con toda la cadena anterior, incluidos permisos por columna, triggers de Auth y políticas de Storage. También prueba la instalación antigua y la retirada del inventario. `tests/current-logic-sql.test.cjs` comprueba las correcciones y la conservación de datos; `tests/current-schema.test.cjs` incluye un recorrido de alta, publicación e interacciones desde cero. `npm test` ejecuta todas las comprobaciones.
+`npm run test:schema` compara la instalación consolidada actual con toda la cadena anterior, incluidos permisos por columna, triggers de Auth y políticas de Storage. También prueba la instalación antigua y la retirada del inventario. `tests/remove-planning-sql.test.cjs` prueba la eliminación con datos, la conservación de las demás tablas y la repetición de la migración. `tests/current-logic-sql.test.cjs` comprueba las correcciones y la conservación de datos; `tests/current-schema.test.cjs` incluye un recorrido de alta, publicación e interacciones desde cero. `npm test` ejecuta todas las comprobaciones.
 
 `node scripts/consolidate-schema.cjs` regenera la instalación completa usando PostgreSQL embebido y los archivos históricos. Extrae solo las definiciones finales, nunca datos de usuarios. No conecta con Supabase remoto.

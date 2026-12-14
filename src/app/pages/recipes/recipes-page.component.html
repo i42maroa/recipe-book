@@ -9,6 +9,35 @@
     <button class="floating-add-button" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
   }
 
+  <div class="name-search" role="search" aria-label="Búsqueda por nombre">
+    <h2>Busca por nombre</h2>
+    <app-search-filter placeholder="Busca por nombre de receta…" ariaLabel="Buscar recetas por nombre" [formControl]="search" />
+    <p>Escribe al menos dos letras.</p>
+  </div>
+  <div class="search-divider"><span>o busca con más detalle</span></div>
+  <form class="specific-search" (submit)="$event.preventDefault(); searchRecipes()" aria-label="Búsqueda específica">
+    <fieldset class="category-selection">
+      <legend>Categoría</legend>
+      <div class="recipe-categories">
+      @for (category of categories; track category.type) {
+        <button class="category-card" type="button" [attr.aria-pressed]="draftCategory() === category.type" (click)="draftCategory.set(draftCategory() === category.type ? '' : category.type)">
+          <span class="category-illustration" aria-hidden="true"><app-meal-icon [mealType]="category.type" /></span>
+          <span class="category-name">{{ category.label }}</span>
+          @if (draftCategory() === category.type) { <app-icon class="category-check" name="check" /> }
+        </button>
+      }
+      </div>
+    </fieldset>
+    <app-difficulty-slider [value]="draftDifficulty()" (valueChange)="draftDifficulty.set($event)" />
+    <fieldset class="ingredient-selection">
+      <legend>Ingredientes</legend>
+      <app-ingredient-filter [selectedIds]="entryIngredientIds()" (selectedIdsChange)="entryIngredientIds.set($event)" />
+    </fieldset>
+    @if (entrySearchError()) { <p class="entry-search-error" role="alert">Selecciona una categoría, una dificultad o algún ingrediente.</p> }
+    <button class="entry-search-button" type="submit"><app-icon name="search" />Buscar</button>
+  </form>
+
+  @if (showResults()) {
   @if (auth.canEdit()) {
     <div class="recipe-stats" [attr.aria-busy]="loading.isLoading('recipe-stats')">
       @if (stats$ | async; as stats) {
@@ -28,18 +57,18 @@
     @if (statsError()) { <p role="alert">No se pudieron cargar los contadores. <button type="button" (click)="retryStats()">Reintentar</button></p> }
   }
   <div class="recipe-list-header">
-    <h2>El recetario</h2>
+    <h2>{{ categoryLabel() }}</h2>
+    <app-select-filter class="recipe-sort" label="Orden" filterType="order" [compact]="true" [options]="sortOptions" [formControl]="sortFilter" />
   </div>
 
-  <app-recipe-filters [search]="search" [sort]="sortFilter" [mealType]="mealTypeFilter" [difficulty]="difficultyFilter" [status]="statusFilter" [ingredientIds]="ingredientFilter" />
   @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }
 
   @if (page$ | async; as page) {
   @if (page.error && page.items.length === 0) {
-    <div class="empty-state" role="alert"><p>No se pudieron cargar las recetas.</p><app-button (clicked)="loadMore()">Reintentar</app-button></div>
+    <div #recipeResults class="empty-state" role="alert"><p>No se pudieron cargar las recetas.</p><app-button (clicked)="loadMore()">Reintentar</app-button></div>
   } @else {
   @if (page.loading) { <p class="loading-status" role="status">Cargando recetas…</p> }
-  <div class="recipe-grid" [attr.aria-busy]="page.loading" id="recipe-results">
+  <div #recipeResults class="recipe-grid" [attr.aria-busy]="page.loading" id="recipe-results">
     @for (recipe of page.items; track recipe.id; let index = $index) {
       <app-recipe-card [recipe]="recipe" [priority]="index < 2" [ingredientFilterIds]="ingredientFilter.value"
         [showFavorite]="!!auth.user() && recipe.status === 'published' && community.preference(recipe.id).favorite" [favorite]="!!auth.user() && community.preference(recipe.id).favorite"
@@ -50,11 +79,7 @@
     @if (page.loading) {
       @for (placeholder of [0, 1, 2, 3, 4, 5]; track placeholder) { <app-skeleton variant="recipe-card" /> }
     } @else if (!page.items.length) {
-      @if (hasFilters) {
         <div class="empty-state"><app-icon class="empty-state-icon" name="search" /><h3>No hay recetas que coincidan</h3><p>Prueba con otros ingredientes o cambia los filtros.</p></div>
-      } @else {
-      <div class="empty-state"><app-icon class="empty-state-icon" name="sparkle" /><h3>Aún no hay recetas por aquí</h3><p>Guarda tu primera receta y empieza a llenar tu recetario.</p>@if (auth.canEdit()) { <app-button class="empty-add-recipe" (clicked)="forms.openForm('recipe')">Añadir receta</app-button> }</div>
-      }
     }
   </div>
   @if (page.items.length > 0) {
@@ -65,6 +90,7 @@
       }
       <span class="loaded-total" aria-live="polite">{{ page.items.length }} de {{ page.total }} recetas</span>
     </div>
+  }
   }
   }
   }

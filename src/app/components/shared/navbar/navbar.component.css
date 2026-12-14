@@ -86,8 +86,9 @@
 .menu-toggle app-icon { width: 22px; height: 22px; }
 .menu-lines { width: 20px; height: 2px; background: currentColor; box-shadow: 0 -6px currentColor, 0 6px currentColor; }
 @media (max-width: 1120px) {
+  .primary-destination { display: none; }
   :host { position: sticky; top: 0; z-index: 3; height: 64px; flex: 0 0 64px; }
-  .sidebar { position: static; width: 100%; height: 64px; padding: 10px 20px; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .sidebar { position: static; width: 100%; height: 64px; padding: 10px max(20px, env(safe-area-inset-right)) 10px max(20px, env(safe-area-inset-left)); border-right: 0; border-bottom: 1px solid var(--color-border); }
   .sidebar.is-expanded { position: fixed; inset: 0; height: 100vh; height: 100dvh; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
   .sidebar-header { flex-shrink: 0; margin-bottom: 0; gap: 16px; }
   .brand { margin: 0; }
@@ -100,5 +101,5 @@
 }
 @media (max-width: 760px) {
   :host { height: 60px; flex-basis: 60px; }
-  .sidebar { height: 60px; padding: 8px 17px; }
+  .sidebar { height: 60px; padding: 8px max(17px, env(safe-area-inset-right)) 8px max(17px, env(safe-area-inset-left)); }
 }

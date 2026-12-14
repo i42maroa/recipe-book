@@ -3,6 +3,7 @@
   width: 100%;
   height: auto;
   position: relative;
+  isolation: isolate;
   flex-direction: column;
   min-width: 0;
   padding: 0;

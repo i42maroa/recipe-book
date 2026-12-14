@@ -7,7 +7,7 @@ const filterUtils = loadService('src/app/utils/recipe-filters.utils.ts', {}, {},
 const ready = (page) => !page.loading;
 const gate = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
-test('the recipe collection initially requests prepared recipes and preserves an explicitly chosen status', async () => {
+test('subscribing to the list service requests prepared recipes and preserves an explicitly chosen status', async () => {
   const { list, state, connect, settled } = setup();
   assert.equal(list.filters.pending, 'done');
   const connection = connect();

@@ -4,7 +4,7 @@ const { PGlite } = require('@electric-sql/pglite');
 const { createPlatform, snapshot } = require('../tests/helpers/database-schema.cjs');
 const { readMigration } = require('../tests/helpers/read-migration.cjs');
 const versions = ['20261211000000_baseline', '20261211000100_remove_inventory', '20261211000200_profiles_publication',
-  '20261211000300_recipe_status_stats', '20261211000400_profile_usernames_users', '20261211000500_signup_usernames', '20261211010100_logic_fixes', '20261211010200_legacy_recipe_annotations'];
+  '20261211000300_recipe_status_stats', '20261211000400_profile_usernames_users', '20261211000500_signup_usernames', '20261211010100_logic_fixes', '20261211010200_legacy_recipe_annotations', '20261214000100_remove_planning'];
 const q = value => '"' + value.replaceAll('"', '""') + '"';
 const literal = value => "'" + value.replaceAll("'", "''") + "'";
 const role = value => value === 'PUBLIC' ? 'public' : q(value);

@@ -27,6 +27,7 @@
 .rating-skeleton { width: 90px; }
 .recipe-detail-hero {
   position: relative;
+  isolation: isolate;
   display: grid;
   min-height: 260px;
   place-items: center;
@@ -143,10 +144,6 @@
 .alternatives-container:hover span { text-decoration: underline; }
 .alternatives-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .ingredient-role-group h3 { margin: 0 0 10px; color: var(--color-primary); font-size: 13px; font-weight: 600; }
-.recipe-planning-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; padding: 14px 16px; border-radius: 8px; background: var(--color-success-soft); }
-.recipe-planning-notice p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
-.recipe-planning-notice a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; color: var(--color-primary); font-size: 13px; }
-.recipe-planning-notice app-icon { width: 16px; height: 16px; }
 .recipe-detail-columns h2 {
   margin: 0 0 13px;
   color: var(--color-text);

@@ -5,5 +5,21 @@
     @if (community.profile()?.username; as username) { <p class="profile-handle">@{{ username }}</p> }
   </header>
   @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
-  <p>Gestiona tus datos y consulta tus interacciones desde las acciones del perfil en el menú.</p>
+  <section class="profile-interactions" aria-labelledby="annotations-title" [attr.aria-busy]="annotationsLoading() || annotationsBusy()">
+    <h2 id="annotations-title">Mis anotaciones</h2>
+    @if (annotationsError()) {
+      <p class="notice" role="alert">{{ annotationsError() }} <button type="button" [disabled]="annotationsLoading() || annotationsBusy()" (click)="contributions().length ? loadMoreAnnotations() : loadAnnotations()">Reintentar</button></p>
+    }
+    @if (annotationsLoading()) { <p role="status">Cargando tus anotaciones…</p> }
+    @else {
+      <div class="profile-annotations">
+        @for (comment of contributions(); track comment.id) {
+          <app-recipe-annotation-card [annotation]="comment"><a class="contribution-link" [routerLink]="['/recipes', comment.recipe_id]">Ver receta</a></app-recipe-annotation-card>
+        } @empty {
+          @if (!annotationsError()) { <p>Todavía no has publicado anotaciones.</p> }
+        }
+      </div>
+      @if (moreAnnotations()) { <button class="load-more" type="button" [disabled]="annotationsBusy()" (click)="loadMoreAnnotations()">{{ annotationsBusy() ? 'Cargando…' : 'Ver más anotaciones' }}</button> }
+    }
+  </section>
 </section>

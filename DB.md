@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Este documento define una propuesta para persistir la aplicación de recetas usando **Supabase Database (PostgreSQL)**. El modelo cubre el MVP actual y deja preparada la estructura para planificación semanal, listas de la compra, fotografías, exportación y cálculo nutricional.
+Este documento define una propuesta para persistir la aplicación de recetas usando **Supabase Database (PostgreSQL)**. El modelo cubre el MVP actual y deja preparada la estructura para fotografías, exportación y cálculo nutricional.
 
 La aplicación gestiona recetas e ingredientes con relaciones de muchos a muchos: una receta contiene varios ingredientes y un ingrediente puede aparecer en varias recetas. La cantidad pertenece a la relación receta–ingrediente, porque el mismo ingrediente puede usarse en cantidades distintas según la receta.
 
@@ -10,7 +10,7 @@ La aplicación gestiona recetas e ingredientes con relaciones de muchos a muchos
 
 Se recomienda PostgreSQL en Supabase frente a una base documental para este dominio. Las relaciones, claves foráneas, restricciones y consultas `JOIN` encajan con los casos de uso, especialmente con la consulta inversa «¿en qué recetas se utiliza este ingrediente?». Supabase proporciona una base de datos PostgreSQL y su API puede consultar relaciones basadas en claves foráneas.
 
-Firestore también podría resolver el caso, pero exigiría planificar cómo mantener las referencias entre recetas e ingredientes y cómo construir las vistas relacionadas. La documentación de Firestore describe su modelo documental, las consultas por pertenencia a arrays y los índices necesarios para consultas compuestas. Para esta aplicación, el modelo relacional mantiene estas relaciones más explícitas.
+Firestore también podría resolver el caso, pero exigiría definir cómo mantener las referencias entre recetas e ingredientes y cómo construir las vistas relacionadas. La documentación de Firestore describe su modelo documental, las consultas por pertenencia a arrays y los índices necesarios para consultas compuestas. Para esta aplicación, el modelo relacional mantiene estas relaciones más explícitas.
 
 Referencias oficiales:
 
@@ -53,7 +53,7 @@ Referencias oficiales:
 
 ### Cantidades
 
-Las alternativas se guardan en `recipe_ingredient_alternatives` y pertenecen a una relación receta–ingrediente. Cada opción referencia otro ingrediente y tiene su propia cantidad, posición y equivalencia; hereda la importancia del original. El modelo utiliza `Recipe.ingredientAlternatives`. Las comidas planificadas guardan `ingredientChoices` con la opción y cantidad seleccionadas; la compra usa esa instantánea en lugar de sumar todas las alternativas. Requiere [20261201000400_recipe_ingredient_alternatives.sql](supabase/history/20261201000400_recipe_ingredient_alternatives.sql).
+Las alternativas se guardan en `recipe_ingredient_alternatives` y pertenecen a una relación receta–ingrediente. Cada opción referencia otro ingrediente y tiene su propia cantidad, posición y equivalencia; hereda la importancia del original. El modelo utiliza `Recipe.ingredientAlternatives`. Requiere [20261201000400_recipe_ingredient_alternatives.sql](supabase/history/20261201000400_recipe_ingredient_alternatives.sql).
 
 La cantidad se guarda en la relación con la receta (o con la elaboración que la contiene). Debe poder representar:
 
@@ -78,7 +78,6 @@ La migración vigente de medidas es `20261027000200_ingredient_measures.sql`. A�
 | `ingredient_components` | Componentes y cantidades de una elaboración. |
 | `cuisine_types` | Catálogo de estilos/cocinas. |
 | `recipe_cuisine_types` | Relación muchos-a-muchos entre recetas y estilos. |
-| `scheduled_meals` | Comidas privadas por usuario, fecha y hueco, sin entidad de plan. |
 | `shopping_lists` | Lista de la compra guardada, si se necesita persistirla. |
 | `shopping_list_items` | Ingredientes y estado de compra de una lista. |
 | `recipe_photos` | Metadatos y ruta de fotos almacenadas en Supabase Storage. |
@@ -282,36 +281,9 @@ Los índices deben responder a consultas reales: cada índice adicional ocupa es
 
 ## Funcionalidades futuras
 
-### Organización semanal implementada
-
-La planificación utiliza `scheduled_meals`, con clave primaria `(owner_id, meal_date, slot)`. Cada registro guarda comensales y un array JSON de hasta cinco recetas con `recipeId` y `mode` (`scale` o `leftovers`). No existe un nombre ni identificador de plan ni favoritos en el modelo activo.
-
-La RPC `save_scheduled_day(date,jsonb)` guarda los huecos de un día en una transacción, incluyendo borrados, y no modifica otras fechas. RLS restringe lecturas y escrituras al propietario que pertenezca al grupo de editores. La tabla y conversión de datos previos están en [20261020000100_daily_meals.sql](supabase/history/20261020000100_daily_meals.sql); los datos históricos quedan como archivo sin acceso de navegador.
-
 ### Lista de la compra
 
-Puede generarse al vuelo a partir de las recetas planificadas y sus ingredientes. Si se necesita marcar artículos como comprados, guardar una lista y sus líneas:
-
-```sql
-create table public.shopping_lists (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  created_at timestamptz not null default now()
-);
-
-create table public.shopping_list_items (
-  id uuid primary key default gen_random_uuid(),
-  shopping_list_id uuid not null
-    references public.shopping_lists(id) on delete cascade,
-  ingredient_id uuid not null
-    references public.ingredients(id) on delete restrict,
-  amount_value numeric,
-  amount_unit text,
-  checked boolean not null default false,
-  notes text
-);
-```
-
+La lista manual se guarda automáticamente en `localStorage`, separada por proyecto y usuario. No necesita tablas de servidor.
 
 ### Fotografías
 
@@ -393,7 +365,6 @@ Las claves públicas configuradas en el frontend no son secretos. La seguridad e
 4. Definir consultas e índices a partir de las pantallas: listado, filtros, detalle de receta y detalle de ingrediente.
 5. No duplicar arrays de relaciones en varias tablas salvo que exista una necesidad medida de rendimiento y un plan para mantenerlos sincronizados.
 6. Probar las restricciones de borrado y las políticas RLS antes de publicar.
-7. Revisar las relaciones y el modelo cuando se implemente planificación y cálculo de compra, sobre todo conversiones de unidades.
 
 ## Conclusión
 
@@ -403,4 +374,6 @@ Para este recetario, **Supabase con PostgreSQL** es la opción recomendada: repr
 
 El esquema de instalación se consolida en [20261211000000_baseline.sql](supabase/history/20261211/20261211000000_baseline.sql). Los cambios anteriores se conservan en `supabase/history/` como referencia para pruebas y actualizaciones parciales. La instalación inicial solo se ejecuta en bases vacías; las bases existentes aplican únicamente cambios pendientes. Véase [supabase/README.md](supabase/README.md).
 
-La migración `20261211000100_remove_inventory.sql` elimina de forma definitiva las tablas y funciones de inventario actuales y archivadas, y los comprobantes de compra. Retira únicamente el campo `inventory` de las recetas planificadas, conservando recetas, orden, comensales, modos y alternativas. `shopping_plan_amounts` calcula todos los platos. Los planes rechazan campos ajenos a `recipeId`, `mode` e `ingredientChoices`.
+La migración histórica `20261211000100_remove_inventory.sql` retira las tablas y funciones de inventario actuales y archivadas.
+
+La actualización [20261214000100_remove_planning.sql](supabase/migrations/20261214000100_remove_planning.sql) elimina comidas fechadas, planes archivados y sus funciones. La instalación consolidada ya omite esos objetos. Las migraciones antiguas se conservan únicamente como historial.

@@ -15,12 +15,6 @@ export class RecipeDetailActionsService {
   readonly annotation$ = this.annotation.asObservable();
   private readonly pending = new Subject<string>();
   readonly pending$ = this.pending.asObservable();
-  private readonly planning = new Subject<string>();
-  readonly planning$ = this.planning.asObservable();
-
-  requestPlanning(id: string): void {
-    if (this.recipeId() === id && !this.busy()) this.planning.next(id);
-  }
   requestRating(id: string): void {
     if (this.recipeId() === id && !this.busy() && this.preferencesReady()) this.rating.next(id);
   }

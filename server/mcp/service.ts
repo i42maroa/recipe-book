@@ -3,7 +3,6 @@ import type { z } from 'zod';
 import { mapIngredientAmounts } from '../../src/app/utils/ingredient-amount.utils';
 import { allowedIngredientAmount } from '../../src/app/utils/ingredient-measures.utils';
 import type { RecipeRow, IngredientRow } from '../../src/app/models/database.model';
-import type { MealSelection } from '../../src/app/models/scheduled-meal.model';
 import { createRecipeSchema, searchRecipesSchema, updateRecipeSchema, createIngredientSchema, updateIngredientSchema, uuid } from './schemas';
 import type { McpConfig } from './config';
 
@@ -126,13 +125,6 @@ export class LaurelService {
     return { id, name: input.name, url: `${this.config.siteUrl}/recipes/${id}`, saved: true };
   }
 
-  async getDailyPlan(date: string) {
-    await this.requireEditor();
-    const result = checked(await this.client.rpc('get_mcp_scheduled_day', { p_date: date }));
-    if (!result || !Array.isArray(result.meals) || typeof result.version !== 'string') throw new ToolError('DATABASE_ERROR', 'El plan recibido no es válido.');
-    return result;
-  }
-
   async updateRecipe(input: z.infer<typeof updateRecipeSchema>) {
     await this.requireEditor();
     const response = await this.client.rpc('update_mcp_recipe', {
@@ -143,11 +135,5 @@ export class LaurelService {
     const result = checked(response);
     if (!result || result.id !== input.id || typeof result.version !== 'string') throw new ToolError('UNCONFIRMED', 'No se pudo confirmar la actualización. Consulta la receta antes de reintentarlo.');
     return { id: result.id, version: result.version, saved: true, url: `${this.config.siteUrl}/recipes/${result.id}` };
-  }
-
-  async saveDailyPlan(date: string, meals: MealSelection[], expectedVersion: string) {
-    await this.requireEditor();
-    checked(await this.client.rpc('save_mcp_scheduled_day', { p_date: date, p_meals: meals, p_expected_version: expectedVersion }));
-    return { date, saved: true };
   }
 }

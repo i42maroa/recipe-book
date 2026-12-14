@@ -1,10 +1,18 @@
 # Optimización de carga y llamadas
 
+## Entrada de Recetas por categorías
+
+`/recipes` separa la búsqueda automática por nombre (dos caracteres, 300 ms) de la específica. Esta última agrupa categorías, dificultad mediante una llama con cuatro posiciones e ingredientes. Sus selecciones son pendientes y no consultan recetas hasta pulsar **Buscar**; se aplican juntas en una sola petición. Solo se precarga el catálogo de ingredientes para ofrecer sugerencias. El nombre utiliza `q`; la específica guarda `type`, `difficulty` e `ingredients`. Al enviar la específica se cancela cualquier debounce de nombre pendiente. Las búsquedas sin criterios nunca solicitan todas las recetas. Los aperitivos utilizan el tipo existente `Entrante`; no se requiere una migración.
+
+La propia ruta de Recetas utiliza `loadComponent`, para cargar su interfaz bajo demanda sin aumentar el paquete inicial de las demás pantallas. Preferencias y contadores esperan a que haya una búsqueda activa.
+
+Aplicar criterios desconecta primero la lectura y cancela su transporte antes de actualizar filtros. Cambiar el orden usa los criterios aplicados y no los pendientes. Los contadores administrativos conservan los criterios al cambiar de estado. Atrás desde el detalle recupera la URL, filtros, orden, ventana paginada y scroll guardados; el acceso principal Recetas vuelve a la entrada. `tests/recipe-browse.test.cjs` comprueba peticiones reales del servicio, filtros pendientes, envío conjunto, cancelación, búsqueda automática, dificultad desactivada y restauración.
+
 ## Revisión tras retirar el inventario
 
-Los listados sin filtro de ingredientes y las tarjetas del planificador solicitan únicamente los recuentos de ingredientes y alternativas. Ya no descargan los nombres e IDs de todos ellos para comparar existencias. Los nombres se consultan al activar el filtro de ingredientes, incluidas las coincidencias con alternativas; los detalles completos siguen cargándose al abrir la receta.
+Los listados sin filtro de ingredientes solicitan únicamente los recuentos de ingredientes y alternativas. Ya no descargan los nombres e IDs de todos ellos para comparar existencias. Los nombres se consultan al activar el filtro de ingredientes, incluidas las coincidencias con alternativas; los detalles completos siguen cargándose al abrir la receta.
 
-El recuento de alternativas conserva la acción **Ver alternativas** al seleccionar una receta. La caché de resúmenes de planificación contiene solo ID, nombre, comensales, tipos de comida, estado y disponibilidad de alternativas. Solicitar resúmenes no copia ni devuelve las tarjetas con sus fotos. Las tarjetas completas permanecen disponibles para la vista de hoy y se reutilizan sin otra consulta.
+El recuento de alternativas conserva la acción **Ver alternativas** en el detalle de una receta.
 
 Se retira también la opción de ocultar el filtro de ingredientes, utilizada por los selectores de inventario eliminados. Estos cambios no requieren migraciones ni modifican datos guardados. Las pruebas verifican los campos solicitados, las coincidencias por alternativas, las fotos, la compatibilidad con esquemas anteriores y la reutilización de caché.
 
@@ -34,7 +42,7 @@ La caché de datos públicos no contiene autorizaciones. La sesión y las compro
 
 ## Listado, búsqueda y valoraciones
 
-- `RecipeListService` mantiene en memoria una sola colección con los filtros, búsqueda, tarjetas y paginación. El componente guarda el scroll antes de salir y lo restaura cuando el listado está renderizado, tanto con Atrás como con el breadcrumb o navbar.
+- `RecipeListService` mantiene en memoria un solo listado con filtros, búsqueda, tarjetas y paginación. El componente guarda el scroll antes de salir y lo restaura al volver con Atrás a la URL de la categoría, una vez renderizado el listado. Los accesos principales Recetas del breadcrumb y del navbar llevan a las cuatro categorías.
 - Volver del detalle sin cambios reutiliza las tarjetas y no repite su consulta. Si se ha guardado, puntuado o eliminado una receta en esta aplicación, se refresca toda la ventana que estaba cargada, conservando filtros y scroll. Las listas grandes se recuperan por lotes y se respetan los límites de respuesta de la API. Cambiar filtros reinicia la paginación.
 - Este estado de navegación no usa `localStorage`, se pierde al recargar la web y no recibe cambios de otras pestañas o usuarios en tiempo real. Los fallos y las cargas interrumpidas no sustituyen una página ya cargada por una respuesta antigua.
 - El buscador consulta únicamente `recipes.name`, sin distinguir mayúsculas y minúsculas. Se mantienen el mínimo de dos caracteres, la espera de 300 ms y el escape de comodines. No consulta relaciones para buscar por ingredientes.
@@ -65,6 +73,10 @@ Sin contar renovación de tokens, eventos de autenticación independientes ni re
 
 | Operación | Llamadas |
 | --- | --- |
+| Entrar en `/recipes` sin criterios | 0 consultas de recetas, preferencias o contadores; catálogo de ingredientes para sugerencias |
+| Editar categoría, dificultad o ingredientes | 0 consultas de recetas; selección pendiente hasta Buscar |
+| Pulsar Buscar en la específica | Una lectura filtrada inicial de hasta 20 recetas con todos los criterios enviados |
+| Escribir un nombre | Una lectura por nombre desde dos caracteres tras 300 ms; nunca se solicita un listado sin criterio |
 | Editar texto sin cambiar fotos ni pendiente | 3: permiso, guardado, detalle final |
 | Crear una receta sin fotos | 4: permiso, guardado, detalle final, contadores |
 | Cambiar pendiente sin cambiar fotos | 4 |
@@ -100,13 +112,13 @@ Las pruebas usan las definiciones reales de las tablas y la nueva migración en 
 
 ## Búsqueda compartida e índice de ingredientes
 
-`search.utils.ts` centraliza la normalización de texto y la espera de búsquedas. `recipe-filters.utils.ts` reúne el flujo de controles y la clave normalizada usada en el listado y en la caché del planner. Se conserva la diferencia de presentación para términos incompletos: el listado mantiene su último criterio válido y el selector retira resultados seleccionables. El selector también evita volver a cargar resultados antiguos durante una búsqueda pendiente.
+`search.utils.ts` centraliza la normalización de texto y la espera de búsquedas. `recipe-filters.utils.ts` reúne el flujo de controles y la clave normalizada usada en el listado. Se conserva la diferencia de presentación para términos incompletos: el listado mantiene su último criterio válido y el selector retira resultados seleccionables. El selector también evita volver a cargar resultados antiguos durante una búsqueda pendiente.
 
 `IngredientService` reconstruye el índice solo al cambiar el catálogo. `ingredient-search.utils.ts` mantiene los nombres ya normalizados y mapas por ID y nombre; el buscador, los formularios de receta/ingrediente y el catálogo reutilizan ese índice. La exclusión de ingredientes seleccionados utiliza `Set`. `tests/search.test.cjs` verifica los casos con acentos, mayúsculas, términos incompletos, debounces, restablecimiento y selección de etiquetas sin repetir la normalización de cada nombre.
 
 ## Catálogo bajo demanda y cancelación del listado
 
-Inyectar `IngredientService` o suscribirse a sus observables no inicia consultas. Los consumidores llaman a `ensureLoaded` cuando necesitan ingredientes; el selector de ingredientes de recetas se crea al mostrar los filtros, que ahora permanecen siempre visibles tanto en el listado como en el selector del planner. Compra conserva la carga diferida de su panel Añadir ingredientes. El catálogo resumido incluye solo ID, nombre y categoría y se reutiliza entre filtros, páginas y formularios.
+Inyectar `IngredientService` o suscribirse a sus observables no inicia consultas. Los consumidores llaman a `ensureLoaded` cuando necesitan ingredientes; Recetas muestra el selector desde la entrada y comparte su catálogo entre búsquedas. Compra conserva la carga diferida de su panel Añadir ingredientes. El catálogo resumido incluye ID, nombre, categoría y medidas predeterminadas; se reutiliza entre filtros, páginas y formularios.
 
 La lectura del catálogo usa lotes de hasta 200 filas con orden estable por ID y un recuento exacto en la primera petición. El offset avanza según las filas recibidas, incluso si la API limita cada respuesta a menos filas. Se publica el conjunto completo una vez terminado. Si falla una página, se conserva el catálogo anterior y se puede reintentar sin validar formularios contra datos parciales. Las cargas concurrentes comparten una promesa; una escritura durante una lectura invalida la respuesta antigua y reinicia la carga.
 
@@ -118,7 +130,7 @@ Crear o editar un ingrediente usa la RPC de escritura e incorpora los datos conf
 
 Las tarjetas y los detalles de recetas comparten la transformación de sus campos comunes. Los fondos sin foto se definen en `root.css` y las clases comunes en `styles.css`; se han retirado los estilos de controles sustituidos y de las antiguas páginas de error.
 
-Los guardados diarios capturan una copia independiente y comprueban que sigue activa la misma cuenta después de verificar permisos. Invalidan las lecturas anteriores y las iniciadas durante la escritura, también cuando se pierde la respuesta. Compra reutiliza el bloqueo de scroll compartido para sus diálogos anidados.
+Compra reutiliza el bloqueo de scroll compartido para sus diálogos anidados.
 
 `npm test` ejecuta todas las pruebas, incluidas las de SQL y las vistas previas. TypeScript rechaza variables y parámetros sin uso mediante `noUnusedLocals` y `noUnusedParameters`. La aplicación no carga Zone.js y ya no lo declara como dependencia directa.
 
@@ -128,14 +140,12 @@ Los guardados diarios capturan una copia independiente y comprueban que sigue ac
 
 ## Lista de la compra
 
-`ShoppingListService` conserva el borrador al navegar, comparte lecturas simultáneas y limpia su estado al cambiar de cuenta. Las respuestas tardías no restauran datos de otra sesión. El selector manual reutiliza el catálogo resumido y su índice normalizado; las adiciones usan `Map` por UUID y las validaciones usan `Set` para detectar duplicados.
+`ShoppingListService` conserva el borrador al navegar y limpia su estado al cambiar de cuenta. El selector manual reutiliza el catálogo resumido y su índice normalizado; las adiciones usan `Map` por UUID y las validaciones usan `Set` para detectar duplicados.
 
-La RPC `shopping_ingredients_from_plan` agrega los ingredientes en PostgreSQL y devuelve únicamente identificador, nombre, categoría y apariciones. El navegador no descarga recetas completas ni sus pasos, fotos o cantidades. Las respuestas se paginan con orden estable, un recuento exacto inicial y avance por las filas recibidas; la vista previa solo se publica completa. El calendario está integrado en la pestaña Según planning; cambiar fechas, volver a Manual o salir de la página aborta el cálculo anterior.
+La lista de compra se edita manualmente y se guarda en el navegador; no necesita consultas de cálculo por fechas.
 
-El guardado personal usa una versión esperada y una sola transacción. Si otro dispositivo ha guardado desde la carga, se conserva el borrador y se informa del conflicto. Los ingredientes se almacenan como instantánea para que cambios del catálogo no destruyan una lista ya guardada.
+Los cambios se guardan automáticamente en `localStorage`, separados por proyecto y cuenta. Si falla el guardado se conserva el borrador para reintentar. No se sincronizan listas entre dispositivos.
 
-Los resultados de intervalos idénticos se reutilizan durante cinco minutos, con un máximo de veinte entradas en memoria y copias independientes para cada consumidor. Las peticiones simultáneas comparten el cálculo; cancelar un consumidor solo aborta el transporte si era el último. Pulsar repetidamente el mismo extremo sin cambiar fechas no reinicia una consulta en curso. Guardar un día invalida antes y después de la escritura; los cambios de recetas y publicaciones del catálogo también invalidan estos resultados. Las respuestas anteriores a una invalidación, fallidas o canceladas no repueblan la caché. Cambiar de cuenta o perder permisos limpia los datos privados. Las escrituras de otros dispositivos se ven tras vencer la caché; no hay actualizaciones en tiempo real.
+Guardar y recargar la lista esperan a que termine cualquier creación de ingredientes. Se impide iniciar un alta durante el guardado, y una creación confirmada no anuncia su adición si el selector ya no puede modificar la lista.
 
-Guardar, recargar y sustituir la lista desde el planning esperan a que termine cualquier creación de ingredientes. Se impide iniciar un alta durante el guardado, y una creación confirmada no anuncia su adición si el selector ya no puede modificar la lista.
-
-Ejecuta `npm run test:shopping` para las pruebas de servicios y utilidades, incluidas las de categorías, limpieza del borrador, incremento del contador, persistencia, límites, caché de intervalos y protección durante guardados y cambios de cuenta. `npm run test:shopping:sql` ejecuta diez pruebas con las migraciones reales de compra y categorías en PostgreSQL/WASM y usa la misma dependencia temporal PGlite de las pruebas SQL de fotos; no accede al proyecto remoto. La página requiere aplicar [20261020000400_shopping_lists.sql](supabase/history/20261020000400_shopping_lists.sql) y [20261021000100_ingredient_categories.sql](supabase/history/20261021000100_ingredient_categories.sql) antes de desplegar. Las categorías de los formularios, filtros y la validación local se derivan de `INGREDIENT_CATEGORIES`.
+Ejecuta `npm run test:shopping` para verificar cantidades manuales, persistencia local, aislamiento entre cuentas, límites y errores de almacenamiento. Las categorías de formularios, filtros y validación local se derivan de `INGREDIENT_CATEGORIES`. Las pruebas SQL históricas solo verifican transiciones anteriores del esquema.

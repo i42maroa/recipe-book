@@ -7,10 +7,8 @@ const owner = '00000000-0000-0000-0000-000000000001';
 const other = '00000000-0000-0000-0000-000000000002';
 const outsider = '00000000-0000-0000-0000-000000000003';
 const recipeId = '00000000-0000-0000-0000-000000000004';
-const date = '2026-11-23';
-const meal = { slot: 'lunch', servings: 2, recipes: [{ recipeId, mode: 'scale' }] };
 
-test('MCP SQL executes in PostgreSQL: permissions, day replacement, conflicts, rollback and OAuth hook', async t => {
+test('MCP OAuth hook preserves direct sessions and scopes registered clients', async t => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -34,71 +32,12 @@ test('MCP SQL executes in PostgreSQL: permissions, day replacement, conflicts, r
       insert into public.recipes values('${recipeId}');
       grant select on public.recipes to authenticated;
     `);
-    const choicesSql = migration('20261201000400_recipe_ingredient_alternatives.sql');
-    const choicesStart = choicesSql.indexOf('create function public.valid_recipe_choices');
-    await db.exec(choicesSql.slice(choicesStart, choicesSql.indexOf('$$;', choicesStart) + 3));
-    const planningSql = migration('20261211000100_remove_inventory.sql');
-    for (const signature of ['create or replace function public.valid_scheduled_recipes', 'create or replace function public.save_scheduled_day']) {
-      const start = planningSql.indexOf(signature);
-      assert.ok(start >= 0);
-      await db.exec(planningSql.slice(start, planningSql.indexOf('$$;', start) + 3));
-    }
-    await db.exec(`
-      create table public.scheduled_meals(owner_id uuid,meal_date date,slot text,servings integer,recipes jsonb,
-        primary key(owner_id,meal_date,slot));
-      alter table public.scheduled_meals enable row level security;
-      grant select,insert,update,delete on public.scheduled_meals to authenticated;
-      create policy owner_only on public.scheduled_meals for all to authenticated
-        using(owner_id=auth.uid() and public.is_recipe_editor())
-        with check(owner_id=auth.uid() and public.is_recipe_editor());
-    `);
-    await db.exec(migration('20261123000100_mcp_daily_planning.sql'));
-    const saveStart = planningSql.indexOf('create or replace function public.save_mcp_scheduled_day');
-    await db.exec(planningSql.slice(saveStart, planningSql.indexOf('$;',saveStart)+3));
     await db.exec(migration('20261123000200_mcp_oauth.sql'));
     const asUser = async id => {
       await db.exec('reset role');
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
       await db.exec('set role authenticated');
     };
-    const read = async () => (await db.query('select public.get_mcp_scheduled_day($1::date) as day', [date])).rows[0].day;
-    const save = (meals, version) => db.query('select public.save_mcp_scheduled_day($1::date,$2::jsonb,$3)', [date, JSON.stringify(meals), version]);
-
-    await t.test('unauthenticated and non-editor accounts cannot read or write plans', async () => {
-      await db.exec('set role anon');
-      await assert.rejects(read(), /permission denied/);
-      await asUser(outsider);
-      await assert.rejects(read(), /sesión autorizada/);
-      await assert.rejects(save([], 'a'.repeat(32)), /sesión autorizada/);
-    });
-    await t.test('a day saves atomically and rejects an obsolete version', async () => {
-      await asUser(owner);
-      const empty = await read();
-      assert.deepEqual(empty.meals, []);
-      assert.match(empty.version, /^[0-9a-f]{32}$/);
-      await save([meal], empty.version);
-      const saved = await read();
-      assert.deepEqual(saved.meals, [meal]);
-      assert.notEqual(saved.version, empty.version);
-      await assert.rejects(save([], empty.version), /día ha cambiado/);
-      assert.deepEqual((await read()).meals, [meal]);
-    });
-    await t.test('another user cannot read or overwrite the first user plan', async () => {
-      await asUser(other);
-      const empty = await read();
-      assert.deepEqual(empty.meals, []);
-      await save([{ ...meal, slot: 'dinner' }], empty.version);
-      await asUser(owner);
-      assert.deepEqual((await read()).meals, [meal]);
-    });
-    await t.test('validation failures roll back and missing recipe IDs are rejected', async () => {
-      const before = await read();
-      await assert.rejects(save([{ ...meal, servings: 0 }], before.version), /no válidos/);
-      await assert.rejects(save([{ ...meal, recipes: [{ recipeId: outsider, mode: 'scale' }] }], before.version), /ya no existe/);
-      assert.deepEqual(await read(), before);
-      await save([], before.version);
-      assert.deepEqual((await read()).meals, []);
-    });
     await t.test('OAuth clients receive a resource audience; direct sessions keep their claims', async () => {
       await db.exec('reset role');
       await db.query('insert into private.mcp_oauth_clients values($1,$2)', ['chatgpt-client', 'https://laurel.example.com/mcp']);

@@ -1,16 +1,11 @@
 import { INGREDIENT_CATEGORIES, type Ingredient, type IngredientCategory } from '../models/recipe.model';
 import type { ShoppingItem } from '../models/shopping-list.model';
 import { ingredientCategoryLabel } from './recipe-display.utils';
-import { dateNumber } from './scheduled-meal.utils';
 import { isUuid } from './uuid.utils';
 import { canonicalAmount, validIngredientAmount } from './ingredient-measures.utils';
-import { combineShoppingAmounts, shoppingQuantityLabel, shoppingUnknownCount } from './shopping-quantities.utils';
+import { shoppingQuantityLabel } from './shopping-quantities.utils';
 
 const categories = new Set<string>(INGREDIENT_CATEGORIES);
-
-export function validShoppingRange(from: string, to: string): boolean {
-  return Number.isFinite(dateNumber(from)) && Number.isFinite(dateNumber(to)) && from <= to;
-}
 
 export function validShoppingItems(value: unknown): value is ShoppingItem[] {
   if (!Array.isArray(value)) return false;
@@ -41,24 +36,6 @@ export function addManualShoppingItems(items: ShoppingItem[], ingredients: Ingre
     if (!next.has(id)) next.set(id, { id, name: ingredient.name, category: ingredient.category, occurrences: 1 });
   }
   return [...next.values()];
-}
-
-export function addPlannedShoppingItems(items: ShoppingItem[], additions: ShoppingItem[]): ShoppingItem[] {
-  if (!validShoppingItems(items) || !validShoppingItems(additions)) throw new Error('La lista calculada no es válida.');
-  const next = new Map(items.map(item => [item.id.toLowerCase(), structuredClone(item)]));
-  for (const addition of structuredClone(additions)) {
-    const id = addition.id.toLowerCase(); const previous = next.get(id);
-    if (!previous) { next.set(id, { ...addition, id }); continue; }
-    const amounts = [...(previous.amounts ?? []), ...(addition.amounts ?? [])];
-    next.set(id, { ...previous, occurrences: previous.occurrences + addition.occurrences,
-      amounts: [...combineShoppingAmounts(amounts.filter(amount => amount.kind !== 'glass')), ...amounts.filter(amount => amount.kind === 'glass')],
-      unquantified: shoppingUnknownCount(previous) + shoppingUnknownCount(addition),
-      ...((previous.notes?.length || addition.notes?.length) ? { notes: [...new Set([...(previous.notes ?? []), ...(addition.notes ?? [])])] } : {}),
-    });
-  }
-  const combined = [...next.values()];
-  if (!validShoppingItems(combined)) throw new Error('Las cantidades combinadas superan los límites de la lista.');
-  return combined;
 }
 
 export function shoppingGroups(items: ShoppingItem[]): { category: IngredientCategory; label: string; items: ShoppingItem[] }[] {

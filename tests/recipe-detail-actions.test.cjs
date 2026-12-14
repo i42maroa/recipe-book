@@ -5,14 +5,14 @@ const { RecipeDetailActionsService } = loadService('src/app/services/recipe-deta
 
 test('navbar interaction requests only reach the mounted loaded recipe and are blocked during a save or modal', () => {
   const actions = new RecipeDetailActionsService(), received = [];
-  for (const kind of ['rating', 'annotation', 'pending', 'planning']) actions[kind + '$'].subscribe(id => received.push([kind, id]));
-  const request = id => { actions.requestRating(id); actions.requestAnnotation(id); actions.requestPending(id); actions.requestPlanning(id); };
+  for (const kind of ['rating', 'annotation', 'pending']) actions[kind + '$'].subscribe(id => received.push([kind, id]));
+  const request = id => { actions.requestRating(id); actions.requestAnnotation(id); actions.requestPending(id); };
   request('recipe-a'); assert.deepEqual(received, []);
   actions.recipeId.set('recipe-a'); actions.preferencesReady.set(true); actions.annotationReady.set(true); request('recipe-a');
-  assert.deepEqual(received.map(([kind]) => kind), ['rating', 'annotation', 'pending', 'planning']);
-  actions.busy.set(true); request('recipe-a'); assert.equal(received.length, 4);
-  actions.busy.set(false); actions.recipeId.set('recipe-b'); request('recipe-a'); assert.equal(received.length, 4);
-  actions.recipeId.set(null); request('recipe-b'); assert.equal(received.length, 4);
+  assert.deepEqual(received.map(([kind]) => kind), ['rating', 'annotation', 'pending']);
+  actions.busy.set(true); request('recipe-a'); assert.equal(received.length, 3);
+  actions.busy.set(false); actions.recipeId.set('recipe-b'); request('recipe-a'); assert.equal(received.length, 3);
+  actions.recipeId.set(null); request('recipe-b'); assert.equal(received.length, 3);
 });
 
 test('annotations wait for their own lookup independently of personal preferences', () => {

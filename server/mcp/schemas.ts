@@ -1,13 +1,8 @@
 import { z } from 'zod';
-import { validateDay } from '../../src/app/utils/scheduled-meal.utils';
 import { INGREDIENT_CATEGORIES } from '../../src/app/models/recipe.model';
 
 export const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'UUID no válido.').transform(value => value.toLowerCase());
 const text = z.string().trim().min(1).max(200);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
-  const time = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value && value >= '1900-01-01';
-}, 'Fecha no válida. Usa YYYY-MM-DD.');
 const mealType = z.enum(['Desayuno', 'Entrante', 'Plato', 'Postre']);
 const difficulty = z.enum(['Fácil', 'Media', 'Difícil']);
 const paging = { offset: z.number().int().min(0).max(10000).default(0), limit: z.number().int().min(1).max(50).default(20) };
@@ -88,15 +83,3 @@ export const updateRecipeSchema = z.object({
     if (changes.ingredientIds && Object.keys(changes.ingredientAmounts ?? {}).some(id => !changes.ingredientIds!.includes(id))) context.addIssue({ code: 'custom', message: 'Hay cantidades de ingredientes no incluidos.' });
   }),
 }).strict();
-export const getDailyPlanSchema = z.object({ date }).strict();
-export const saveDailyPlanSchema = z.object({
-  date,
-  expectedVersion: z.string().regex(/^[0-9a-f]{32}$/).describe('Versión devuelta por get_daily_plan. Evita sobrescribir cambios posteriores.'),
-  meals: z.array(z.object({
-    slot: z.enum(['breakfast', 'lunch', 'dinner']), servings: z.number().int().min(1).max(100),
-    recipes: z.array(z.object({ recipeId: uuid, mode: z.enum(['scale', 'leftovers']).default('scale') }).strict()).max(5),
-  }).strict()).max(3),
-}).strict().superRefine((day, context) => {
-  const message = validateDay(day.date, day.meals);
-  if (message) context.addIssue({ code: 'custom', message });
-});

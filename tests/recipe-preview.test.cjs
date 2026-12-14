@@ -15,7 +15,7 @@ const recipe = { name: 'Arroz & verduras', minutes: 25, servings: 2, difficulty:
 async function requestPreview(fetchRecipe, requestId = id) {
   const handler = createHandler({ loadResources: async () => ({ html, config }), fetchRecipe });
   const response = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(body) { this.body = body; } };
-  await handler({ url: `/api/recipe-preview?id=${requestId}&fromPlanner=week` }, response);
+  await handler({ url: `/api/recipe-preview?id=${requestId}&source=week` }, response);
   return response;
 }
 
@@ -40,7 +40,7 @@ test('recipe HTML delivers unique metadata and the ordered primary photo without
   assert.match(response.body, /og:image" content="https:\/\/db.example\/storage\/v1\/object\/sign\/recipe-photos\/recipe\/first%20photo.webp\?token=short-lived"/);
   assert.match(response.body, /Foto &quot;principal&quot;/);
   assert.match(response.body, new RegExp(`rel="canonical" href="https://laurel.example/recipes/${id}"`));
-  assert.doesNotMatch(response.body, /fromPlanner|og:image:width|og:image:type/);
+  assert.doesNotMatch(response.body, /source|og:image:width|og:image:type/);
   assert.equal((response.body.match(/property="og:title"/g) || []).length, 1);
   assert.match(response.body, /main-HASH.js/);
   assert.equal(response.headers['Cache-Control'], 'no-store');
