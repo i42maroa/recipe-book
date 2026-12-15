@@ -13,8 +13,6 @@
       <h2 id="shopping-add-title">Añadir ingredientes</h2>
       <button class="close-dialog" type="button" aria-label="Cerrar" [disabled]="creatingIngredient()" (click)="closeAdd()"><app-icon name="close" /></button>
     </header>
-    <p>La lista se guarda automáticamente en este navegador, por usuario. No se sincroniza entre dispositivos.</p>
-    <p class="dialog-summary" role="status" aria-live="polite">{{ list.items().length }} ingredientes en tu lista</p>
     <fieldset class="add-panel" [disabled]="!list.ready() || locked()">
       <legend class="loading-status">Cómo añadir ingredientes a la lista de la compra</legend>
     @defer (when addOpen()) {
@@ -22,7 +20,6 @@
     }
     </fieldset>
     <footer class="add-dialog-footer">
-      <p>Los cambios se guardan automáticamente en este navegador.</p>
       <button class="primary" type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Listo</button>
     </footer>
   </dialog>
@@ -31,10 +28,7 @@
     <div class="list-heading">
       <div><h2 id="shopping-list-heading">Tu lista de la compra</h2>@if (list.ready()) { <p aria-live="polite">{{ list.items().length }} ingredientes</p> }</div>
       @if (list.ready() && list.items().length) {
-        <div class="list-actions">
-          <button class="share-button" type="button" [disabled]="list.loading() || list.saving() || sharing()" (click)="share()"><app-icon name="share" />{{ sharing() ? 'Compartiendo…' : 'Compartir' }}</button>
-          <button class="clear-button" type="button" [disabled]="locked()" (click)="clear()"><app-icon name="trash" />Limpiar</button>
-        </div>
+        <button class="clear-button" type="button" aria-label="Limpiar lista" title="Limpiar lista" [disabled]="locked()" (click)="clear()"><app-icon name="trash" /></button>
       }
     </div>
     @if (list.loading() && !list.ready()) { <app-skeleton variant="rows" /> }
@@ -49,7 +43,10 @@
                   <div class="quantity-controls">
                     @for (amount of displayAmounts(item); track $index) {
                       @if (amount.kind === 'specific' && amount.unit === 'pieza') {
-                        <button class="quantity-button unit-quantity" type="button" [disabled]="locked()" [attr.aria-label]="'Añadir una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" [title]="'Añadir una unidad · ' + amountLabel(amount)" (click)="incrementUnit(item, $index)">{{ unitLabel(amount.value) }}</button>
+                        <div class="unit-adjustment" role="group" [attr.aria-label]="'Cantidad de ' + item.name">
+                          <button class="quantity-button decrement-unit" type="button" [disabled]="locked() || (amount.value ?? 0) <= 1" [attr.aria-label]="'Restar una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" title="Restar una unidad" (click)="decrementUnit(item, $index)">−1</button>
+                          <button class="quantity-button unit-quantity" type="button" [disabled]="locked()" [attr.aria-label]="'Añadir una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" [title]="'Añadir una unidad · ' + amountLabel(amount)" (click)="incrementUnit(item, $index)">{{ unitLabel(amount.value) }}</button>
+                        </div>
                       } @else { <button class="quantity-button" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ amountLabel(amount) }}</button> }
                     }
                   </div>
@@ -60,6 +57,9 @@
           </ul></section>
         }
       } @else { <p class="empty-list" role="status">Todavía no has añadido ingredientes a tu lista de la compra.</p> }
+    }
+    @if (list.ready() && list.items().length) {
+      <footer class="list-footer"><button class="share-button" type="button" [disabled]="locked() || sharing()" (click)="share()"><app-icon name="share" />{{ sharing() ? 'Compartiendo…' : 'Compartir' }}</button></footer>
     }
   </section>
   @if (editingQuantity(); as item) { <app-shopping-amount-dialog [item]="item" [ingredient]="ingredients.getById(item.id)" (confirmed)="applyQuantity($event)" (closed)="editingQuantity.set(null)" /> }

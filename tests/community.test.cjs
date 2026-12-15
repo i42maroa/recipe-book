@@ -5,15 +5,27 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
 function setup() {
-  const state = { owner: 'ana', admin: false, calls: [], rows: [], hold: null, holdComments: null, comments: [], profiles: [], preferenceError: null, holdPreference: null, notifications: [] };
+  const state = { owner: 'ana', admin: false, calls: [], rows: [], hold: null, holdComments: null, holdRatings: null, holdRole: null, ratingReadError: null, roleError: null, comments: [], profiles: [], preferenceError: null, holdPreference: null, notifications: [] };
   const client = {
-    async rpc(name, args) {
-      const owner = state.owner; state.calls.push({ name, args, owner });
+    rpc(name, args) {
+      const owner = state.owner, call = { name, args, owner }; state.calls.push(call);
+      if (name === 'admin_profiles') return {
+        eq(field, value) { call.filters = { [field]: value }; return this; },
+        returns() { return this; },
+        async maybeSingle() {
+          const row = state.profiles.find(row => row.id === call.filters.id);
+          const data = row ? { id: row.id, display_name: row.display_name, role: row.role } : null;
+          const hold = state.holdRole; state.holdRole = null; if (hold) await hold;
+          return { data, error: state.roleError };
+        },
+      };
+      return (async () => {
       if (name === 'ensure_profile') { const hold = state.hold; state.hold = null; if (hold) await hold; return { data: state.profileResult !== undefined ? state.profileResult : { id: owner, displayName: owner, username: owner + '_cocina', role: 'member' }, error: null }; }
       if (name === 'save_recipe_comment') return { data: 'comment', error: null };
       assert.equal(name, 'set_recipe_preferences');
       const hold = state.holdPreference; state.holdPreference = null; if (hold) await hold;
       return { error: state.preferenceError };
+      })();
     },
     from(table) {
       assert.ok(['profiles', 'recipe_preferences', 'recipe_comments'].includes(table));
@@ -21,14 +33,20 @@ function setup() {
       return {
         select(value) { call.select = value; return this; },
         eq(field, value) { call.filters[field] = value; return this; },
+        not(field, operator, value) { call.exclude = { field, operator, value }; return this; },
         update(value) { call.update = value; return this; },
         insert(value) { call.insert = value; return this; },
         delete() { call.delete = true; return this; },
-        order() { return this; }, range(offset, end) { call.offset = offset; call.end = end; return this; }, returns() { return this; },
+        order(field, options) { (call.orders ??= []).push({ field, options }); return this; }, range(offset, end) { call.offset = offset; call.end = end; return this; }, returns() { return this; },
         limit(value) { call.limit = value; return this; }, maybeSingle() { call.single = true; return this; },
         async then(resolve, reject) {
           try {
             if (table === 'recipe_comments') { const hold = state.holdComments; state.holdComments = null; if (hold) await hold; }
+            if (call.exclude) {
+              const rows = state.rows.filter(row => row.owner_id === call.filters.owner_id && row.rating !== null).slice(call.offset, call.end + 1);
+              const hold = state.holdRatings; state.holdRatings = null; if (hold) await hold;
+              resolve({ data: rows, error: state.ratingReadError }); return;
+            }
             let comments = state.comments.filter(row => Object.entries(call.filters).every(([field, value]) => row[field] === value));
             comments = comments.slice(call.offset, call.end === undefined ? call.limit : call.end + 1);
             resolve({ data: table === 'profiles' ? state.profiles.find(row => row.id === call.filters.id) ?? null : table === 'recipe_preferences' ? state.rows.slice(call.offset, call.offset + 2) : call.single ? comments[0] ?? null : comments, error: null });
@@ -223,9 +241,12 @@ test('own annotation lookup skips guests and discards results after an account c
 
 test('admin profile reads use the selected identity and author with recipe names and never replace the signed-in profile', async () => {
   const { service, state } = setup(); state.admin = true; await service.loadProfile();
-  state.profiles = [{ id: 'bea', display_name: 'Bea', username: 'bea_cocina' }];
-  assert.deepEqual(plain(await service.adminProfile('bea')), { id: 'bea', displayName: 'Bea', username: 'bea_cocina' });
-  assert.equal(state.calls.at(-1).select, 'id,display_name,username');
+  state.profiles = [{ id: 'bea', display_name: 'Bea', username: 'bea_cocina', role: 'admin' }];
+  assert.deepEqual(plain(await service.adminProfile('bea')), { id: 'bea', displayName: 'Bea', username: 'bea_cocina', role: 'admin' });
+  const profileRead = state.calls.find(call => call.table === 'profiles');
+  assert.equal(profileRead.select, 'id,display_name,username');
+  assert.deepEqual(plain(profileRead.filters), { id: 'bea' });
+  assert.equal(state.calls.at(-1).name, 'admin_profiles');
   assert.deepEqual(plain(state.calls.at(-1).filters), { id: 'bea' });
   assert.equal(service.profile().id, 'ana');
   assert.equal(await service.adminProfile('missing'), null);
@@ -251,4 +272,52 @@ test('admin profile methods reject members and guests before reads and discard a
     await new Promise(setImmediate); revoke(state); held.resolve();
     assert.deepEqual(plain(await rows), []);
   }
+});
+
+test('viewed profile roles come from the selected account and discard late reads after permission or session changes', async () => {
+  for (const revoke of [state => { state.admin = false; }, state => { state.owner = 'luis'; }]) {
+    const { service, state } = setup(); state.admin = true;
+    state.profiles = [{ id: 'bea', display_name: 'Bea', username: 'bea_cocina', role: 'member' }];
+    assert.equal((await service.adminProfile('bea')).role, 'member');
+    state.roleError = Error('Offline'); await assert.rejects(service.adminProfile('bea'), /Offline/);
+    state.roleError = null;
+    const held = gate(); state.holdRole = held.promise; const pending = service.adminProfile('bea');
+    await new Promise(setImmediate); revoke(state); held.resolve();
+    assert.equal(await pending, null);
+  }
+});
+
+test('personal ratings exclude unvoted recipes and other owners, include recipe names and paginate', async () => {
+  const { service, state } = setup();
+  state.rows = [
+    { owner_id: 'bea', recipe_id: 'other', rating: 9 },
+    { owner_id: 'ana', recipe_id: 'favorite', rating: null },
+    ...Array.from({ length: 51 }, (_, i) => ({ owner_id: 'ana', recipe_id: 'recipe-' + i, rating: 8, recipes: { name: 'Arroz' } })),
+  ];
+  const first = await service.ratings(); assert.equal(first.length, 50); assert.equal(first[0].recipes.name, 'Arroz');
+  const last = await service.ratings(50); assert.equal(last.length, 1); assert.equal(last[0].recipe_id, 'recipe-50');
+  const read = state.calls.at(-1);
+  assert.deepEqual(read.filters, { owner_id: 'ana' }); assert.equal(read.offset, 50); assert.equal(read.end, 99);
+  assert.deepEqual(plain(read.exclude), { field: 'rating', operator: 'is', value: null });
+  assert.deepEqual(plain(read.orders), [{ field: 'updated_at', options: { ascending: false } }, { field: 'recipe_id' }]);
+  assert.match(read.select, /recipes!recipe_preferences_recipe_id_fkey!inner\(name\)/);
+  assert.ok(state.calls.every(call => call.table === 'recipe_preferences'));
+  await service.ratings(50, 'rating');
+  const best = state.calls.at(-1);
+  assert.equal(best.offset, 50); assert.equal(best.end, 99); assert.deepEqual(best.filters, { owner_id: 'ana' });
+  assert.deepEqual(plain(best.orders), [
+    { field: 'rating', options: { ascending: false } },
+    { field: 'updated_at', options: { ascending: false } },
+    { field: 'recipe_id' },
+  ]);
+});
+
+test('ratings skip guests, propagate query errors and discard responses from previous sessions', async () => {
+  const { service, state } = setup(); state.owner = null;
+  assert.deepEqual(plain(await service.ratings()), []); assert.equal(state.calls.length, 0);
+  state.owner = 'ana'; state.ratingReadError = Error('Offline'); await assert.rejects(service.ratings(), /Offline/);
+  state.ratingReadError = null; state.rows = [{ owner_id: 'ana', recipe_id: 'recipe', rating: 8 }];
+  const held = gate(); state.holdRatings = held.promise; const pending = service.ratings();
+  await new Promise(setImmediate); state.owner = 'bea'; await service.loadProfile(); held.resolve();
+  assert.deepEqual(plain(await pending), []);
 });

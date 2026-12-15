@@ -6,13 +6,14 @@
     <div class="recipe-detail-content">
       <header class="recipe-header">
         <div class="recipe-title-row" aria-hidden="true"><h1 class="loading-title"><app-skeleton variant="title" /></h1><app-skeleton class="facts-skeleton" /></div>
-        <div class="recipe-facts-row"><div class="recipe-facts-primary" aria-hidden="true"><app-skeleton class="facts-skeleton" /></div><app-button class="recipe-share-button" variant="ghost" [disabled]="true"><app-icon name="share" />Compartir</app-button></div>
+        <div class="recipe-facts-row"><div class="recipe-facts-primary" aria-hidden="true"><app-skeleton class="facts-skeleton" /></div></div>
         <div class="recipe-detail-tags" aria-hidden="true"><app-skeleton class="facts-skeleton" /></div>
+        <div class="recipe-detail-actions"><app-button class="recipe-share-button" variant="ghost" [disabled]="true"><app-icon name="share" />Compartir</app-button></div>
         <div class="recipe-rating-row" aria-hidden="true"><app-skeleton class="rating-skeleton" /></div>
       </header>
       <div class="recipe-detail-columns">
         <section class="recipe-ingredients"><div class="ingredients-heading"><h2>Ingredientes</h2></div><app-skeleton variant="rows" /></section>
-        <section><h2>Preparación</h2><div class="loading-steps">@for (step of [0, 1, 2]; track step) { <app-skeleton variant="paragraph" /> }</div></section>
+        <section><div class="preparation-heading"><h2>Preparación</h2><app-skeleton class="facts-skeleton" aria-hidden="true" /></div><div class="loading-steps">@for (step of [0, 1, 2]; track step) { <app-skeleton variant="paragraph" /> }</div></section>
       </div>
     </div>
   </article>
@@ -52,28 +53,13 @@
           }
         </div>
       </div>
+      @if (recipe.difficulty) {
         <div class="recipe-facts-row">
           <div class="recipe-facts-primary">
-          @if (recipe.difficulty) {
             <span [class]="'difficulty-badge difficulty-' + (recipe.difficulty | difficultyTone)">{{ recipe.difficulty }}</span>
-          }
-          @if (recipe.minutes !== null) {
-            <span class="recipe-duration"><app-icon name="clock" /> {{ durationLabel(recipe.minutes) }}</span>
-          }
-          </div>
-          <div class="recipe-detail-actions">
-          @if (auth.user() && recipe.status === 'published') {
-            <app-button [variant]="community.preference(recipe.id).to_cook ? 'soft' : 'outline'" [disabled]="!preferencesReady() || community.busy() || savingRating()" (clicked)="togglePreference(recipe, 'to_cook')">
-              <app-icon name="pending" />
-              {{ community.preference(recipe.id).to_cook ? 'Quitar de pendientes' : 'Añadir a pendientes' }}
-            </app-button>
-          }
-          <app-button class="recipe-share-button" variant="ghost" [disabled]="sharing()" (clicked)="shareRecipe(recipe)">
-            <app-icon name="share" />
-            {{ sharing() ? 'Compartiendo…' : 'Compartir' }}
-          </app-button>
           </div>
         </div>
+      }
       @if ((recipe.cuisineTypes?.length ?? 0) > 0 || (recipe.tools?.length ?? 0) > 0 || recipe.pending || recipe.fitness) {
         <div class="recipe-detail-tags">
           @if ((recipe.cuisineTypes?.length ?? 0) > 0) {
@@ -88,8 +74,20 @@
           @if (recipe.fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
         </div>
       }
+        <div class="recipe-detail-actions">
+          @if (auth.user() && recipe.status === 'published') {
+            <app-button [variant]="community.preference(recipe.id).to_cook ? 'soft' : 'outline'" [disabled]="!preferencesReady() || community.busy() || savingRating()" (clicked)="togglePreference(recipe, 'to_cook')">
+              <app-icon name="pending" />
+              {{ community.preference(recipe.id).to_cook ? 'Quitar de pendientes' : 'Añadir a pendientes' }}
+            </app-button>
+          }
+          <app-button class="recipe-share-button" variant="ghost" [disabled]="sharing()" (clicked)="shareRecipe(recipe)">
+            <app-icon name="share" />
+            {{ sharing() ? 'Compartiendo…' : 'Compartir' }}
+          </app-button>
+        </div>
       </header>
-      <div class="recipe-detail-columns" [class.ingredients-only]="!steps.length">
+      <div class="recipe-detail-columns" [class.ingredients-only]="!steps.length && recipe.minutes === null">
         <section class="recipe-ingredients">
           <div class="ingredients-heading">
             <h2>Ingredientes <span>({{ recipe.ingredientIds.length }})</span></h2>
@@ -112,19 +110,30 @@
               </ul></section>
             }
           </div>
-          @if (hasAlternatives(recipe)) {
+          @if (recipe.ingredientIds.length) {
+          <div class="ingredient-actions" [class.has-alternatives]="hasAlternatives(recipe)">
+            @if (hasAlternatives(recipe)) {
             <button class="alternatives-container" type="button" aria-haspopup="dialog" [attr.aria-expanded]="alternativesOpen()" (click)="alternativesOpen.set(true)">
               <span class="alternatives-symbol" aria-hidden="true"><app-icon name="swap" /></span>
-              <span class="alternatives-label"><strong>Ver alternativas</strong><small>{{ activeAlternativeCount() ? activeAlternativeCount() + (activeAlternativeCount() === 1 ? ' cambio aplicado' : ' cambios aplicados') : 'Adapta los ingredientes a tu gusto' }}</small></span>
+              <span class="alternatives-label"><strong>Ver alternativas</strong></span>
               <app-icon name="arrow-right" />
             </button>
+            }
+            <button class="shopping-container" type="button" aria-haspopup="dialog" [attr.aria-expanded]="shoppingDialogOpen()" [disabled]="addingToShopping() || shopping.loading() || shopping.saving()" [attr.aria-busy]="addingToShopping()" (click)="openShoppingDialog(recipe)">
+              <span class="shopping-symbol" aria-hidden="true"><app-icon name="shopping" /></span>
+              <span class="alternatives-label"><strong>{{ addingToShopping() ? 'Añadiendo…' : shoppingSavePending() ? 'Reintentar guardado' : 'Añadir ingredientes al carrito' }}</strong></span>
+            </button>
+          </div>
           }
           }
         </section>
 
-        @if (steps.length) {
+        @if (steps.length || recipe.minutes !== null) {
         <section class="recipe-preparation">
-          <h2>Preparación</h2>
+          <div class="preparation-heading">
+            <h2>Preparación</h2>
+            @if (recipe.minutes !== null) { <span class="recipe-duration" [attr.aria-label]="'Tiempo de la receta: ' + durationLabel(recipe.minutes)"><app-icon name="clock" />{{ durationLabel(recipe.minutes) }}</span> }
+          </div>
           <ol class="detail-steps">
             @for (step of steps; track $index) {
               <li><span>{{ $index + 1 }}</span><p>{{ step }}</p></li>
@@ -187,6 +196,11 @@
     </div>
   </article>
   @if (alternativesOpen()) { <app-recipe-alternatives-dialog [recipeId]="recipe.id" [recipe]="recipe" [selections]="alternativeSelections()" (selectionChanged)="selectAlternative($event)" (restored)="alternativeSelections.set({})" (closed)="alternativesOpen.set(false)" /> }
+  @if (shoppingDialogOpen()) {
+    @if (shoppingPreview(); as preview) {
+      <app-recipe-shopping-dialog [rows]="preview.rows" [recipeName]="preview.recipeName" [servings]="preview.servings" [initialSelection]="shoppingSelectedIds()" [busy]="addingToShopping()" [savePending]="shoppingSavePending()" [error]="shoppingDialogError()" (confirmed)="addIngredientsToShopping(recipe, $event)" (closed)="closeShoppingDialog()" />
+    }
+  }
   @defer (when lightboxOpen) { @if (lightboxOpen) { <app-photo-lightbox [photos]="recipe.photos ?? []" [recipeName]="recipe.name" [initialIndex]="activePhotoIndex" (closed)="lightboxOpen = false" /> } }
 } @else {
   <app-not-found-page resource="recipe" />

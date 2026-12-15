@@ -27,7 +27,8 @@
 .rating-label { font-weight: 600; }
 .personal-rating { width: min(100%, 360px); padding-top: 12px; border-top: 1px solid var(--color-border); }
 .personal-rating .rating-label { color: var(--color-primary-dark); }
-.recipe-detail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.recipe-detail-actions { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; }
+.recipe-detail-actions > app-button { min-width: 0; }
 .recipe-detail-actions app-icon, .recipe-rating-row app-button app-icon { width: 18px; height: 18px; }
 .rating-skeleton { width: 90px; }
 .recipe-detail-hero {
@@ -150,9 +151,21 @@
 .alternatives-symbol { display: grid; width: 40px; height: 40px; flex-shrink: 0; place-items: center; border-radius: 50%; background: rgb(255 255 255 / 15%); }
 .alternatives-label { display: grid; flex: 1; min-width: 0; gap: 5px; }
 .alternatives-label strong { font-size: 14px; }
-.alternatives-label small { font-size: 12px; line-height: 1.4; opacity: .9; }
 .alternatives-container > app-icon { flex-shrink: 0; }
 .alternatives-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.ingredient-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 20px 16px 0; }
+.ingredient-actions.has-alternatives { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ingredient-actions .alternatives-container, .shopping-container { position: relative; display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; }
+.ingredient-actions .alternatives-symbol, .shopping-symbol { display: grid; width: 32px; height: 32px; flex-shrink: 0; place-items: center; border-radius: 9px; }
+.ingredient-actions .alternatives-container app-icon, .shopping-container app-icon { width: 18px; height: 18px; }
+.ingredient-actions .alternatives-container > app-icon { position: absolute; top: 21px; right: 12px; }
+.ingredient-actions .alternatives-label { flex: initial; }
+.ingredient-actions .alternatives-label strong { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.shopping-container { box-sizing: border-box; min-height: 72px; border: 1px solid var(--color-primary); border-radius: 10px; background: var(--color-success-soft); color: var(--color-primary-dark); font: inherit; text-align: left; cursor: pointer; }
+.shopping-symbol { background: #dce8d8; }
+.shopping-container:hover:not(:disabled) { background: #e2eddf; }
+.shopping-container:disabled { opacity: .6; cursor: default; }
+.shopping-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .ingredient-name { min-width: 0; }
 .substitution-marker { display: inline-grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: var(--color-primary); color: var(--color-surface); }
 .substitution-marker app-icon { width: 16px; height: 16px; filter: brightness(0) invert(1); }
@@ -167,14 +180,16 @@
   color: var(--color-text-muted);
   font: 10px var(--font-sans);
 }
-.ingredients-heading {
+.ingredients-heading, .preparation-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 13px;
 }
-.ingredients-heading h2 { margin-bottom: 0; }
+.ingredients-heading h2, .preparation-heading h2 { margin-bottom: 0; }
+.preparation-heading { flex-wrap: wrap; }
+.preparation-heading .recipe-duration { flex-shrink: 0; }
 .ingredient-servings {
   display: inline-flex;
   flex-shrink: 0;
@@ -384,7 +399,6 @@
   .detail-steps li p { margin-top: 1px; }
   .recipe-detail-content .meal-label, .cuisine-label, .difficulty-badge,
   .recipe-detail-tags .pending-badge, .recipe-detail-tags .fitness-badge { font-size: 12px; }
-  .recipe-share-button { margin-left: auto; }
   .rating-picker { flex-wrap: wrap; justify-content: center; }
 }
 
@@ -393,5 +407,4 @@
   .recipe-facts-row { gap: 8px; }
   .recipe-facts-primary { flex: 1; gap: 8px; }
   .recipe-facts-row .difficulty-badge { padding: 8px 12px; font-size: 16px; }
-  .recipe-share-button { margin-left: auto; }
 }

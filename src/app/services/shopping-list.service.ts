@@ -2,8 +2,8 @@ import { DOCUMENT } from '@angular/common';
 import { environment } from '../../environments/environment';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import type { Ingredient, RecipeIngredientAmount } from '../models/recipe.model';
-import type { ShoppingItem } from '../models/shopping-list.model';
-import { addManualShoppingItems, shoppingFingerprint, validShoppingItems } from '../utils/shopping-list.utils';
+import type { RecipeShoppingIngredient, ShoppingItem } from '../models/shopping-list.model';
+import { addManualShoppingItems, addRecipeShoppingItems, shoppingFingerprint, validShoppingItems } from '../utils/shopping-list.utils';
 import { AuthService } from './auth.service';
 import { combineShoppingAmounts, shoppingDefaultQuantity } from '../utils/shopping-quantities.utils';
 
@@ -60,6 +60,13 @@ export class ShoppingListService {
     this.draft.set(addManualShoppingItems(this.items(), ingredients)); this.saveError.set(''); this.persist();
   }
 
+  addRecipeIngredients(ingredients: RecipeShoppingIngredient[]): Promise<boolean> {
+    if (!this.editable()) throw new Error(this.error() || 'Espera a que termine de cargar la lista de compra.');
+    if (this.dirty() && this.saveError()) throw new Error('Hay cambios de compra sin guardar. Abre Compra y reintenta el guardado antes de añadir más ingredientes.');
+    this.draft.set(addRecipeShoppingItems(this.items(), ingredients)); this.saveError.set('');
+    return this.save();
+  }
+
   remove(id: string): void {
     if (!this.editable()) return;
     this.draft.update(items => items.filter(item => item.id !== id)); this.saveError.set(''); this.persist();
@@ -84,13 +91,22 @@ export class ShoppingListService {
   }
 
   incrementUnit(id: string, index: number): void {
+    this.changeUnit(id, index, 1);
+  }
+
+  decrementUnit(id: string, index: number): void {
+    this.changeUnit(id, index, -1);
+  }
+
+  private changeUnit(id: string, index: number, change: 1 | -1): void {
     if (!this.editable()) return;
     const original = this.items().find(item => item.id === id);
     if (!original || !validShoppingItems([original])) return;
     const item = shoppingDefaultQuantity(original); const amount = item.amounts?.[index];
     if (!amount || amount.kind !== 'specific' || amount.unit !== 'pieza') return;
-    const value = amount.value! + 1;
-    if (!Number.isFinite(value) || value <= amount.value!) throw new Error('La cantidad está fuera de rango.');
+    const value = amount.value! + change;
+    if (value <= 0) return;
+    if (!Number.isFinite(value) || (change === 1 ? value <= amount.value! : value >= amount.value!)) throw new Error('La cantidad está fuera de rango.');
     this.draft.update(items => items.map(item => item.id === id ? { ...item,
       amounts: shoppingDefaultQuantity(item).amounts!.map((amount, n) => n === index ? { ...amount, value } : amount), unquantified: 0,
     } : item));
