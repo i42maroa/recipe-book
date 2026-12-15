@@ -11,7 +11,7 @@ export class DifficultySliderComponent {
   readonly value = input<RecipeDifficulty | ''>('');
   readonly valueChange = output<RecipeDifficulty | ''>();
   readonly levels = [
-    { value: '', label: 'Desactivado' },
+    { value: '', label: 'Cualquier dificultad' },
     { value: 'Fácil', label: 'Fácil' },
     { value: 'Media', label: 'Medio' },
     { value: 'Difícil', label: 'Difícil' },

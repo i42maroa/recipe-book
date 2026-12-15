@@ -11,7 +11,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, combineLatest, distinctUntilChanged, from, map, of, shareReplay, startWith, Subject, switchMap } from 'rxjs';
 import { ButtonComponent } from '../../components/shared/button/button.component';
-import { CuisineType, Ingredient, Recipe, RecipePhoto } from '../../models/recipe.model';
+import { CuisineType, Ingredient, Recipe, RecipeIngredientAmount, RecipePhoto } from '../../models/recipe.model';
 import { IngredientService } from '../../services/ingredient.service';
 import { RecipeService } from '../../services/recipe.service';
 import { RecipeDetailActionsService } from '../../services/recipe-detail-actions.service';
@@ -24,7 +24,7 @@ import { PhotoLightboxComponent } from '../../components/shared/photo-lightbox/p
 import { NotFoundPageComponent } from '../not-found/not-found-page.component';
 import { isUuid } from '../../utils/uuid.utils';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
-import { groupRecipeIngredients } from '../../utils/recipe-ingredients.utils';
+import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeIngredientDisplayGroups } from '../../utils/recipe-alternatives.utils';
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 
 @Component({
@@ -55,6 +55,8 @@ export class RecipeDetailPageComponent {
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
   readonly alternativesOpen = signal(false);
+  readonly alternativeSelections = signal<RecipeAlternativeSelections>({});
+  readonly activeAlternativeCount = computed(() => Object.keys(this.alternativeSelections()).length);
   private readonly route = inject(ActivatedRoute);
   private readonly ratingRequested = toSignal(this.route.queryParamMap.pipe(map(params => params.get('rate') === '1'), distinctUntilChanged()), { initialValue: false });
   private readonly recipeService = inject(RecipeService);
@@ -76,6 +78,7 @@ export class RecipeDetailPageComponent {
       this.isRating.set(false);
 
       this.alternativesOpen.set(false);
+      this.alternativeSelections.set({});
       return isUuid(id) ? from(this.recipeService.loadRecipe(id)).pipe(
         map(() => ({ id, loading: false, error: false })),
         catchError(() => of({ id, loading: false, error: true })),
@@ -163,7 +166,7 @@ export class RecipeDetailPageComponent {
   }
 
   async togglePreference(recipe: Recipe, field: 'favorite' | 'to_cook'): Promise<void> {
-    if (!this.auth.user()) { this.login.open(); return; }
+    if (!this.auth.user()) { this.login.open({ mode: 'register' }); return; }
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.community.busy() || this.savingRating()) return;
     const owner = this.auth.user()?.id, revision = this.preferenceRevision;
     try { await this.community.setPreference(recipe.id, { [field]: !this.community.preference(recipe.id)[field] }, recipe.name); }
@@ -171,6 +174,15 @@ export class RecipeDetailPageComponent {
   }
 
   openRating(recipe: Recipe): void {
+    if (!this.auth.user()) {
+      const view = this.view();
+      if (recipe.status !== 'published' || view?.recipe?.id !== recipe.id || view.loading || view.error) return;
+      const returnUrl = this.router.serializeUrl(this.router.createUrlTree([], {
+        relativeTo: this.route, queryParams: { rate: '1' }, queryParamsHandling: 'merge',
+      }));
+      this.login.open({ returnUrl });
+      return;
+    }
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.savingRating() || this.community.busy()) return;
     this.ratingControl.setValue(this.community.preference(recipe.id).rating ?? 0);
     this.isRating.set(true);
@@ -223,15 +235,24 @@ export class RecipeDetailPageComponent {
   }
 
   ingredientGroupsFor(recipe: Recipe, ingredients: Ingredient[] | null) {
-    const selectedIds = new Set(recipe.ingredientIds);
-    return groupRecipeIngredients((ingredients ?? []).filter(ingredient => selectedIds.has(ingredient.id)), recipe.ingredientRoles);
+    return recipeIngredientDisplayGroups(recipe, ingredients ?? [], this.alternativeSelections());
   }
   hasAlternatives(recipe: Recipe): boolean { return Object.values(recipe.ingredientAlternatives ?? {}).some(options => options.length > 0); }
 
-  amountLabel(recipe: Recipe, ingredientId: string): string | null {
-    const amount = recipe.ingredientAmounts?.[ingredientId];
-    if (!amount) return null;
-    return ingredientAmountLabel(amount, true, this.ingredientService.getById(ingredientId));
+  selectAlternative(selection: RecipeAlternativeSelection): void {
+    const recipe = this.view()?.recipe;
+    if (!recipe || recipe.id !== selection.recipeId || !recipe.ingredientIds.includes(selection.originalId) || !this.ingredientService.getById(selection.ingredientId)) return;
+    if (selection.ingredientId !== selection.originalId && !recipe.ingredientAlternatives?.[selection.originalId]?.some(option => option.ingredientId === selection.ingredientId)) return;
+    this.alternativeSelections.update(current => {
+      const next = { ...current };
+      if (selection.originalId === selection.ingredientId) delete next[selection.originalId];
+      else next[selection.originalId] = selection.ingredientId;
+      return next;
+    });
+  }
+
+  amountLabel(amount: RecipeIngredientAmount | null, ingredient: Ingredient): string | null {
+    return ingredientAmountLabel(amount, true, ingredient);
   }
 
   durationLabel(minutes: number | null): string {

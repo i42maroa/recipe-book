@@ -45,6 +45,7 @@ export interface RecipeCardRow extends Pick<RecipeRow,
   'id' | 'name' | 'minutes' | 'servings' | 'pending' | 'meal_types' |
   'rating' | 'fitness' | 'difficulty' | 'recipe_cuisine_types' | 'recipe_photos' | 'tools' | 'status' | 'rating_count' | 'updated_at'> {
   recipe_ingredients: { count: number }[];
+  created_at?: string;
   matched_ingredients?: { ingredient_id: string; ingredients: { name: string } | null }[];
   recipe_ingredient_alternatives?: { alternative_ingredient_id: string; ingredients?: { name: string } | null }[];
   alternative_count?: { count: number }[];

@@ -1,17 +1,21 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
+import { NotificationService } from './notification.service';
 
 export interface UserProfile { id: string; displayName: string; username: string; role: 'admin' | 'member'; needsUsername?: boolean }
+export interface ProfileIdentity { id: string; displayName: string; username: string }
 export interface RecipePreference { recipe_id: string; favorite: boolean; to_cook: boolean; rating: number | null }
 export interface RecipeRatingPrompt { recipeId: string; recipeName: string; ownerId: string }
-export interface Contribution { id: string; owner_id: string; recipe_id: string; body: string; created_at: string; updated_at: string; profiles: { display_name: string; username?: string } | null }
+export interface Contribution { id: string; owner_id: string; recipe_id: string; body: string; created_at: string; updated_at: string; profiles: { display_name: string; username?: string } | null; recipes?: { name: string } | null }
 const CONTRIBUTION_SELECT = 'id,owner_id,recipe_id,body,created_at,updated_at,profiles!recipe_comments_owner_id_fkey(display_name,username)';
+const PROFILE_CONTRIBUTION_SELECT = `${CONTRIBUTION_SELECT},recipes!recipe_comments_recipe_id_fkey(name)`;
 
 @Injectable({ providedIn: 'root' })
 export class CommunityService {
   private readonly auth = inject(AuthService);
   private readonly supabase = inject(SupabaseService);
+  private readonly notifications = inject(NotificationService);
   private owner: string | undefined;
   private revision = 0;
   private loading: Promise<void> | undefined;
@@ -78,7 +82,7 @@ export class CommunityService {
     const owner = this.syncOwner(), revision = this.revision;
     if (!owner || this.busy()) return;
     await this.load(); if (!this.active(owner, revision) || this.busy()) return;
-    const wasPending = this.preference(id).to_cook;
+    const previous = this.preference(id), wasPending = previous.to_cook;
     this.busy.set(true);
     try {
       const { error } = await this.supabase.requireClient().rpc('set_recipe_preferences', { p_recipe_id: id, p_changes: changes });
@@ -87,6 +91,10 @@ export class CommunityService {
         this.preferences.update(rows => [...rows.filter(row => row.recipe_id !== id), { ...this.preference(id), ...changes }]);
         if (changes.to_cook === false && wasPending) this.ratingPromptState.set({ recipeId: id, recipeName, ownerId: owner });
         else if (changes.to_cook === true && this.ratingPrompt()?.recipeId === id) this.ratingPromptState.set(null);
+        const addedTo: string[] = [];
+        if (changes.favorite === true && !previous.favorite) addedTo.push('favoritos');
+        if (changes.to_cook === true && !wasPending) addedTo.push('pendientes');
+        if (addedTo.length) this.notifications.success(`Receta añadida a ${addedTo.join(' y ')} correctamente.`);
       }
     } finally { if (this.active(owner, revision)) this.busy.set(false); }
   }
@@ -115,12 +123,39 @@ export class CommunityService {
   }
   async comments(recipeId?: string, own = false, offset = 0): Promise<Contribution[]> {
     const owner = this.syncOwner(), revision = this.revision;
-    let query = this.supabase.requireClient().from('recipe_comments').select(CONTRIBUTION_SELECT);
+    const select = own ? PROFILE_CONTRIBUTION_SELECT : CONTRIBUTION_SELECT;
+    let query = this.supabase.requireClient().from('recipe_comments').select(select);
     if (recipeId) query = query.eq('recipe_id', recipeId);
     if (own) { const owner = this.syncOwner(); if (!owner) return []; query = query.eq('owner_id', owner); }
     const { data, error } = await query.order('created_at', { ascending: false }).order('id').range(offset, offset + 49).returns<Contribution[]>();
     if (own && (!owner || !this.active(owner, revision))) return [];
     if (error) throw error; return data ?? [];
+  }
+
+  async adminProfile(id: string): Promise<ProfileIdentity | null> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner || !this.auth.canEdit()) throw new Error('Solo los administradores pueden consultar otros perfiles.');
+    await this.auth.requireEditor();
+    if (!this.active(owner, revision) || !this.auth.canEdit()) return null;
+    const { data, error } = await this.supabase.requireClient().from('profiles')
+      .select('id,display_name,username').eq('id', id).maybeSingle();
+    if (!this.active(owner, revision) || !this.auth.canEdit()) return null;
+    if (error) throw error;
+    const row = data as { id: string; display_name: string; username: string } | null;
+    return row ? { id: row.id, displayName: row.display_name, username: row.username } : null;
+  }
+
+  async adminComments(id: string, offset = 0): Promise<Contribution[]> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner || !this.auth.canEdit()) throw new Error('Solo los administradores pueden consultar otros perfiles.');
+    await this.auth.requireEditor();
+    if (!this.active(owner, revision) || !this.auth.canEdit()) return [];
+    const { data, error } = await this.supabase.requireClient().from('recipe_comments')
+      .select(PROFILE_CONTRIBUTION_SELECT).eq('owner_id', id)
+      .order('created_at', { ascending: false }).order('id').range(offset, offset + 49).returns<Contribution[]>();
+    if (!this.active(owner, revision) || !this.auth.canEdit()) return [];
+    if (error) throw error;
+    return data ?? [];
   }
   async ownComment(recipeId: string): Promise<Contribution | null> {
     const owner = this.syncOwner(), revision = this.revision;

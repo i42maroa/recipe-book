@@ -1,15 +1,19 @@
-@if (error()) { <p class="error" role="alert">{{ error() }} <button type="button" (click)="loadComments()">Reintentar</button></p> }
-@if (ownError()) { <p class="error" role="alert">{{ ownError() }} <button type="button" (click)="loadOwnComment()">Reintentar</button></p> }
-@if (comments().length) {
 <section class="annotations" aria-labelledby="recipe-comments-title">
-  <h2 id="recipe-comments-title">Anotaciones de la comunidad</h2>
-  @for (comment of comments(); track comment.id) {
-    <app-recipe-annotation-card [annotation]="comment" />
+  <header class="annotations-header">
+    <h2 id="recipe-comments-title">Anotaciones de la comunidad</h2>
+  </header>
+  @if (error()) { <p class="error" role="alert">{{ error() }} <button type="button" (click)="loadComments()">Reintentar</button></p> }
+  @if (ownError()) { <p class="error" role="alert">{{ ownError() }} <button type="button" (click)="loadOwnComment()">Reintentar</button></p> }
+  @for (comment of displayedComments(); track comment.id) {
+    <app-recipe-annotation-card [annotation]="comment" [editable]="!!auth.user() && comment.owner_id === auth.user()?.id && comment.id === ownComment()?.id" [editDisabled]="!ownReady() || busy() || dialogOpen()" (editRequested)="open()" />
   }
   @if (loading()) { <p role="status">Cargando anotaciones…</p> }
+  @if (!loading() && !error() && !displayedComments().length) { <p>Todavía no hay anotaciones para esta receta.</p> }
   @if (more()) { <button type="button" [disabled]="loading() || busy()" (click)="loadComments(true)">Ver más anotaciones</button> }
+  @if (auth.user() && !ownComment()) {
+    <div class="annotations-actions"><button class="annotation-action" type="button" aria-haspopup="dialog" [disabled]="!ownReady() || busy() || dialogOpen()" (click)="open()"><span class="annotation-action-icon" aria-hidden="true"><app-icon name="plus" /></span>Añadir anotación</button></div>
+  }
 </section>
-}
 
 <dialog #annotationDialog aria-labelledby="annotation-dialog-title" (cancel)="close($event)">
   <header class="dialog-header"><h2 id="annotation-dialog-title">{{ editing() ? 'Modificar anotación' : 'Añadir anotación' }}</h2><button class="close-dialog" type="button" aria-label="Cerrar anotación" [disabled]="busy()" (click)="close()"><app-icon name="close" /></button></header>

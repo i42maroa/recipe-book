@@ -27,7 +27,7 @@ export class LoginDialogComponent {
   private readonly destroy = inject(DestroyRef);
   private readonly fb = inject(FormBuilder);
   readonly busy = signal(false);
-  readonly registering = signal(false);
+  readonly registering = signal(this.login.request()?.mode === 'register');
   readonly notice = signal('');
   readonly displayName = new FormControl('', { nonNullable: true });
   readonly username = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(/^@?[a-zA-Z0-9_]{3,40}$/)] });

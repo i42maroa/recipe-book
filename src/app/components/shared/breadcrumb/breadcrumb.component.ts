@@ -46,6 +46,7 @@ export class BreadcrumbComponent {
     }
 
     if (segments[0] === 'profile') {
+      if (segments[1] === 'users' && segments[2]) return [{ label: 'Mi perfil', url: '/profile' }, { label: 'Usuarios', url: '/profile/users' }, { label: 'Perfil de usuario', url: null }];
       const section = ({ edit: 'Editar perfil', users: 'Usuarios' } as Record<string, string>)[segments[1]];
       return section ? [{ label: 'Mi perfil', url: '/profile' }, { label: section, url: null }] : [{ label: 'Mi perfil', url: null }];
     }

@@ -13,7 +13,8 @@ import { BehaviorSubject, Subject, debounceTime, filter, map, of, startWith, swi
 import { RecipeCardComponent } from '../../components/recipe-card/recipe-card.component';
 import { ButtonComponent } from '../../components/shared/button/button.component';
 import { MealType, RecipeDifficulty } from '../../models/recipe.model';
-import { RecipeService } from '../../services/recipe.service';
+import { RecipeFilters, RecipeService } from '../../services/recipe.service';
+import { IngredientService } from '../../services/ingredient.service';
 import { FormService } from '../../services/form.service';
 import { IconComponent } from '../../components/shared/icon/icon.component';
 import { MIN_SEARCH_LENGTH, isCompleteSearch } from '../../utils/search.utils';
@@ -24,16 +25,24 @@ import { SelectFilterComponent } from '../../components/shared/filters/select-fi
 import { RECIPE_SORT_OPTIONS } from '../../components/shared/filters/recipe-filter-options';
 import { IngredientFilterComponent } from '../../components/shared/filters/ingredient-filter/ingredient-filter.component';
 import { DifficultySliderComponent } from '../../components/shared/filters/difficulty-slider/difficulty-slider.component';
+import { TimeFilterComponent } from '../../components/shared/filters/time-filter/time-filter.component';
+import { RecipeTimeFilter, RECIPE_TIME_FILTER_LABELS, parseRecipeTimeFilter } from '../../utils/recipe-filters.utils';
+import { IngredientTagComponent } from '../../components/shared/ingredient-tag/ingredient-tag.component';
+import { DifficultyTonePipe } from '../../pipes/difficulty-tone.pipe';
 
 @Component({
   selector: 'app-recipes-page',
   standalone: true,
-  imports: [AsyncPipe, ReactiveFormsModule, SearchFilterComponent, SelectFilterComponent, IngredientFilterComponent, DifficultySliderComponent, RecipeCardComponent, ButtonComponent, IconComponent, MealIconComponent, SkeletonComponent],
+  imports: [AsyncPipe, ReactiveFormsModule, SearchFilterComponent, SelectFilterComponent, IngredientFilterComponent, IngredientTagComponent, DifficultyTonePipe, DifficultySliderComponent, TimeFilterComponent, RecipeCardComponent, ButtonComponent, IconComponent, MealIconComponent, SkeletonComponent],
   templateUrl: './recipes-page.component.html',
   styleUrl: './recipes-page.component.css',
 })
 export class RecipesPageComponent {
   private readonly recipeService = inject(RecipeService);
+  private readonly ingredientService = inject(IngredientService);
+  readonly ingredientIndex$ = this.ingredientService.ingredientIndex$;
+  readonly appliedFilters = signal<RecipeFilters | null>(null);
+  readonly timeFilterLabels = RECIPE_TIME_FILTER_LABELS;
   readonly list = inject(RecipeListService);
   private readonly viewport = inject(ViewportScroller);
   private readonly view = inject(DOCUMENT).defaultView;
@@ -43,6 +52,10 @@ export class RecipesPageComponent {
   private restored = false;
   private scrollToResults = false;
   private readonly results = viewChild<ElementRef<HTMLElement>>('recipeResults');
+  private readonly resultsHeading = viewChild<ElementRef<HTMLElement>>('recipeResultsHeading');
+  private readonly additionalFilters = viewChild<ElementRef<HTMLElement>>('additionalFilters');
+  private filterScrollFrame: number | null = null;
+  private filterScrollRequested = false;
   private scrollFrame: number | null = null;
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -71,8 +84,11 @@ export class RecipesPageComponent {
   readonly statsError = signal(false);
 
   readonly search = this.fb.nonNullable.control(this.list.searchInput);
+  readonly searchBy = signal<'name' | 'ingredients'>(this.route.snapshot.queryParamMap.get('ingredients') && !this.route.snapshot.queryParamMap.get('q') ? 'ingredients' : 'name');
   readonly draftCategory = signal<MealType | ''>('');
   readonly draftDifficulty = signal<RecipeDifficulty | ''>('');
+  readonly draftTime = signal<RecipeTimeFilter>('');
+  readonly moreFiltersOpen = signal(false);
   readonly entryIngredientIds = signal<string[]>([]);
   readonly entrySearchError = signal(false);
   readonly ingredientFilter = this.fb.nonNullable.control<string[]>(this.list.filters.ingredientIds ?? []);
@@ -97,7 +113,7 @@ export class RecipesPageComponent {
 
   constructor() {
     effect(() => {
-      if (this.draftCategory() || this.draftDifficulty() || this.entryIngredientIds().length) this.entrySearchError.set(false);
+      if (this.draftCategory() || this.draftDifficulty() || this.draftTime() || this.entryIngredientIds().length) this.entrySearchError.set(false);
     });
     effect(() => {
       const owner = this.auth.user()?.id ?? null;
@@ -127,14 +143,14 @@ export class RecipesPageComponent {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
       const ingredients = [...new Set((params.get('ingredients') ?? '').split(',').map(id => id.trim()).filter(Boolean))];
       const difficulty = (['Fácil', 'Media', 'Difícil'] as const).find(value => value === params.get('difficulty')) ?? '';
-      this.applyCategory(this.categories.find(category => category.type === params.get('type'))?.type ?? '', params.get('q') ?? '', ingredients, difficulty);
+      this.applyCategory(this.categories.find(category => category.type === params.get('type'))?.type ?? '', params.get('q') ?? '', ingredients, difficulty, parseRecipeTimeFilter(params.get('time')));
     });
     this.nameSearchReset.pipe(startWith(undefined), switchMap(() => this.search.valueChanges.pipe(
       map(value => value.trim()), debounceTime(300), filter(isCompleteSearch),
     )), takeUntilDestroyed()).subscribe(query => {
+      if (this.searchBy() !== 'name') return;
       if (query === (this.route.snapshot.queryParamMap.get('q') ?? '')) return;
-      this.scrollToResults = false;
-      void this.router.navigate(['/recipes'], { queryParams: { q: query || null }, replaceUrl: !!this.route.snapshot.queryParamMap.get('q') });
+      this.navigateSearch(false, true);
     });
     this.sortFilter.valueChanges.pipe(takeUntilDestroyed()).subscribe(sort => {
       if (this.showResults()) this.list.setFilters({ ...this.list.filters, sort });
@@ -145,44 +161,88 @@ export class RecipesPageComponent {
     });
     this.destroyRef.onDestroy(() => {
       if (this.scrollFrame !== null) this.view?.cancelAnimationFrame(this.scrollFrame);
+      if (this.filterScrollFrame !== null) this.view?.cancelAnimationFrame(this.filterScrollFrame);
     });
   }
 
-  searchRecipes(): void {
+  toggleMoreFilters(): void {
+    this.moreFiltersOpen.set(!this.moreFiltersOpen());
+    this.filterScrollRequested = this.moreFiltersOpen();
+    if (this.filterScrollFrame !== null) { this.view?.cancelAnimationFrame(this.filterScrollFrame); this.filterScrollFrame = null; }
+    if (!this.moreFiltersOpen() || !this.view?.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.filterScrollFrame = this.view?.requestAnimationFrame(() => {
+      this.filterScrollFrame = null;
+      this.scrollToExpandedFilters();
+    }) ?? null;
+  }
+
+  onFiltersTransitionEnd(event: TransitionEvent): void {
+    if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows') this.scrollToExpandedFilters();
+  }
+
+  private scrollToExpandedFilters(): void {
+    if (!this.filterScrollRequested || this.destroyRef.destroyed || !this.moreFiltersOpen()) return;
+    this.filterScrollRequested = false;
+    const behavior = this.view?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    this.additionalFilters()?.nativeElement.scrollIntoView({ behavior, block: 'start' });
+  }
+
+  setSearchBy(mode: 'name' | 'ingredients'): void {
+    this.nameSearchReset.next();
+    this.searchBy.set(mode);
+  }
+
+  selectCategory(category: MealType): void {
+    this.draftCategory.set(this.draftCategory() === category ? '' : category);
+    this.navigateSearch(true, true);
+  }
+
+  searchIngredients(ids: string[]): void {
+    this.entryIngredientIds.set(ids);
+    this.navigateSearch(false, true);
+  }
+
+  searchRecipes(): void { this.navigateSearch(true); }
+
+  private navigateSearch(scrollToResults: boolean, allowEmpty = false): void {
     const ingredients = this.entryIngredientIds();
-    const valid = !!this.draftCategory() || !!this.draftDifficulty() || ingredients.length > 0;
-    this.entrySearchError.set(!valid);
-    if (!valid) return;
-    this.scrollToResults = true;
+    const query = this.search.value.trim();
+    const term = query.length >= MIN_SEARCH_LENGTH ? query : '';
+    const valid = !!term || !!this.draftCategory() || !!this.draftDifficulty() || !!this.draftTime() || ingredients.length > 0;
+    this.entrySearchError.set(!valid && !allowEmpty);
+    if (!valid && !allowEmpty) return;
+    this.scrollToResults = valid && scrollToResults;
     this.restored = false;
     this.navigationReady = false;
     this.nameSearchReset.next();
-    this.search.setValue('', { emitEvent: false }); this.list.searchInput = '';
-    void this.router.navigate(['/recipes'], { scroll: 'manual', queryParams: {
+    void this.router.navigate(['/recipes'], { scroll: 'manual', replaceUrl: !scrollToResults && !!this.route.snapshot.queryParamMap.get('q'), queryParams: {
+      q: term || null,
       type: this.draftCategory() || null, difficulty: this.draftDifficulty() || null,
       ingredients: ingredients.length ? ingredients.join(',') : null,
+      time: this.draftTime() || null,
+      status: this.auth.canEdit() ? this.route.snapshot.queryParamMap.get('status') ?? null : null,
     } });
   }
 
-  private applyCategory(category: MealType | '', query: string, ingredients: string[], difficulty: RecipeDifficulty | ''): void {
+  private applyCategory(category: MealType | '', query: string, ingredients: string[], difficulty: RecipeDifficulty | '', time: RecipeTimeFilter): void {
     const term = query.trim().length >= MIN_SEARCH_LENGTH ? query.trim() : '';
     const pending = this.auth.canEdit() ? this.route.snapshot.queryParamMap.get('status') ?? 'all' : 'done';
-    const key = JSON.stringify([category, term, [...ingredients].sort(), difficulty, pending]);
+    const key = JSON.stringify([category, term, [...ingredients].sort(), difficulty, time, pending]);
     if (key === this.appliedBrowseKey) return;
     this.appliedBrowseKey = key;
-    const hasCriteria = !!category || !!term || !!difficulty || ingredients.length > 0;
+    const hasCriteria = !!category || !!term || !!difficulty || !!time || ingredients.length > 0;
     if (!hasCriteria) this.scrollToResults = false;
     this.nameSearchReset.next();
     this.search.setValue(term, { emitEvent: false }); this.list.searchInput = term;
     this.entrySearchError.set(false);
-    if (!term) {
-      this.draftCategory.set(category); this.draftDifficulty.set(difficulty); this.entryIngredientIds.set(ingredients);
-    }
+    this.draftCategory.set(category); this.draftDifficulty.set(difficulty); this.entryIngredientIds.set(ingredients);
+    this.draftTime.set(time);
+    if (difficulty || time) this.moreFiltersOpen.set(true);
     // Disconnect before changing filters so leaving a category cannot start an
     // unfiltered request while Angular is still removing the results view.
     this.categorySubject.next('');
     const previous = this.list.filters;
-    const restoring = category === previous.mealType && term === previous.search && difficulty === previous.difficulty
+    const restoring = category === previous.mealType && term === previous.search && difficulty === previous.difficulty && time === (previous.time ?? '')
       && JSON.stringify([...ingredients].sort()) === JSON.stringify([...(previous.ingredientIds ?? [])].sort());
     this.sortFilter.setValue(restoring ? previous.sort : 'recent', { emitEvent: false });
     this.ingredientFilter.setValue(ingredients, { emitEvent: false });
@@ -191,7 +251,10 @@ export class RecipesPageComponent {
     this.searchMode.set(!category && hasCriteria);
     this.pageReady = !this.showResults(); this.restored = false; this.navigationReady = false;
     if (this.scrollFrame !== null) { this.view?.cancelAnimationFrame(this.scrollFrame); this.scrollFrame = null; }
-    this.list.setFilters({ search: term, pending, sort: this.sortFilter.value, mealType: category, difficulty, ingredientIds: ingredients });
+    const filters: RecipeFilters = { search: term, pending, sort: this.sortFilter.value, mealType: category, difficulty, ingredientIds: ingredients, ...(time ? { time } : {}) };
+    this.list.setFilters(filters);
+    this.appliedFilters.set(filters);
+    if (ingredients.length) void this.ingredientService.ensureLoaded().catch(() => undefined);
     this.categorySubject.next(category || (hasCriteria ? 'search' : ''));
     this.retryStats();
   }
@@ -203,7 +266,7 @@ export class RecipesPageComponent {
       if (this.destroyRef.destroyed || !this.pageReady) return;
       if (this.scrollToResults) {
         const container = this.results()?.nativeElement;
-        const target = container?.querySelector<HTMLElement>('app-recipe-card') ?? container;
+        const target = this.resultsHeading()?.nativeElement ?? container?.querySelector<HTMLElement>('app-recipe-card') ?? container;
         if (!target) return;
         const behavior = this.view?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
         target.scrollIntoView({ behavior, block: 'start' });

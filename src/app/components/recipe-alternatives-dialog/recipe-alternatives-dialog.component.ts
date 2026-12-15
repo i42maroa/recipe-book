@@ -5,7 +5,7 @@ import { Recipe, RecipeIngredientAlternative } from '../../models/recipe.model';
 import { AuthService } from '../../services/auth.service';
 import { IngredientService } from '../../services/ingredient.service';
 import { RecipeService } from '../../services/recipe.service';
-import { recipeAlternativeGroups } from '../../utils/recipe-alternatives.utils';
+import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeAlternativeGroups } from '../../utils/recipe-alternatives.utils';
 import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 import { lockDialogScroll } from '../../utils/dialog-scroll.utils';
 import { IconComponent } from '../shared/icon/icon.component';
@@ -15,6 +15,10 @@ import { IconComponent } from '../shared/icon/icon.component';
 export class RecipeAlternativesDialogComponent {
   readonly recipeId = input.required<string>();
   readonly recipe = input<Recipe | null>(null);
+  readonly selections = input<RecipeAlternativeSelections>({});
+  readonly selectionChanged = output<RecipeAlternativeSelection>();
+  readonly restored = output<void>();
+  readonly hasSelections = computed(() => Object.keys(this.selections()).length > 0);
   readonly closed = output<void>();
   private readonly recipes = inject(RecipeService);
   readonly ingredients = inject(IngredientService);
@@ -49,5 +53,13 @@ export class RecipeAlternativesDialogComponent {
     finally { if (!this.destroyRef.destroyed && revision === this.revision) this.loading.set(false); }
   }
   amountLabel(option: RecipeIngredientAlternative): string | null { return ingredientAmountLabel(option.amount, true, this.ingredients.getById(option.ingredientId)); }
+
+  selectAlternative(originalId: string, ingredientId: string): void {
+    const recipe = this.loadedRecipe();
+    if (this.loading() || this.error() || !recipe || this.destroyRef.destroyed || !recipe.ingredientIds.includes(originalId) || !this.ingredients.getById(ingredientId)) return;
+    if (ingredientId !== originalId && !recipe.ingredientAlternatives?.[originalId]?.some(option => option.ingredientId === ingredientId)) return;
+    this.selectionChanged.emit({ recipeId: recipe.id, originalId,
+      ingredientId: this.selections()[originalId] === ingredientId ? originalId : ingredientId });
+  }
 
 }

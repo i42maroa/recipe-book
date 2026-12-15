@@ -1,12 +1,12 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { SupabaseService } from '../../services/supabase.service';
 
 interface DirectoryUser { id: string; display_name: string; username: string; email: string | null; role: 'admin' | 'member' }
 
-@Component({ selector: 'app-users-page', standalone: true, imports: [ReactiveFormsModule],
+@Component({ selector: 'app-users-page', standalone: true, imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './users-page.component.html', styleUrl: './profile-page.component.css' })
 export class UsersPageComponent {
   readonly auth = inject(AuthService);

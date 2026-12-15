@@ -1,6 +1,7 @@
 <section class="collection-page" [attr.aria-busy]="loading()" aria-labelledby="collection-title">
   <header class="collection-heading">
     <h1 id="collection-title">{{ list?.label ?? 'Mi colección' }}</h1>
+    @if (list) { <app-select-filter class="collection-sort" label="Orden" filterType="order" [compact]="true" [options]="sortOptions" [ngModel]="sort()" (ngModelChange)="sort.set($event)" /> }
   </header>
 
   @if (error()) { <div class="notice" role="alert"><p>{{ error() }}</p><button type="button" [disabled]="loading() || busy() || community.busy()" (click)="load()">Reintentar</button></div> }

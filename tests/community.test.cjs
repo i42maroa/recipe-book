@@ -5,7 +5,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
 function setup() {
-  const state = { owner: 'ana', calls: [], rows: [], hold: null, holdComments: null, comments: [], preferenceError: null, holdPreference: null };
+  const state = { owner: 'ana', admin: false, calls: [], rows: [], hold: null, holdComments: null, comments: [], profiles: [], preferenceError: null, holdPreference: null, notifications: [] };
   const client = {
     async rpc(name, args) {
       const owner = state.owner; state.calls.push({ name, args, owner });
@@ -31,14 +31,16 @@ function setup() {
             if (table === 'recipe_comments') { const hold = state.holdComments; state.holdComments = null; if (hold) await hold; }
             let comments = state.comments.filter(row => Object.entries(call.filters).every(([field, value]) => row[field] === value));
             comments = comments.slice(call.offset, call.end === undefined ? call.limit : call.end + 1);
-            resolve({ data: table === 'recipe_preferences' ? state.rows.slice(call.offset, call.offset + 2) : call.single ? comments[0] ?? null : comments, error: null });
+            resolve({ data: table === 'profiles' ? state.profiles.find(row => row.id === call.filters.id) ?? null : table === 'recipe_preferences' ? state.rows.slice(call.offset, call.offset + 2) : call.single ? comments[0] ?? null : comments, error: null });
           } catch (error) { reject(error); }
         },
       };
     },
   };
   const { CommunityService } = loadService('src/app/services/community.service.ts', {
-    AuthService: { user: () => state.owner ? { id: state.owner } : null }, SupabaseService: { requireClient: () => client },
+    AuthService: { user: () => state.owner ? { id: state.owner } : null, canEdit: () => state.admin,
+      requireEditor: async () => { if (!state.admin) throw Error('Solo administradores.'); } }, SupabaseService: { requireClient: () => client },
+    NotificationService: { success: message => state.notifications.push(message) },
   });
   return { state, service: new CommunityService() };
 }
@@ -66,6 +68,27 @@ test('personal flags and ratings use atomic partial preference writes and preser
   assert.deepEqual(plain(service.preference('recipe')), { recipe_id: 'recipe', favorite: true, to_cook: true, rating: null });
   assert.deepEqual(plain(state.calls.filter(call => call.name === 'set_recipe_preferences').map(call => call.args.p_changes)), [{ favorite: true, rating: 8 }, { to_cook: true }, { rating: null }]);
   assert.ok(state.calls.every(call => call.table !== 'recipes'));
+  assert.deepEqual(state.notifications, ['Receta añadida a favoritos correctamente.', 'Receta añadida a pendientes correctamente.']);
+});
+
+test('favorite and pending success notifications wait for the save and exclude errors and obsolete sessions', async () => {
+  for (const field of ['favorite', 'to_cook']) {
+    const { service, state } = setup(); await service.load();
+    state.preferenceError = Error('Offline');
+    await assert.rejects(service.setPreference('failed', { [field]: true }), /Offline/);
+    assert.deepEqual(state.notifications, []);
+    state.preferenceError = null;
+    const held = gate(); state.holdPreference = held.promise;
+    const save = service.setPreference('saved', { [field]: true });
+    await new Promise(setImmediate); assert.deepEqual(state.notifications, []);
+    held.resolve(); await save; assert.equal(state.notifications.length, 1);
+    await service.setPreference('saved', { [field]: true }); assert.equal(state.notifications.length, 1);
+    await service.setPreference('saved', { [field]: false }); assert.equal(state.notifications.length, 1);
+    const stale = gate(); state.holdPreference = stale.promise;
+    const previousAccount = service.setPreference('late', { [field]: true });
+    await new Promise(setImmediate); state.owner = 'luis'; await service.load();
+    stale.resolve(); await previousAccount; assert.equal(state.notifications.length, 1);
+  }
 });
 
 test('removing a saved pending mark offers a rating only after it commits and preserves the favorite and vote', async () => {
@@ -196,4 +219,36 @@ test('own annotation lookup skips guests and discards results after an account c
   const held = gate(); state.holdComments = held.promise; const old = service.ownComment('recipe');
   await new Promise(setImmediate); state.owner = 'luis'; await service.loadProfile(); held.resolve();
   assert.equal(await old, null);
+});
+
+test('admin profile reads use the selected identity and author with recipe names and never replace the signed-in profile', async () => {
+  const { service, state } = setup(); state.admin = true; await service.loadProfile();
+  state.profiles = [{ id: 'bea', display_name: 'Bea', username: 'bea_cocina' }];
+  assert.deepEqual(plain(await service.adminProfile('bea')), { id: 'bea', displayName: 'Bea', username: 'bea_cocina' });
+  assert.equal(state.calls.at(-1).select, 'id,display_name,username');
+  assert.deepEqual(plain(state.calls.at(-1).filters), { id: 'bea' });
+  assert.equal(service.profile().id, 'ana');
+  assert.equal(await service.adminProfile('missing'), null);
+  state.comments = [{ id: 'another-owner', owner_id: 'ana' }, ...Array.from({ length: 52 }, (_, i) => ({ id: 'note-' + i, owner_id: 'bea', recipes: { name: 'Arroz' } }))];
+  const rows = await service.adminComments('bea', 50);
+  assert.equal(rows.length, 2); assert.equal(rows[0].id, 'note-50'); assert.equal(rows[0].recipes.name, 'Arroz');
+  const read = state.calls.at(-1);
+  assert.deepEqual(plain(read.filters), { owner_id: 'bea' }); assert.equal(read.offset, 50); assert.equal(read.end, 99);
+  assert.match(read.select, /recipes!recipe_comments_recipe_id_fkey\(name\)/);
+});
+
+test('admin profile methods reject members and guests before reads and discard annotations after permission or account changes', async () => {
+  for (const owner of ['ana', null]) {
+    const { service, state } = setup(); state.owner = owner;
+    await assert.rejects(service.adminProfile('bea'), /administradores/);
+    await assert.rejects(service.adminComments('bea'), /administradores/);
+    assert.deepEqual(state.calls, []);
+  }
+  for (const revoke of [state => { state.admin = false; }, state => { state.owner = 'luis'; }]) {
+    const { service, state } = setup(); state.admin = true;
+    state.comments = [{ id: 'private-note', owner_id: 'bea' }];
+    const held = gate(); state.holdComments = held.promise; const rows = service.adminComments('bea');
+    await new Promise(setImmediate); revoke(state); held.resolve();
+    assert.deepEqual(plain(await rows), []);
+  }
 });

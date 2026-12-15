@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, output } from '@angular/core';
 import type { Contribution } from '../../services/community.service';
 import { IconComponent } from '../shared/icon/icon.component';
 
@@ -6,4 +6,9 @@ import { IconComponent } from '../shared/icon/icon.component';
   templateUrl: './recipe-annotation-card.component.html', styleUrl: './recipe-annotation-card.component.css' })
 export class RecipeAnnotationCardComponent {
   readonly annotation = input.required<Contribution>();
+  readonly showAuthor = input(true);
+  readonly recipeName = input('');
+  readonly editable = input(false);
+  readonly editDisabled = input(false);
+  readonly editRequested = output<void>();
 }

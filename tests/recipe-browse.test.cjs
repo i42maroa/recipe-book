@@ -8,7 +8,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const settle = () => new Promise(setImmediate);
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-async function setup({ type, query, ingredients, difficulty, status, editor = false, shared } = {}) {
+async function setup({ type, query, ingredients, difficulty, time, status, editor = false, shared } = {}) {
   await import('@angular/compiler');
   const forms = await import('@angular/forms');
   const state = shared?.state ?? { calls: [], stats: 0, preferences: 0, editor, hold: null, notifications: [], position: [0, 0] };
@@ -25,12 +25,13 @@ async function setup({ type, query, ingredients, difficulty, status, editor = fa
   const list = shared?.list ?? new (loadService('src/app/services/recipe-list.service.ts', {
     AuthService: auth, RecipeService: api, NotificationService: { error: message => state.notifications.push(message) },
   }, {}, { '../utils/recipe-filters.utils': filters }).RecipeListService)();
-  const params = new BehaviorSubject(new Map([...(type ? [['type', type]] : []), ...(query ? [['q', query]] : []), ...(ingredients ? [['ingredients', ingredients.join(',')]] : []), ...(difficulty ? [['difficulty', difficulty]] : []), ...(status ? [['status', status]] : [])]));
+  const params = new BehaviorSubject(new Map([...(type ? [['type', type]] : []), ...(query ? [['q', query]] : []), ...(ingredients ? [['ingredients', ingredients.join(',')]] : []), ...(difficulty ? [['difficulty', difficulty]] : []), ...(time ? [['time', time]] : []), ...(status ? [['status', status]] : [])]));
   const events = new Subject(), destroyed = new Subject(), effects = [], cleanup = [];
   class NavigationStart {}
   class Scroll {}
   const injections = {
     RecipeService: api, RecipeListService: list, AuthService: auth,
+    IngredientService: { ingredientIndex$: new BehaviorSubject({ byId: new Map([['tomate', { id: 'tomate', name: 'Tomate' }]]) }), ensureLoaded: async () => undefined },
     ViewportScroller: { getScrollPosition: () => state.position, scrollToPosition: value => { state.position = value; } },
     DOCUMENT: { defaultView: { requestAnimationFrame: () => 1, cancelAnimationFrame() {} } },
     DestroyRef: { destroyed: false, onDestroy: callback => cleanup.push(callback) },
@@ -81,12 +82,54 @@ test('specific category, difficulty and ingredient edits wait for Search and app
   view.page.searchRecipes(); await view.flush();
   assert.equal(view.state.calls.length, 1);
   assert.deepEqual(plain(view.state.calls[0].filters), { search: '', pending: 'done', sort: 'recent', mealType: 'Entrante', difficulty: 'Media', ingredientIds: ['tomate'] });
+  assert.deepEqual(plain(view.page.appliedFilters()), plain(view.state.calls[0].filters));
   view.page.draftCategory.set('Postre'); view.page.draftDifficulty.set('Difícil'); view.page.entryIngredientIds.set(['azucar']);
   await view.flush(); assert.equal(view.state.calls.length, 1);
   assert.equal(view.list.filters.mealType, 'Entrante');
+  assert.equal(view.page.appliedFilters().difficulty, 'Media');
   view.page.searchRecipes(); await view.flush();
   assert.equal(view.state.calls.length, 2); assert.equal(view.state.calls.at(-1).filters.mealType, 'Postre');
   assert.equal(view.state.calls.at(-1).filters.difficulty, 'Difícil');
+  assert.equal(view.page.appliedFilters().difficulty, 'Difícil');
+  view.destroy();
+});
+
+test('time searches submit independently, reset pagination when changed, and restore the saved list after recipe navigation', async () => {
+  const first = await setup();
+  assert.equal(first.page.moreFiltersOpen(), false);
+  first.page.draftTime.set('under-15'); await first.flush();
+  assert.deepEqual(first.state.calls, []);
+  first.page.searchRecipes(); await first.flush();
+  assert.equal(first.page.entrySearchError(), false);
+  assert.equal(first.list.filters.time, 'under-15');
+  assert.equal(first.params.value.get('time'), 'under-15');
+  assert.equal(first.page.moreFiltersOpen(), true);
+  first.page.loadMore(); await first.flush();
+  assert.equal(first.pages.at(-1).items.length, 30);
+  first.page.draftTime.set('over-60'); first.page.searchRecipes(); await first.flush();
+  assert.equal(first.state.calls.at(-1).filters.time, 'over-60');
+  assert.equal(first.state.calls.at(-1).offset, 0);
+  assert.equal(first.pages.at(-1).items.length, 20);
+  first.page.sortFilter.setValue('time'); await first.flush();
+  const count = first.state.calls.length; first.destroy();
+  const back = await setup({ time: 'over-60', shared: first }); await back.flush();
+  assert.equal(back.state.calls.length, count);
+  assert.equal(back.page.draftTime(), 'over-60');
+  assert.equal(back.page.sortFilter.value, 'time');
+  assert.equal(back.page.moreFiltersOpen(), true);
+  back.destroy();
+});
+
+test('time combines with category, difficulty and ingredients, clears cleanly and rejects unknown URL values', async () => {
+  const invalid = await setup({ time: 'unknown' }); await invalid.flush();
+  assert.equal(invalid.page.draftTime(), ''); assert.deepEqual(invalid.state.calls, []); invalid.destroy();
+  const view = await setup({ type: 'Plato', difficulty: 'Fácil', time: 'under-45', ingredients: ['tomate'] }); await view.flush();
+  assert.deepEqual(plain(view.state.calls[0].filters), { search: '', pending: 'done', sort: 'recent', mealType: 'Plato', difficulty: 'Fácil', ingredientIds: ['tomate'], time: 'under-45' });
+  view.page.draftTime.set(''); view.page.searchRecipes(); await view.flush();
+  assert.equal(view.params.value.has('time'), false);
+  assert.equal(view.list.filters.time, undefined);
+  assert.equal(view.list.filters.difficulty, 'Fácil');
+  assert.deepEqual(plain(view.list.filters.ingredientIds), ['tomate']);
   view.destroy();
 });
 
@@ -122,16 +165,16 @@ test('returning from a detail restores submitted filters, sorting, loaded window
   back.destroy();
 });
 
-test('name search starts automatically after two letters and debounce, without applying specific drafts', async () => {
+test('unified name search starts after two letters and debounce and combines selected filters and ingredients', async () => {
   const view = await setup();
   view.page.draftCategory.set('Postre'); view.page.draftDifficulty.set('Difícil'); view.page.entryIngredientIds.set(['azucar']);
   view.page.search.setValue('a'); await new Promise(resolve => setTimeout(resolve, 350)); await view.flush();
   assert.deepEqual(view.state.calls, []);
   view.page.search.setValue('ar'); await view.flush(); assert.deepEqual(view.state.calls, []);
   view.page.search.setValue('arroz'); await new Promise(resolve => setTimeout(resolve, 350)); await view.flush();
-  assert.equal(view.page.showResults(), true); assert.equal(view.page.selectedCategory(), '');
-  assert.equal(view.state.calls.length, 1); assert.equal(view.state.calls[0].filters.search, 'arroz'); assert.equal(view.state.calls[0].filters.mealType, '');
-  assert.equal(view.state.calls[0].filters.difficulty, ''); assert.deepEqual(plain(view.state.calls[0].filters.ingredientIds), []);
+  assert.equal(view.page.showResults(), true); assert.equal(view.page.selectedCategory(), 'Postre');
+  assert.equal(view.state.calls.length, 1); assert.equal(view.state.calls[0].filters.search, 'arroz'); assert.equal(view.state.calls[0].filters.mealType, 'Postre');
+  assert.equal(view.state.calls[0].filters.difficulty, 'Difícil'); assert.deepEqual(plain(view.state.calls[0].filters.ingredientIds), ['azucar']);
   assert.equal(view.page.draftCategory(), 'Postre');
   view.destroy();
 });
@@ -177,11 +220,52 @@ test('global ingredient criteria survive status changes and detail return withou
   assert.deepEqual(plain(back.page.ingredientFilter.value), ['tomate']); back.destroy();
 });
 
-test('an empty specific search is rejected and submitting cancels a name still waiting for its debounce', async () => {
+test('an empty search is rejected and submitting applies the pending name and category once', async () => {
   const view = await setup(); view.page.searchRecipes(); await view.flush();
   assert.equal(view.page.entrySearchError(), true); assert.deepEqual(view.state.calls, []);
   view.page.search.setValue('arroz'); view.page.draftCategory.set('Plato'); view.page.searchRecipes(); await view.flush();
   await new Promise(resolve => setTimeout(resolve, 350)); await view.flush();
   assert.equal(view.state.calls.length, 1); assert.equal(view.state.calls[0].filters.mealType, 'Plato');
-  assert.equal(view.state.calls[0].filters.search, ''); view.destroy();
+  assert.equal(view.state.calls[0].filters.search, 'arroz'); view.destroy();
+});
+
+test('category clicks search immediately and deselecting the last criterion cancels without fetching all recipes', async () => {
+  const view = await setup();
+  view.page.selectCategory('Plato'); await view.flush();
+  assert.equal(view.state.calls.length, 1);
+  assert.equal(view.state.calls[0].filters.mealType, 'Plato');
+  assert.equal(view.page.moreFiltersOpen(), false);
+  const held = gate(); view.state.hold = held.promise;
+  view.page.selectCategory('Postre'); await settle();
+  const request = view.state.calls.at(-1);
+  view.page.selectCategory('Postre'); await view.flush();
+  assert.equal(request.signal.aborted, true);
+  assert.equal(view.state.calls.length, 2);
+  assert.equal(view.page.showResults(), false);
+  assert.equal(view.page.entrySearchError(), false);
+  held.resolve(); await view.flush(); view.destroy();
+});
+
+test('the unified search switches modes without a late name request and ingredient changes search automatically', async () => {
+  const view = await setup();
+  view.page.search.setValue('arroz');
+  view.page.setSearchBy('ingredients');
+  await new Promise(resolve => setTimeout(resolve, 350)); await view.flush();
+  assert.equal(view.page.searchBy(), 'ingredients'); assert.deepEqual(view.state.calls, []);
+  view.page.searchIngredients(['tomate']); await view.flush();
+  assert.equal(view.state.calls.length, 1);
+  assert.equal(view.list.filters.search, 'arroz');
+  assert.deepEqual(plain(view.list.filters.ingredientIds), ['tomate']);
+  view.page.selectCategory('Plato'); await view.flush();
+  assert.equal(view.list.filters.mealType, 'Plato'); assert.equal(view.list.filters.search, 'arroz');
+  assert.deepEqual(plain(view.list.filters.ingredientIds), ['tomate']);
+  view.page.searchIngredients([]); await view.flush();
+  assert.deepEqual(plain(view.list.filters.ingredientIds), []); assert.equal(view.list.filters.search, 'arroz');
+  const count = view.state.calls.length; view.destroy();
+  const back = await setup({ type: 'Plato', query: 'arroz', shared: view }); await back.flush();
+  assert.equal(back.state.calls.length, count); assert.equal(back.page.searchBy(), 'name'); back.destroy();
+  const ingredients = await setup({ ingredients: ['tomate'] }); await ingredients.flush();
+  assert.equal(ingredients.page.searchBy(), 'ingredients');
+  ingredients.page.searchIngredients([]); await ingredients.flush();
+  assert.equal(ingredients.page.showResults(), false); assert.equal(ingredients.state.calls.length, 1); ingredients.destroy();
 });

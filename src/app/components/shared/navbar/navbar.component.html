@@ -4,9 +4,13 @@
       <span class="brand-mark">l</span>
       <span class="brand-name">laurel</span>
     </a>
-    <button #menuToggle class="menu-toggle" type="button" aria-controls="navbar-content" [attr.aria-expanded]="menuOpen()" [attr.aria-label]="menuOpen() ? 'Cerrar menú' : 'Abrir menú'" (click)="menuOpen.set(!menuOpen())">
-      @if (menuOpen()) { <app-icon name="close" /> } @else { <span class="menu-lines" aria-hidden="true"></span> }
-    </button>
+    @if (auth.user()) {
+      <button #menuToggle class="menu-toggle" type="button" aria-controls="navbar-content" [attr.aria-expanded]="menuOpen()" [attr.aria-label]="menuOpen() ? 'Cerrar menú' : 'Abrir menú'" (click)="menuOpen.set(!menuOpen())">
+        @if (menuOpen()) { <app-icon name="close" /> } @else { <span class="menu-lines" aria-hidden="true"></span> }
+      </button>
+    } @else {
+      <button class="header-login" type="button" aria-haspopup="dialog" (click)="closeMenu(); login.open()">Iniciar sesión</button>
+    }
   </div>
   <div id="navbar-content" class="navbar-content" [class.is-open]="menuOpen()">
     <nav class="main-nav" aria-label="Navegación principal">
@@ -19,8 +23,6 @@
       @if (auth.user()) {
         <a class="nav-item" routerLink="/shopping" routerLinkActive="active"><app-icon class="nav-icon" name="shopping" /> Compra</a>
         <a class="nav-item" routerLink="/profile" routerLinkActive="active" ariaCurrentWhenActive="page"><app-icon class="nav-icon" name="person" /> Perfil</a>
-        <hr class="nav-separator">
-        <button class="nav-item signout-action" type="button" [disabled]="signingOut()" (click)="signOut()"><app-icon class="nav-icon" name="logout" /> {{ signingOut() ? 'Cerrando…' : 'Cerrar sesión' }}</button>
       }
     </nav>
     @if (auth.user() && isProfilePage()) {
@@ -42,7 +44,9 @@
               <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'rating')"><app-icon class="nav-icon" name="star" /> Puntuar</button>
               <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'pending')"><app-icon class="nav-icon" name="pending" /> {{ community.preference(current.item.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer' }}</button>
             }
-              <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> {{ recipeActions.hasAnnotation() ? 'Modificar anotación' : 'Añadir anotación' }}</button>
+              @if (!recipeActions.hasAnnotation()) {
+                <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> Añadir anotación</button>
+              }
           }
           @if (auth.canEdit()) {
           <div class="detail-edit-actions" role="group" aria-label="Edición">
@@ -54,10 +58,13 @@
       }
       }
     }
-    <div class="sidebar-account">
-      @if (auth.user()) { <app-user-session /> }
-      @else { <button class="nav-item" type="button" aria-haspopup="dialog" (click)="closeMenu(true); login.open()"><app-icon class="nav-icon" name="person" /> Login</button> }
-    </div>
+  </div>
+  <div class="sidebar-account" [class.is-open]="menuOpen()">
+    @if (auth.user()) {
+      <button class="nav-item signout-action" type="button" [disabled]="signingOut()" (click)="signOut()"><app-icon class="nav-icon" name="logout" /> {{ signingOut() ? 'Cerrando…' : 'Cerrar sesión' }}</button>
+      <div class="account-identity"><app-user-session /></div>
+    }
+    @else { <div class="account-identity"><button class="nav-item" type="button" aria-haspopup="dialog" (click)="closeMenu(true); login.open()"><app-icon class="nav-icon" name="person" /> Iniciar sesión</button></div> }
   </div>
 </aside>
 

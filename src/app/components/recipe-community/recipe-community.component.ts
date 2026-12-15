@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, ElementRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { CommunityService, Contribution } from '../../services/community.service';
@@ -29,6 +29,10 @@ export class RecipeCommunityComponent {
   readonly ownReady = signal(false);
   readonly ownError = signal('');
   readonly comments = signal<Contribution[]>([]);
+  readonly displayedComments = computed(() => {
+    const own = this.ownComment();
+    return own ? [own, ...this.comments().filter(comment => comment.id !== own.id)] : this.comments();
+  });
   readonly error = signal('');
   readonly saveError = signal('');
   readonly busy = signal(false);

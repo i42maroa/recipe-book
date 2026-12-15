@@ -84,7 +84,7 @@ test('unfiltered catalogue pages load counts without downloading ingredient or a
 test('profile cards retain photos and alternative availability using aggregate queries', async () => {
   const selections = [];
   const query = { select(value) { selections.push(value); return this; }, in() { return this; }, returns() { return this; },
-    then(resolve) { resolve({ data: [{ id, recipe_ingredients: [{ count: 2 }], alternative_count: [{ count: 0 }], recipe_photos: [] },
+    then(resolve) { resolve({ data: [{ id, created_at: '2026-12-01T10:00:00Z', recipe_ingredients: [{ count: 2 }], alternative_count: [{ count: 0 }], recipe_photos: [] },
       { id: 'other', recipe_ingredients: [{ count: 5 }], alternative_count: [{ count: 2 }], recipe_photos: [{ id: photo.id, storage_path: photo.storagePath, position: 1, alt_text: photo.altText }] }], error: null }); } };
   const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
     '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}),
@@ -95,8 +95,10 @@ test('profile cards retain photos and alternative availability using aggregate q
   const cards = await service.getCardsByIds([id, 'other']);
   assert.deepEqual(Array.from(cards, card => card.hasAlternatives), [false, true]);
   assert.equal(cards[1].photos[0].url, 'https://storage/' + photo.storagePath);
+  assert.equal(cards[0].createdAt, '2026-12-01T10:00:00Z');
   assert.equal(selections.length, 1);
   assert.ok(selections[0].includes('alternative_count:'));
+  assert.ok(selections[0].includes('created_at'));
   for (const field of ['matched_ingredients', 'alternative_ingredient_id', 'amount_value']) assert.ok(!selections[0].includes(field));
   assert.ok(!/\bingredients!/.test(selections[0]));
 });
@@ -169,6 +171,33 @@ test('ingredient search preserves server ranking, pagination, other filters and 
     ['rpc', 'search_recipes_by_ingredients', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating' }, { count: 'exact' }],
     ['ilike', 'name', '%100\\%%'], ['eq', 'status', 'testing'], ['contains', 'meal_types', ['Plato']], ['eq', 'difficulty', 'Fácil'], ['range', 20, 29],
   ]);
+});
+
+test('clock filters exclude unknown durations, enforce strict boundaries and filter counts before pagination with or without ingredients', async () => {
+  const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
+    '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}),
+    '../../environments/environment': { environment: { supabaseUrl: 'test' } },
+  });
+  const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61];
+  for (const ingredientIds of [[], ['tomato']]) {
+    for (const [time, expected] of [['', durations], ['under-15', [14]], ['under-30', [14, 15, 29]], ['under-45', [14, 15, 29, 30, 44]], ['over-60', [61]]]) {
+      const calls = [];
+      let matches = durations, offset = 0, end = 1;
+      const builder = {
+        select() { return this; }, returns() { return this; }, order() { return this; },
+        lt(field, value) { assert.equal(field, 'minutes'); calls.push('filter'); matches = matches.filter(minutes => minutes !== null && minutes < value); return this; },
+        gt(field, value) { assert.equal(field, 'minutes'); calls.push('filter'); matches = matches.filter(minutes => minutes !== null && minutes > value); return this; },
+        range(from, to) { calls.push('range'); offset = from; end = to; return this; },
+        then(resolve) { resolve({ data: matches.slice(offset, end + 1).map(minutes => ({ id: String(minutes), minutes })), count: matches.length, error: null }); },
+      };
+      const client = { from: () => { assert.equal(ingredientIds.length, 0); return builder; }, rpc: () => { assert.equal(ingredientIds.length, 1); return builder; } };
+      const service = new RecipeService({ configured: true, requireClient: () => client }, {}, {});
+      const batch = await service.getBatch({ ...filters, time, ingredientIds }, 0, 2);
+      assert.deepEqual(Array.from(batch.items, card => card.minutes), expected.slice(0, 2));
+      assert.equal(batch.total, expected.length);
+      assert.deepEqual(calls, time ? ['filter', 'range'] : ['range']);
+    }
+  }
 });
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };

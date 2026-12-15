@@ -4,8 +4,14 @@ h1 { margin: 8px 0 16px; font: 500 clamp(28px, 4vw, 36px)/1.2 var(--font-serif);
 .eyebrow, small, .profile-handle { color: var(--color-text-secondary); }
 .eyebrow { font-size: 11px; letter-spacing: 1.5px; }
 .profile-handle { overflow-wrap: anywhere; }
-.profile-interactions { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--color-border); }
-.profile-interactions h2 { margin: 0 0 24px; font: 500 26px/1.3 var(--font-serif); color: var(--color-primary-dark); }
+.profile-tabs { display: flex; gap: 8px; margin-top: 32px; border-bottom: 1px solid var(--color-border); }
+.profile-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--color-text-secondary); }
+.profile-tabs button.active { border-bottom-color: var(--color-primary); color: var(--color-primary); font-weight: 600; }
+.profile-panel { padding-top: 28px; }
+.profile-panel h2 { margin: 0 0 24px; font: 500 26px/1.3 var(--font-serif); color: var(--color-primary-dark); }
+.profile-details { display: grid; gap: 16px; margin: 0 0 24px; }
+.profile-details dt { color: var(--color-text-secondary); font-size: 13px; }
+.profile-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .profile-annotations { display: grid; gap: 16px; }
 a { color: var(--color-primary); }
 label { display: grid; gap: 8px; }
@@ -22,7 +28,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, [role='region']:focu
 .username-input { display: flex; align-items: center; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); }
 .username-input span { padding-left: 14px; color: var(--color-text-secondary); }
 .username-input input { border: 0; }
-.contribution-link { display: inline-block; margin-top: 10px; }
+.annotation-link { display: block; border-radius: 0 7px 7px 0; color: var(--color-text); text-decoration: none; }
+.annotation-link:hover { box-shadow: var(--shadow-card); }
 .notice { color: var(--color-danger); }
 .users-search { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 28px 0; }
 .users-search label { flex: 1 1 240px; }
@@ -33,6 +40,8 @@ th { background: var(--color-surface-soft); font-weight: 600; }
 td { overflow-wrap: anywhere; }
 td.username { max-width: 250px; }
 td:last-child button { min-width: 150px; }
+.user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.user-actions a { display: inline-flex; min-height: 44px; align-items: center; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 .load-more { display: block; margin: 20px auto; }
 @media (max-width: 760px) {

@@ -3,12 +3,13 @@
   @if (loading()) { <p role="status">Cargando alternativas…</p> }
   @else if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
   @else {
+    @if (groups().length) { <p>Selecciona los cambios para adaptar los ingredientes. Solo se aplican mientras consultas esta receta.</p> }
     @if (groups().length) { <div class="exchange-headings"><span>Original</span><span class="alternative-heading">Alternativa</span></div> }
     @for (group of groups(); track group.id) {
       @let original = group.options[0];
       <section class="group" [attr.aria-label]="'Opciones para ' + group.name">
         @for (option of group.options.slice(1); track option.ingredientId) {
-          <div class="exchange-row">
+          <button class="exchange-row" type="button" [class.is-selected]="selections()[group.id] === option.ingredientId" [attr.aria-pressed]="selections()[group.id] === option.ingredientId" [attr.aria-label]="selections()[group.id] === option.ingredientId ? 'Restaurar ' + original.name : 'Cambiar ' + original.name + ' por ' + option.name" [disabled]="!ingredients.getById(option.ingredientId)" (click)="selectAlternative(group.id, option.ingredientId)">
             <span class="ingredient-side">
               <strong>{{ original.name }}</strong>
               @if (amountLabel(original); as amount) { <span class="amount">{{ amount }}</span> }
@@ -18,10 +19,12 @@
               <span class="ingredient-info"><strong>{{ option.name }}</strong>
                 @if (amountLabel(option); as amount) { <span class="amount">{{ amount }}</span> }
               </span>
+              <span class="selection-state" aria-hidden="true">@if (selections()[group.id] === option.ingredientId) { <app-icon name="check" /> } @else { <app-icon name="plus" /> }</span>
             </span>
-          </div>
+          </button>
         }
       </section>
     } @empty { <p>Esta receta no tiene alternativas configuradas.</p> }
+    <footer><button type="button" [disabled]="!hasSelections()" (click)="restored.emit()">Restablecer ingredientes</button><button class="primary" type="button" (click)="closed.emit()">Aplicar modificación</button></footer>
   }
 </dialog>
