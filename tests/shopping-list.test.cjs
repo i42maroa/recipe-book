@@ -90,6 +90,48 @@ test('unit increments reject unrelated measures and overflow, and respect load, 
   state.owner='owner-b';service.incrementUnit(tomato.id,0);assert.equal(service.items().length,0);
 });
 
+test('unit decrements persist the real quantity and preserve equivalents, notes and unrelated ingredients', async () => {
+  const { service, state } = setup(); await service.load();
+  const unit = { kind: 'specific', unit: 'pieza', value: 3, baseUnit: 'g', unitQuantity: 150 };
+  const measured = { ...tomato, amounts: [{ kind: 'specific', unit: 'g', value: 250 }, unit], unquantified: 0, notes: ['Maduro'] };
+  service.replace([measured, rice]); service.decrementUnit(tomato.id, 1);
+  assert.equal(service.items()[0].amounts[1].value, 2);
+  service.decrementUnit(tomato.id, 1);
+  assert.deepEqual(plain(service.items()), [{ ...measured, amounts: [measured.amounts[0], { ...unit, value: 1 }] }, rice]);
+  assert.equal(unit.value, 3); assert.equal(service.dirty(), false);
+  assert.equal(state.saved.items[0].amounts[1].unitQuantity, 150);
+  await service.load(true); assert.equal(service.items()[0].amounts[1].value, 1);
+  const before = plain(service.items()); service.decrementUnit(tomato.id, 1);
+  assert.deepEqual(plain(service.items()), before);
+});
+
+test('unit decrements cannot create zero or negative quantities and respect measure, owner and operation locks', async () => {
+  const { service, state } = setup(); service.decrementUnit(tomato.id, 0); await service.load();
+  service.add([tomato]); service.decrementUnit(tomato.id, 0); assert.equal(quantities.shoppingQuantityLabel(service.items()[0]), '1 unidad');
+  service.replace([{ ...tomato, amounts: [{ kind: 'specific', unit: 'pieza', value: 1.5 }], unquantified: 0 },
+    { ...rice, amounts: [{ kind: 'specific', unit: 'g', value: 250 }], unquantified: 0 }]);
+  service.decrementUnit(tomato.id, 0); assert.equal(service.items()[0].amounts[0].value, 0.5);
+  const before = plain(service.items());
+  service.decrementUnit(tomato.id, 0); service.decrementUnit(rice.id, 0); service.decrementUnit(tomato.id, 1); service.decrementUnit('missing', 0);
+  assert.deepEqual(plain(service.items()), before);
+  service.setAmounts(tomato.id, [{ kind: 'specific', unit: 'pieza', value: 3 }]);
+  for (const flag of [service.loading, service.saving]) {
+    flag.set(true); service.decrementUnit(tomato.id, 0); flag.set(false); assert.equal(service.items()[0].amounts[0].value, 3);
+  }
+  service.setAmounts(tomato.id, [{ kind: 'specific', unit: 'pieza', value: Number.MAX_VALUE }]);
+  assert.throws(() => service.decrementUnit(tomato.id, 0), /rango/);
+  state.owner = 'owner-b'; service.decrementUnit(tomato.id, 0); assert.deepEqual(plain(service.items()), []);
+});
+
+test('failed decrement saves preserve the reduced draft and can be retried without subtracting twice', async () => {
+  const { service, state } = setup(); await service.load();
+  service.replace([{ ...tomato, amounts: [{ kind: 'specific', unit: 'pieza', value: 3 }], unquantified: 0 }]);
+  state.saveError = Error('QuotaExceeded'); service.decrementUnit(tomato.id, 0);
+  assert.equal(service.items()[0].amounts[0].value, 2); assert.equal(service.dirty(), true); assert.ok(service.saveError());
+  state.saveError = null; assert.equal(await service.save(), true);
+  await service.load(true); assert.equal(service.items()[0].amounts[0].value, 2);
+});
+
 test('members automatically persist additions, quantities, removals and clearing locally without network traffic', async () => {
  const { service, state } = setup(); state.editor = false; await service.load();
  service.add([tomato, rice]); assert.equal(service.dirty(), false);
@@ -122,4 +164,47 @@ test('blocked or corrupted local storage cannot silently replace an unknown list
  state.readError=null; storage.setItem('laurel:shopping:v1:https://test-db:owner-a','invalid json'); await service.load();
  assert.equal(service.ready(),false); assert.match(service.error(),/leer/);
  storage.setItem('laurel:shopping:v1:https://test-db:owner-a','[]'); await service.load(); assert.equal(service.ready(),true);
+});
+
+test('recipe additions merge compatible quantities, keep distinct measures and notes, and survive reloading', async () => {
+  const { service, state } = setup(); await service.load();
+  const g = value => ({ kind: 'specific', unit: 'g', value });
+  const initial = [{ ...tomato, amounts: [g(100)], unquantified: 0, notes: ['Maduro'] }];
+  service.replace(initial);
+  const rows = [{ ingredient: tomato, amount: g(200) }, { ingredient: tomato, amount: { kind: 'specific', unit: 'ml', value: 50 } }, { ingredient: rice, amount: null }];
+  const original = JSON.stringify({ initial, rows });
+  assert.equal(await service.addRecipeIngredients(rows), true);
+  assert.deepEqual(plain(service.items()[0]), { ...initial[0], occurrences: 5, amounts: [g(300), { kind: 'specific', unit: 'ml', value: 50 }] });
+  assert.deepEqual(plain(service.items()[1].amounts), [{ kind: 'specific', unit: 'pieza', value: 1 }]);
+  assert.equal(JSON.stringify({ initial, rows }), original);
+  assert.equal(service.dirty(), false); assert.deepEqual(plain(state.saved.items), plain(service.items()));
+  await service.load(true); assert.equal(service.items()[0].amounts[0].value, 300);
+  await service.addRecipeIngredients(rows); assert.equal(service.items().length, 2);
+  assert.equal(service.items()[0].amounts[0].value, 500); assert.equal(service.items()[1].amounts[0].value, 2);
+});
+
+test('recipe additions preserve the displayed default unit, unit equivalents, spoon quantities and historical glasses', async () => {
+  const { service } = setup(); await service.load(); service.add([tomato]);
+  await service.addRecipeIngredients([{ ingredient: tomato, amount: { kind: 'specific', unit: 'pieza', value: 2 } }]);
+  assert.equal(service.items()[0].amounts[0].value, 3);
+  await service.addRecipeIngredients([{ ingredient: rice, amount: { kind: 'spoon', value: 2 } }, { ingredient: rice, amount: { kind: 'glass' } }]);
+  assert.deepEqual(plain(service.items()[1].amounts), [{ kind: 'specific', unit: 'g', value: 10 }, { kind: 'glass' }]);
+  service.clear();
+  await service.addRecipeIngredients([{ ingredient: { ...tomato, baseUnit: 'g', unitQuantity: 150 }, amount: null }]);
+  assert.deepEqual(plain(service.items()[0].amounts), [{ kind: 'specific', unit: 'pieza', value: 1, baseUnit: 'g', unitQuantity: 150 }]);
+});
+
+test('recipe additions fail atomically on invalid quantities and preserve drafts for retry without adding twice', async () => {
+  const { service, state } = setup(); await service.load(); service.add([tomato]);
+  const before = plain(service.items());
+  assert.throws(() => service.addRecipeIngredients([{ ingredient: rice, amount: { kind: 'specific', unit: 'g', value: -1 } }]), /cantidades/);
+  assert.deepEqual(plain(service.items()), before);
+  state.saveError = Error('QuotaExceeded');
+  assert.equal(await service.addRecipeIngredients([{ ingredient: rice, amount: { kind: 'specific', unit: 'g', value: 250 } }]), false);
+  assert.equal(service.dirty(), true); assert.equal(service.items().length, 2);
+  assert.throws(() => service.addRecipeIngredients([{ ingredient: rice, amount: null }]), /sin guardar/);
+  state.saveError = null; assert.equal(await service.save(), true);
+  await service.load(true); assert.equal(service.items().length, 2); assert.equal(service.items()[1].amounts[0].value, 250);
+  state.owner = 'owner-b'; assert.throws(() => service.addRecipeIngredients([{ ingredient: rice, amount: null }]), /cargar/);
+  assert.equal(service.items().length, 0); await service.load(); assert.equal(service.items().length, 0);
 });

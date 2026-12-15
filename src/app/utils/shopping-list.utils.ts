@@ -1,9 +1,9 @@
 import { INGREDIENT_CATEGORIES, type Ingredient, type IngredientCategory } from '../models/recipe.model';
-import type { ShoppingItem } from '../models/shopping-list.model';
+import type { RecipeShoppingIngredient, ShoppingItem } from '../models/shopping-list.model';
 import { ingredientCategoryLabel } from './recipe-display.utils';
 import { isUuid } from './uuid.utils';
-import { canonicalAmount, validIngredientAmount } from './ingredient-measures.utils';
-import { shoppingQuantityLabel } from './shopping-quantities.utils';
+import { canonicalAmount, measuredAmount, validIngredientAmount } from './ingredient-measures.utils';
+import { combineShoppingAmounts, shoppingDefaultQuantity, shoppingQuantityLabel } from './shopping-quantities.utils';
 
 const categories = new Set<string>(INGREDIENT_CATEGORIES);
 
@@ -36,6 +36,23 @@ export function addManualShoppingItems(items: ShoppingItem[], ingredients: Ingre
     if (!next.has(id)) next.set(id, { id, name: ingredient.name, category: ingredient.category, occurrences: 1 });
   }
   return [...next.values()];
+}
+
+export function addRecipeShoppingItems(items: ShoppingItem[], ingredients: RecipeShoppingIngredient[]): ShoppingItem[] {
+  const next = new Map(structuredClone(items).map(item => [item.id.toLowerCase(), item]));
+  for (const { ingredient, amount } of ingredients) {
+    const id = ingredient.id.toLowerCase(), previous = next.get(id);
+    const existing = previous ? shoppingDefaultQuantity(previous).amounts ?? [] : [];
+    const amounts = [...existing, amount ?? measuredAmount('pieza', 1, ingredient)];
+    next.set(id, { ...previous, id, name: ingredient.name, category: ingredient.category,
+      occurrences: (previous?.occurrences ?? 0) + 1, unquantified: 0,
+      amounts: [...combineShoppingAmounts(amounts.filter(value => value.kind !== 'glass')),
+        ...amounts.filter(value => value.kind === 'glass')],
+    });
+  }
+  const result = [...next.values()];
+  if (!validShoppingItems(result)) throw new Error('No se pudieron añadir los ingredientes. Revisa las cantidades de la compra.');
+  return result;
 }
 
 export function shoppingGroups(items: ShoppingItem[]): { category: IngredientCategory; label: string; items: ShoppingItem[] }[] {

@@ -1,14 +1,18 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
-import { RecipeAnnotationCardComponent } from '../../components/recipe-annotation-card/recipe-annotation-card.component';
+import { IconComponent } from '../../components/shared/icon/icon.component';
+import { SelectFilterComponent } from '../../components/shared/filters/select-filter/select-filter.component';
 import { AuthService } from '../../services/auth.service';
-import { CommunityService, Contribution, ProfileIdentity } from '../../services/community.service';
+import { CommunityService, Contribution, ProfileIdentity, ProfileRating, ProfileRatingsSort } from '../../services/community.service';
 import { isUuid } from '../../utils/uuid.utils';
 
-@Component({ selector: 'app-profile-page', standalone: true, imports: [RouterLink, RecipeAnnotationCardComponent],
-  templateUrl: './profile-page.component.html', styleUrl: './profile-page.component.css' })
+type ProfileTab = 'profile' | 'annotations' | 'ratings';
+
+@Component({ selector: 'app-profile-page', standalone: true, imports: [RouterLink, FormsModule, IconComponent, SelectFilterComponent],
+  templateUrl: './profile-page.component.html', styleUrls: ['./profile-page.component.css', './profile-home.component.css'] })
 export class ProfilePageComponent {
   readonly auth = inject(AuthService);
   readonly community = inject(CommunityService);
@@ -19,16 +23,33 @@ export class ProfilePageComponent {
   private readonly targetId = computed(() => this.requestedId() ?? this.auth.user()?.id ?? null);
   private readonly viewedProfile = signal<ProfileIdentity | null>(null);
   readonly profile = computed(() => this.visiting() ? this.viewedProfile() : this.community.profile());
+  readonly isAdmin = computed(() => this.visiting() ? this.profile()?.role === 'admin' : !!this.auth.user() && this.auth.canEdit());
+  readonly initials = computed(() => (this.profile()?.displayName.trim() || this.profile()?.username || '')
+    .split(/\s+/).filter(Boolean).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('es') || 'L');
   readonly profileLoading = signal(false);
   readonly notFound = signal(false);
-  readonly tabs = [{ id: 'profile', label: 'Perfil' }, { id: 'annotations', label: 'Anotaciones' }] as const;
-  readonly activeTab = signal<'profile' | 'annotations'>('annotations');
+  readonly tabs = computed(() => [
+    { id: 'profile', label: 'Perfil' }, { id: 'annotations', label: 'Anotaciones' },
+    ...(!this.visiting() ? [{ id: 'ratings', label: 'Valoraciones' } as const] : []),
+  ] satisfies { id: ProfileTab; label: string }[]);
+  readonly activeTab = signal<ProfileTab>('annotations');
   readonly error = signal('');
   readonly contributions = signal<Contribution[]>([]);
   readonly annotationsLoading = signal(false);
   readonly annotationsBusy = signal(false);
   readonly annotationsError = signal('');
   readonly moreAnnotations = signal(false);
+  readonly ratings = signal<ProfileRating[]>([]);
+  readonly ratingsLoading = signal(false);
+  readonly ratingsError = signal('');
+  readonly moreRatings = signal(false);
+  readonly ratingsSort = signal<ProfileRatingsSort>('recent');
+  readonly ratingsSortOptions = [
+    { value: 'recent', label: 'Fecha: más recientes' },
+    { value: 'rating', label: 'Nota: mayor a menor' },
+  ];
+  private ratingsLoaded = false;
+  private ratingsRevision = 0;
   private readonly destroy = inject(DestroyRef);
   private revision = 0;
   private profileRevision = 0;
@@ -36,19 +57,34 @@ export class ProfilePageComponent {
   private target: string | null = null;
   private scope = '';
 
+  selectTab(tab: ProfileTab): void {
+    if (!this.tabs().some(item => item.id === tab)) return;
+    this.activeTab.set(tab);
+    if (tab === 'ratings' && !this.ratingsLoaded) void this.loadRatings();
+  }
+
+  setRatingsSort(value: string): void {
+    if ((value !== 'recent' && value !== 'rating') || value === this.ratingsSort()) return;
+    this.ratingsSort.set(value);
+    this.ratingsRevision++; this.ratingsLoaded = false;
+    this.ratings.set([]); this.moreRatings.set(false); this.ratingsError.set(''); this.ratingsLoading.set(false);
+    if (this.activeTab() === 'ratings') void this.loadRatings();
+  }
+
   onTabKeydown(event: KeyboardEvent): void {
-    const index = this.tabs.findIndex(tab => tab.id === this.activeTab());
+    const tabs = this.tabs();
+    const index = tabs.findIndex(tab => tab.id === this.activeTab());
     let next: number;
     switch (event.key) {
-      case 'ArrowRight': next = (index + 1) % this.tabs.length; break;
-      case 'ArrowLeft': next = (index + this.tabs.length - 1) % this.tabs.length; break;
+      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
       case 'Home': next = 0; break;
-      case 'End': next = this.tabs.length - 1; break;
+      case 'End': next = tabs.length - 1; break;
       default: return;
     }
     event.preventDefault();
-    const tab = this.tabs[next];
-    this.activeTab.set(tab.id);
+    const tab = tabs[next];
+    this.selectTab(tab.id);
     (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>('#profile-tab-' + tab.id)?.focus();
   }
 
@@ -62,12 +98,19 @@ export class ProfilePageComponent {
       this.scope = scope; this.owner = owner; this.target = target;
       this.revision++; this.profileRevision++; this.error.set(''); this.contributions.set([]); this.moreAnnotations.set(false);
       this.annotationsError.set(''); this.annotationsLoading.set(false); this.annotationsBusy.set(false);
+      this.ratingsRevision++; this.ratings.set([]); this.ratingsLoaded = false;
+      this.ratingsSort.set('recent');
+      this.ratingsLoading.set(false); this.ratingsError.set(''); this.moreRatings.set(false);
+      if (this.visiting() && untracked(this.activeTab) === 'ratings') this.activeTab.set('annotations');
       this.viewedProfile.set(null); this.notFound.set(false); this.profileLoading.set(false);
       if (!allowed) { untracked(() => { void this.router.navigate(['/profile']); }); return; }
       if (this.requestedId() && !isUuid(this.requestedId())) { this.notFound.set(true); return; }
-      if (owner) untracked(() => { void this.load(); void this.loadAnnotations(); });
+      if (owner) untracked(() => {
+        void this.load(); void this.loadAnnotations();
+        if (this.activeTab() === 'ratings') void this.loadRatings();
+      });
     });
-    this.destroy.onDestroy(() => { this.revision++; this.profileRevision++; });
+    this.destroy.onDestroy(() => { this.revision++; this.profileRevision++; this.ratingsRevision++; });
   }
 
   async load(): Promise<void> {
@@ -110,6 +153,22 @@ export class ProfilePageComponent {
       this.contributions.update(current => [...current, ...rows]); this.moreAnnotations.set(rows.length === 50);
     } catch { if (this.active(owner, revision)) this.annotationsError.set('No se pudieron cargar más anotaciones.'); }
     finally { if (this.active(owner, revision)) this.annotationsBusy.set(false); }
+  }
+
+  async loadRatings(append = false): Promise<void> {
+    const owner = this.auth.user()?.id, target = this.targetId(), scope = this.scope;
+    if (!owner || !target || this.visiting() || !this.contextActive(owner, target, scope)
+      || this.notFound() || this.ratingsLoading() || (append && !this.moreRatings())) return;
+    const revision = ++this.ratingsRevision;
+    const active = () => revision === this.ratingsRevision && this.contextActive(owner, target, scope);
+    this.ratingsLoading.set(true); this.ratingsError.set('');
+    try {
+      const rows = await this.community.ratings(append ? this.ratings().length : 0, this.ratingsSort());
+      if (!active()) return;
+      this.ratings.update(current => append ? [...current, ...rows] : rows);
+      this.moreRatings.set(rows.length === 50); this.ratingsLoaded = true;
+    } catch { if (active()) this.ratingsError.set('No se pudieron cargar las valoraciones.'); }
+    finally { if (active()) this.ratingsLoading.set(false); }
   }
 
   private active(owner: string, revision: number): boolean {

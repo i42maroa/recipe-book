@@ -4,8 +4,10 @@ import { SupabaseService } from './supabase.service';
 import { NotificationService } from './notification.service';
 
 export interface UserProfile { id: string; displayName: string; username: string; role: 'admin' | 'member'; needsUsername?: boolean }
-export interface ProfileIdentity { id: string; displayName: string; username: string }
+export interface ProfileIdentity { id: string; displayName: string; username: string; role: 'admin' | 'member' }
 export interface RecipePreference { recipe_id: string; favorite: boolean; to_cook: boolean; rating: number | null }
+export interface ProfileRating { recipe_id: string; rating: number; recipes: { name: string } }
+export type ProfileRatingsSort = 'recent' | 'rating';
 export interface RecipeRatingPrompt { recipeId: string; recipeName: string; ownerId: string }
 export interface Contribution { id: string; owner_id: string; recipe_id: string; body: string; created_at: string; updated_at: string; profiles: { display_name: string; username?: string } | null; recipes?: { name: string } | null }
 const CONTRIBUTION_SELECT = 'id,owner_id,recipe_id,body,created_at,updated_at,profiles!recipe_comments_owner_id_fkey(display_name,username)';
@@ -132,6 +134,20 @@ export class CommunityService {
     if (error) throw error; return data ?? [];
   }
 
+  async ratings(offset = 0, sort: ProfileRatingsSort = 'recent'): Promise<ProfileRating[]> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner) return [];
+    let query = this.supabase.requireClient().from('recipe_preferences')
+      .select('recipe_id,rating,recipes!recipe_preferences_recipe_id_fkey!inner(name)')
+      .eq('owner_id', owner).not('rating', 'is', null);
+    if (sort === 'rating') query = query.order('rating', { ascending: false });
+    const { data, error } = await query.order('updated_at', { ascending: false })
+      .order('recipe_id').range(offset, offset + 49).returns<ProfileRating[]>();
+    if (!this.active(owner, revision)) return [];
+    if (error) throw error;
+    return data ?? [];
+  }
+
   async adminProfile(id: string): Promise<ProfileIdentity | null> {
     const owner = this.syncOwner(), revision = this.revision;
     if (!owner || !this.auth.canEdit()) throw new Error('Solo los administradores pueden consultar otros perfiles.');
@@ -142,7 +158,13 @@ export class CommunityService {
     if (!this.active(owner, revision) || !this.auth.canEdit()) return null;
     if (error) throw error;
     const row = data as { id: string; display_name: string; username: string } | null;
-    return row ? { id: row.id, displayName: row.display_name, username: row.username } : null;
+    if (!row) return null;
+    const { data: role, error: roleError } = await this.supabase.requireClient().rpc('admin_profiles')
+      .eq('id', id).returns<{ id: string; role: ProfileIdentity['role'] }[]>().maybeSingle();
+    if (!this.active(owner, revision) || !this.auth.canEdit()) return null;
+    if (roleError) throw roleError;
+    if (!role || role.id !== id || !['admin', 'member'].includes(role.role)) throw new Error('No se pudo interpretar el rol del perfil.');
+    return { id: row.id, displayName: row.display_name, username: row.username, role: role.role };
   }
 
   async adminComments(id: string, offset = 0): Promise<Contribution[]> {

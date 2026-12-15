@@ -106,6 +106,11 @@ export class ShoppingPageComponent {
     try { this.list.incrementUnit(item.id, index); this.manualShareText.set(''); }
     catch (error) { this.notifications.error(error instanceof Error ? error.message : 'No se pudo incrementar la cantidad.'); }
   }
+  decrementUnit(item: ShoppingItem, index: number): void {
+    if (this.locked() || this.creatingIngredient()) return;
+    try { this.list.decrementUnit(item.id, index); this.manualShareText.set(''); }
+    catch (error) { this.notifications.error(error instanceof Error ? error.message : 'No se pudo reducir la cantidad.'); }
+  }
   applyQuantity(amounts: (RecipeIngredientAmount | null)[]): void {
     const item = this.editingQuantity(); if (!item) return;
     try { this.list.setAmounts(item.id, amounts); this.editingQuantity.set(null); this.manualShareText.set(''); }

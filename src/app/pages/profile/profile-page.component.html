@@ -1,45 +1,105 @@
-<section class="profile-page">
-  @if (visiting()) { <a routerLink="/profile/users">Volver a usuarios</a> }
-  <header>
-    <p class="eyebrow">{{ visiting() ? 'PERFIL DE USUARIO' : 'TU ESPACIO EN LAUREL' }}</p>
-    <h1>{{ profile()?.displayName || (visiting() ? 'Perfil de usuario' : 'Mi perfil') }}</h1>
-    @if (profile()?.username; as username) { <p class="profile-handle">@{{ username }}</p> }
-  </header>
-  @if (profileLoading()) { <p role="status">Cargando perfil…</p> }
-  @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
-  @if (notFound()) { <p role="status">Este perfil no existe o ya no está disponible.</p> } @else {
-  <nav class="profile-tabs" role="tablist" aria-label="Secciones del perfil">
-    @for (tab of tabs; track tab.id) {
-      <button type="button" role="tab" [id]="'profile-tab-' + tab.id" [attr.aria-controls]="'profile-panel-' + tab.id" [attr.aria-selected]="activeTab() === tab.id" [tabIndex]="activeTab() === tab.id ? 0 : -1" [class.active]="activeTab() === tab.id" (click)="activeTab.set(tab.id)" (keydown)="onTabKeydown($event)">{{ tab.label }}</button>
-    }
-  </nav>
-  <section class="profile-panel" id="profile-panel-profile" role="tabpanel" aria-labelledby="profile-tab-profile" tabindex="0" [hidden]="activeTab() !== 'profile'">
-    <h2>{{ visiting() ? 'Datos del perfil' : 'Datos de tu cuenta' }}</h2>
-    <dl class="profile-details">
-      <div><dt>Nombre</dt><dd>{{ profile()?.displayName || '—' }}</dd></div>
-      <div><dt>Usuario</dt><dd>{{ profile()?.username ? '@' + profile()?.username : '—' }}</dd></div>
-      @if (!visiting()) { <div><dt>Correo</dt><dd>{{ auth.user()?.email || '—' }}</dd></div> }
-    </dl>
-    @if (!visiting()) { <a routerLink="/profile/edit">Editar perfil</a> }
-  </section>
-  <section class="profile-panel profile-interactions" id="profile-panel-annotations" role="tabpanel" aria-labelledby="profile-tab-annotations" tabindex="0" [hidden]="activeTab() !== 'annotations'" [attr.aria-busy]="annotationsLoading() || annotationsBusy()">
-    <h2 id="annotations-title">{{ visiting() ? 'Anotaciones del usuario' : 'Mis anotaciones' }}</h2>
-    @if (annotationsError()) {
-      <p class="notice" role="alert">{{ annotationsError() }} <button type="button" [disabled]="annotationsLoading() || annotationsBusy()" (click)="contributions().length ? loadMoreAnnotations() : loadAnnotations()">Reintentar</button></p>
-    }
-    @if (annotationsLoading()) { <p role="status">Cargando anotaciones…</p> }
-    @else {
-      <div class="profile-annotations">
-        @for (comment of contributions(); track comment.id) {
-          <a class="annotation-link" [routerLink]="['/recipes', comment.recipe_id]">
-            <app-recipe-annotation-card [annotation]="comment" [showAuthor]="false" [recipeName]="comment.recipes?.name || 'Receta no disponible'" />
-          </a>
-        } @empty {
-          @if (!annotationsError()) { <p>{{ visiting() ? 'Esta persona todavía no ha publicado anotaciones.' : 'Todavía no has publicado anotaciones.' }}</p> }
-        }
+<section class="profile-page profile-home" aria-labelledby="profile-title">
+  @if (visiting()) { <a class="profile-back" routerLink="/profile/users"><app-icon name="arrow-right" />Volver a usuarios</a> }
+
+  <header class="profile-hero" [attr.aria-busy]="profileLoading()">
+    <div class="profile-cover">
+      <p class="cover-caption"><app-icon name="ingredients" />{{ visiting() ? 'PERFIL DE USUARIO' : 'TU RINCÓN EN LA COCINA' }}</p>
+      <div class="cover-art" aria-hidden="true"><app-icon name="ingredients" /><app-icon name="pot" /></div>
+    </div>
+    <div class="profile-identity">
+      <div class="profile-avatar" aria-hidden="true">{{ initials() }}<span><app-icon name="ingredients" /></span></div>
+      <div class="profile-intro">
+        <h1 id="profile-title">{{ profile()?.displayName || (visiting() ? 'Perfil de usuario' : 'Mi perfil') }}</h1>
+        <div class="profile-meta">
+          @if (profile()?.username; as username) { <span class="profile-handle">@{{ username }}</span> }
+          @if (isAdmin()) { <span class="profile-admin"><span aria-hidden="true"></span>Admin</span> }
+        </div>
       </div>
-      @if (moreAnnotations()) { <button class="load-more" type="button" [disabled]="annotationsBusy()" (click)="loadMoreAnnotations()">{{ annotationsBusy() ? 'Cargando…' : 'Ver más anotaciones' }}</button> }
+      @if (!visiting()) { <a class="profile-edit" routerLink="/profile/edit"><app-icon name="edit" />Editar perfil</a> }
+    </div>
+  </header>
+
+  @if (profileLoading()) { <p class="profile-status" role="status">Cargando perfil…</p> }
+  @if (error()) { <p class="notice profile-notice" role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
+  @if (notFound()) {
+    <div class="profile-empty" role="status"><span class="empty-icon"><app-icon name="person" /></span><h2>Perfil no disponible</h2><p>Este perfil no existe o ya no está disponible.</p></div>
+  } @else {
+    <nav class="profile-tabs" role="tablist" aria-label="Secciones del perfil">
+      @for (tab of tabs(); track tab.id) {
+        <button type="button" role="tab" [id]="'profile-tab-' + tab.id" [attr.aria-controls]="'profile-panel-' + tab.id" [attr.aria-selected]="activeTab() === tab.id" [tabIndex]="activeTab() === tab.id ? 0 : -1" [class.active]="activeTab() === tab.id" (click)="selectTab(tab.id)" (keydown)="onTabKeydown($event)">
+          <app-icon [name]="tab.id === 'profile' ? 'person' : tab.id === 'annotations' ? 'edit' : 'star'" />{{ tab.label }}
+          @if (tab.id === 'annotations' && contributions().length) { <span class="tab-count">{{ contributions().length }}{{ moreAnnotations() ? '+' : '' }}</span> }
+          @if (tab.id === 'ratings' && ratings().length) { <span class="tab-count">{{ ratings().length }}{{ moreRatings() ? '+' : '' }}</span> }
+        </button>
+      }
+    </nav>
+
+    <section class="profile-panel" id="profile-panel-profile" role="tabpanel" aria-labelledby="profile-tab-profile" tabindex="0" [hidden]="activeTab() !== 'profile'">
+      <header class="panel-heading"><div><p class="eyebrow">LO ESENCIAL</p><h2>{{ visiting() ? 'Sobre este perfil' : 'Un poco sobre ti' }}</h2><p>{{ visiting() ? 'La identidad detrás de cada aportación.' : 'Así te conoce la comunidad de Laurel.' }}</p></div></header>
+      <div class="account-card">
+        <div class="account-card-heading"><span class="detail-icon"><app-icon name="person" /></span><div><h3>{{ visiting() ? 'Datos del perfil' : 'Datos de tu cuenta' }}</h3><p>{{ visiting() ? 'Información del usuario en Laurel.' : 'Tu nombre y usuario acompañan tus aportaciones.' }}</p></div></div>
+        <dl class="profile-details">
+          <div><dt>Nombre</dt><dd>{{ profile()?.displayName || '—' }}</dd></div>
+          <div><dt>Usuario</dt><dd>{{ profile()?.username ? '@' + profile()?.username : '—' }}</dd></div>
+          @if (!visiting()) { <div class="private-detail"><dt>Correo <span>Solo tú</span></dt><dd>{{ auth.user()?.email || '—' }}</dd></div> }
+        </dl>
+        @if (!visiting()) { <p class="account-hint"><app-icon name="check" />Tu correo no se muestra en tus anotaciones.</p> }
+      </div>
+    </section>
+
+    <section class="profile-panel" id="profile-panel-annotations" role="tabpanel" aria-labelledby="profile-tab-annotations" tabindex="0" [hidden]="activeTab() !== 'annotations'" [attr.aria-busy]="annotationsLoading() || annotationsBusy()">
+      <header class="panel-heading"><div><p class="eyebrow">PEQUEÑOS TRUCOS, GRANDES PLATOS</p><h2>{{ visiting() ? 'Anotaciones del usuario' : 'Mis anotaciones' }}</h2><p>{{ visiting() ? 'Su experiencia, receta a receta.' : 'Ideas, ajustes y secretos que merece la pena recordar.' }}</p></div><span class="section-symbol" aria-hidden="true"><app-icon name="edit" /></span></header>
+      @if (annotationsError()) {
+        <p class="notice profile-notice" role="alert">{{ annotationsError() }} <button type="button" [disabled]="annotationsLoading() || annotationsBusy()" (click)="contributions().length ? loadMoreAnnotations() : loadAnnotations()">Reintentar</button></p>
+      }
+      @if (annotationsLoading()) {
+        <p class="profile-status" role="status">Cargando anotaciones…</p>
+        <div class="profile-annotations" aria-hidden="true">@for (item of [1, 2]; track item) { <div class="activity-skeleton"><span></span><span></span><span></span></div> }</div>
+      } @else {
+        <div class="profile-annotations">
+          @for (comment of contributions(); track comment.id) {
+            <a class="annotation-link activity-card" [routerLink]="['/recipes', comment.recipe_id]">
+              <h3 class="annotation-recipe"><app-icon name="recipes" /><span>{{ comment.recipes?.name || 'Receta no disponible' }}</span></h3>
+              <p class="annotation-body">{{ comment.body }}</p>
+            </a>
+          } @empty {
+            @if (!annotationsError()) {
+              <div class="profile-empty"><span class="empty-icon"><app-icon name="edit" /></span><h3>{{ visiting() ? 'Aún no hay anotaciones' : 'Cada receta tiene su truco' }}</h3><p>{{ visiting() ? 'Esta persona todavía no ha publicado anotaciones.' : 'Todavía no has publicado anotaciones. Comparte tus ajustes y consejos desde cualquier receta.' }}</p>@if (!visiting()) { <a class="empty-action" routerLink="/recipes">Explorar recetas<app-icon name="arrow-right" /></a> }</div>
+            }
+          }
+        </div>
+        @if (moreAnnotations()) { <button class="load-more" type="button" [disabled]="annotationsBusy()" (click)="loadMoreAnnotations()">{{ annotationsBusy() ? 'Cargando…' : 'Ver más anotaciones' }}<app-icon name="chevron-down" /></button> }
+      }
+    </section>
+
+    @if (!visiting()) {
+      <section class="profile-panel" id="profile-panel-ratings" role="tabpanel" aria-labelledby="profile-tab-ratings" tabindex="0" [hidden]="activeTab() !== 'ratings'" [attr.aria-busy]="ratingsLoading()">
+        <header class="panel-heading ratings-heading">
+          <div><p class="eyebrow">RECETAS CON TU SELLO</p><h2>Mis valoraciones</h2><p>Tu experiencia también se cuenta en estrellas.</p></div>
+          <app-select-filter class="ratings-sort" label="Orden" ariaLabel="Orden de las valoraciones" filterType="order" [compact]="true" [options]="ratingsSortOptions" [ngModel]="ratingsSort()" (ngModelChange)="setRatingsSort($event)" />
+        </header>
+        @if (ratingsError()) {
+          <p class="notice profile-notice" role="alert">{{ ratingsError() }} <button type="button" [disabled]="ratingsLoading()" (click)="loadRatings(ratings().length > 0)">Reintentar</button></p>
+        }
+        @if (ratingsLoading()) { <p class="profile-status" role="status">Cargando valoraciones…</p> }
+        @if (ratingsLoading() && !ratings().length) { <div class="profile-ratings" aria-hidden="true">@for (item of [1, 2]; track item) { <div class="activity-skeleton rating-skeleton"><span></span><span></span></div> }</div> }
+        <ul class="profile-ratings">
+          @for (rating of ratings(); track rating.recipe_id) {
+            <li>
+              <a class="rating-link activity-card" [routerLink]="['/recipes', rating.recipe_id]">
+                <span class="recipe-symbol" aria-hidden="true"><app-icon name="recipes" /></span>
+                <div class="rating-recipe"><h3>{{ rating.recipes.name }}</h3></div>
+                <span class="rating-score" [attr.aria-label]="'Puntuación: ' + rating.rating + ' de 10'"><span>{{ rating.rating }}<small aria-hidden="true"> / 10</small></span><app-icon name="star" /></span>
+              </a>
+            </li>
+          } @empty {
+            @if (!ratingsLoading() && !ratingsError()) {
+              <li class="profile-empty"><span class="empty-icon warm"><app-icon name="star" /></span><h3>Tu paladar tiene mucho que decir</h3><p>Todavía no has valorado ninguna receta. Cuando pruebes una, dale una nota y la encontrarás aquí.</p><a class="empty-action" routerLink="/recipes">Encontrar mi próxima receta<app-icon name="arrow-right" /></a></li>
+            }
+          }
+        </ul>
+        @if (moreRatings()) { <button class="load-more" type="button" [disabled]="ratingsLoading()" (click)="loadRatings(true)">Ver más valoraciones<app-icon name="chevron-down" /></button> }
+      </section>
     }
-  </section>
   }
 </section>

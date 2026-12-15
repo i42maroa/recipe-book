@@ -16,6 +16,8 @@ import { IngredientService } from '../../services/ingredient.service';
 import { RecipeService } from '../../services/recipe.service';
 import { RecipeDetailActionsService } from '../../services/recipe-detail-actions.service';
 import { NotificationService } from '../../services/notification.service';
+import { ShoppingListService } from '../../services/shopping-list.service';
+import { RecipeShoppingPreview } from '../../models/shopping-list.model';
 import { CommunityService } from '../../services/community.service';
 import { MealIconComponent } from '../../components/shared/meal-icon/meal-icon.component';
 import { IconComponent } from '../../components/shared/icon/icon.component';
@@ -26,11 +28,12 @@ import { isUuid } from '../../utils/uuid.utils';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
 import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeIngredientDisplayGroups } from '../../utils/recipe-alternatives.utils';
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
+import { RecipeShoppingDialogComponent } from '../../components/recipe-shopping-dialog/recipe-shopping-dialog.component';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
@@ -39,6 +42,15 @@ export class RecipeDetailPageComponent {
   activePhotoIndex = 0;
   lightboxOpen = false;
   readonly sharing = signal(false);
+  readonly addingToShopping = signal(false);
+  readonly shoppingSavePending = signal(false);
+  readonly shoppingDialogOpen = signal(false);
+  readonly shoppingPreview = signal<RecipeShoppingPreview | null>(null);
+  readonly shoppingSelectedIds = signal<string[]>([]);
+  readonly shoppingDialogError = signal('');
+  readonly shopping = inject(ShoppingListService);
+  private shoppingScope = '';
+  private shoppingRevision = 0;
   readonly isRating = signal(false);
   readonly savingRating = signal(false);
   readonly ratingControl = new FormControl(0, { nonNullable: true });
@@ -107,7 +119,7 @@ export class RecipeDetailPageComponent {
     effect(() => {
       const view = this.view();
       this.actions.recipeId.set(view && !view.loading && !view.error ? view.recipe?.id ?? null : null);
-      this.actions.busy.set(this.savingRating() || this.community.busy() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
+      this.actions.busy.set(this.savingRating() || this.community.busy() || this.shoppingDialogOpen() || this.addingToShopping() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
       this.actions.preferencesReady.set(this.preferencesReady());
       this.actions.annotationReady.set(this.annotations()?.ownReady() ?? false);
       this.actions.hasAnnotation.set(!!this.annotations()?.ownComment());
@@ -120,6 +132,14 @@ export class RecipeDetailPageComponent {
       this.preferenceScope = scope; this.preferenceRevision++;
       this.preferencesReady.set(false); this.preferencesLoading.set(false); this.preferenceError.set(''); this.isRating.set(false); this.savingRating.set(false);
       if (scope) untracked(() => { void this.loadPreferences(); });
+    });
+    effect(() => {
+      const view = this.view(), owner = this.auth.user()?.id;
+      const scope = owner && view?.recipe && !view.loading && !view.error ? owner + ':' + view.recipe.id : '';
+      if (scope === this.shoppingScope) return;
+      this.shoppingScope = scope; this.shoppingRevision++;
+      this.addingToShopping.set(false); this.shoppingSavePending.set(false);
+      this.shoppingDialogOpen.set(false); this.shoppingPreview.set(null); this.shoppingSelectedIds.set([]); this.shoppingDialogError.set('');
     });
     this.actions.rating$.pipe(takeUntilDestroyed()).subscribe(id => {
       const recipe = this.actionRecipe(id); if (recipe) this.openRating(recipe);
@@ -145,6 +165,69 @@ export class RecipeDetailPageComponent {
 
   retry(): void { this.retries.next(); }
   retryIngredients(): void { void this.ingredientService.refresh().catch(() => undefined); }
+
+  openShoppingDialog(recipe: Recipe): void {
+    const view = this.view();
+    if (!view || view.loading || view.error || view.recipe?.id !== recipe.id || !recipe.ingredientIds.length) return;
+    const owner = this.auth.user()?.id;
+    if (!owner) { this.login.open({ returnUrl: this.router.url }); return; }
+    if (this.shoppingDialogOpen() || this.addingToShopping() || this.shopping.loading() || this.shopping.saving()
+      || this.ingredientService.loading.isLoading('ingredients') || this.ingredientService.error()) return;
+    if (recipe.status !== 'published' && !this.auth.canEdit()) return;
+    if (this.shoppingSavePending() && this.shoppingPreview()?.ownerId === owner && this.shoppingPreview()?.recipeId === recipe.id) {
+      this.shoppingDialogOpen.set(true); return;
+    }
+    const ids = [...new Set([...recipe.ingredientIds, ...Object.values(this.alternativeSelections())])];
+    const ingredients = ids.flatMap(id => { const ingredient = this.ingredientService.getById(id); return ingredient ? [ingredient] : []; });
+    if (recipe.ingredientIds.some(id => !ingredients.some(ingredient => ingredient.id === id))) {
+      this.notifications.error('Faltan ingredientes por cargar. Recarga la receta e inténtalo de nuevo.'); return;
+    }
+    const rows = structuredClone(this.ingredientGroupsFor(recipe, ingredients).flatMap(group => group.ingredients));
+    this.shoppingPreview.set({ recipeId: recipe.id, ownerId: owner, recipeName: recipe.name, servings: recipe.servings, rows });
+    this.shoppingSelectedIds.set(rows.map(row => row.originalId)); this.shoppingDialogError.set('');
+    this.shoppingDialogOpen.set(true);
+  }
+
+  closeShoppingDialog(): void {
+    if (this.addingToShopping()) return;
+    this.shoppingDialogOpen.set(false);
+    if (!this.shoppingSavePending()) { this.shoppingPreview.set(null); this.shoppingSelectedIds.set([]); this.shoppingDialogError.set(''); }
+  }
+
+  async addIngredientsToShopping(recipe: Recipe, selectedIds: string[]): Promise<void> {
+    const owner = this.auth.user()?.id, preview = this.shoppingPreview(), view = this.view();
+    if (!owner || !preview || !this.shoppingDialogOpen() || preview.ownerId !== owner || preview.recipeId !== recipe.id
+      || view?.recipe?.id !== recipe.id || view.loading || view.error || this.addingToShopping() || this.shopping.loading() || this.shopping.saving()
+      || (view.recipe.status !== 'published' && !this.auth.canEdit())) return;
+    const selected = new Set(this.shoppingSavePending() ? this.shoppingSelectedIds() : selectedIds);
+    if (!selected.size || [...selected].some(id => !preview.rows.some(row => row.originalId === id))) return;
+    const rows = preview.rows.filter(row => selected.has(row.originalId));
+    this.shoppingSelectedIds.set(rows.map(row => row.originalId));
+    const revision = this.shoppingRevision;
+    const active = () => {
+      const current = this.view();
+      return !this.destroy.destroyed && revision === this.shoppingRevision && owner === this.auth.user()?.id
+        && this.shoppingDialogOpen() && this.shoppingPreview() === preview
+        && current?.recipe?.id === recipe.id && !current.loading && !current.error;
+    };
+    this.addingToShopping.set(true); this.shoppingDialogError.set('');
+    try {
+      await this.shopping.load();
+      if (!active()) return;
+      if (!this.shopping.ready()) throw new Error(this.shopping.error() || 'No se pudo cargar la lista de compra.');
+      let saved: boolean;
+      if (this.shoppingSavePending()) saved = await this.shopping.save();
+      else saved = await this.shopping.addRecipeIngredients(rows);
+      if (!active()) return;
+      this.shoppingSavePending.set(!saved);
+      if (saved) {
+        this.addingToShopping.set(false); this.closeShoppingDialog();
+        this.notifications.success('Ingredientes añadidos a la compra.');
+      } else this.shoppingDialogError.set(this.shopping.saveError() || 'No se pudo guardar la compra. Reintenta el guardado.');
+    } catch (error) {
+      if (active()) this.shoppingDialogError.set((error as { message?: string })?.message || 'No se pudieron añadir los ingredientes a la compra.');
+    } finally { if (active()) this.addingToShopping.set(false); }
+  }
 
   private actionRecipe(id: string, allowUnpublished = false): Recipe | null {
     const view = this.view();
