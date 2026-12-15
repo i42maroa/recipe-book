@@ -10,6 +10,7 @@ export const routes: Routes = [
   { path: 'collection', pathMatch: 'full', canActivate: [memberGuard], loadComponent: () => import('./pages/collection/collection-page.component').then(m => m.CollectionPageComponent) },
   { path: 'profile/edit', canActivate: [memberGuard], loadComponent: () => import('./pages/profile/edit-profile-page.component').then(m => m.EditProfilePageComponent) },
   { path: 'profile/interactions', pathMatch: 'full', redirectTo: 'profile' },
+  { path: 'profile/users/:id', canActivate: [editorGuard], loadComponent: () => import('./pages/profile/profile-page.component').then(m => m.ProfilePageComponent) },
   { path: 'profile/users', canActivate: [editorGuard], loadComponent: () => import('./pages/profile/users-page.component').then(m => m.UsersPageComponent) },
   { path: 'profile', pathMatch: 'full', canActivate: [memberGuard], loadComponent: () => import('./pages/profile/profile-page.component').then(m => m.ProfilePageComponent) },
   { path: 'oauth/consent', loadComponent: () => import('./pages/oauth-consent/oauth-consent-page.component').then(m => m.OAuthConsentPageComponent) },

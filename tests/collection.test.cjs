@@ -54,6 +54,28 @@ test('the favorites list loads only its saved recipes and retains their card nav
   page.show(state.cards[0]); assert.deepEqual(plain(state.navigations), [['/recipes', 'favorite-a']]);
 });
 
+test('favorites and pending collections share every catalogue sort without refetching and keep missing ratings and times last', async () => {
+  for (const list of ['favorites', 'pending']) {
+    const { page, state, flush } = fixture({ list });
+    state.cards = [
+      { id: 'a', name: 'Sopa', rating: 7, minutes: 25, createdAt: '2026-12-01T10:00:00Z' },
+      { id: 'b', name: 'Arroz', rating: 9, minutes: 40, createdAt: '2026-12-03T10:00:00Z' },
+      { id: 'c', name: 'Pasta', rating: null, minutes: null, createdAt: '2026-12-02T10:00:00Z' },
+    ];
+    state.preferences = state.cards.map(card => ({ recipe_id: card.id, favorite: true, to_cook: true, rating: null }));
+    await flush();
+    assert.deepEqual(Array.from(page.entries(), card => card.id), ['b', 'c', 'a']);
+    const requests = state.calls.length;
+    for (const [sort, expected] of [['name', ['b', 'c', 'a']], ['rating', ['b', 'a', 'c']], ['time', ['a', 'b', 'c']], ['recent', ['b', 'c', 'a']]]) {
+      page.sort.set(sort); await flush();
+      assert.deepEqual(Array.from(page.entries(), card => card.id), expected);
+      assert.equal(state.calls.length, requests);
+    }
+    await (list === 'favorites' ? page.removeFavorite('b') : page.removePending('b'));
+    assert.deepEqual(Array.from(page.entries(), card => card.id), ['c', 'a']);
+  }
+});
+
 test('removing a favorite makes a single partial write and preserves the pending mark and vote', async () => {
   const { page, state, flush } = fixture(); await flush();
   const held = gate(); state.holdSave = held.promise;

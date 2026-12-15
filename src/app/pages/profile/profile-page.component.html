@@ -1,25 +1,45 @@
 <section class="profile-page">
+  @if (visiting()) { <a routerLink="/profile/users">Volver a usuarios</a> }
   <header>
-    <p class="eyebrow">TU ESPACIO EN LAUREL</p>
-    <h1>{{ community.profile()?.displayName || 'Mi perfil' }}</h1>
-    @if (community.profile()?.username; as username) { <p class="profile-handle">@{{ username }}</p> }
+    <p class="eyebrow">{{ visiting() ? 'PERFIL DE USUARIO' : 'TU ESPACIO EN LAUREL' }}</p>
+    <h1>{{ profile()?.displayName || (visiting() ? 'Perfil de usuario' : 'Mi perfil') }}</h1>
+    @if (profile()?.username; as username) { <p class="profile-handle">@{{ username }}</p> }
   </header>
+  @if (profileLoading()) { <p role="status">Cargando perfil…</p> }
   @if (error()) { <p class="notice" role="alert">{{ error() }} <button type="button" (click)="load()">Reintentar</button></p> }
-  <section class="profile-interactions" aria-labelledby="annotations-title" [attr.aria-busy]="annotationsLoading() || annotationsBusy()">
-    <h2 id="annotations-title">Mis anotaciones</h2>
+  @if (notFound()) { <p role="status">Este perfil no existe o ya no está disponible.</p> } @else {
+  <nav class="profile-tabs" role="tablist" aria-label="Secciones del perfil">
+    @for (tab of tabs; track tab.id) {
+      <button type="button" role="tab" [id]="'profile-tab-' + tab.id" [attr.aria-controls]="'profile-panel-' + tab.id" [attr.aria-selected]="activeTab() === tab.id" [tabIndex]="activeTab() === tab.id ? 0 : -1" [class.active]="activeTab() === tab.id" (click)="activeTab.set(tab.id)" (keydown)="onTabKeydown($event)">{{ tab.label }}</button>
+    }
+  </nav>
+  <section class="profile-panel" id="profile-panel-profile" role="tabpanel" aria-labelledby="profile-tab-profile" tabindex="0" [hidden]="activeTab() !== 'profile'">
+    <h2>{{ visiting() ? 'Datos del perfil' : 'Datos de tu cuenta' }}</h2>
+    <dl class="profile-details">
+      <div><dt>Nombre</dt><dd>{{ profile()?.displayName || '—' }}</dd></div>
+      <div><dt>Usuario</dt><dd>{{ profile()?.username ? '@' + profile()?.username : '—' }}</dd></div>
+      @if (!visiting()) { <div><dt>Correo</dt><dd>{{ auth.user()?.email || '—' }}</dd></div> }
+    </dl>
+    @if (!visiting()) { <a routerLink="/profile/edit">Editar perfil</a> }
+  </section>
+  <section class="profile-panel profile-interactions" id="profile-panel-annotations" role="tabpanel" aria-labelledby="profile-tab-annotations" tabindex="0" [hidden]="activeTab() !== 'annotations'" [attr.aria-busy]="annotationsLoading() || annotationsBusy()">
+    <h2 id="annotations-title">{{ visiting() ? 'Anotaciones del usuario' : 'Mis anotaciones' }}</h2>
     @if (annotationsError()) {
       <p class="notice" role="alert">{{ annotationsError() }} <button type="button" [disabled]="annotationsLoading() || annotationsBusy()" (click)="contributions().length ? loadMoreAnnotations() : loadAnnotations()">Reintentar</button></p>
     }
-    @if (annotationsLoading()) { <p role="status">Cargando tus anotaciones…</p> }
+    @if (annotationsLoading()) { <p role="status">Cargando anotaciones…</p> }
     @else {
       <div class="profile-annotations">
         @for (comment of contributions(); track comment.id) {
-          <app-recipe-annotation-card [annotation]="comment"><a class="contribution-link" [routerLink]="['/recipes', comment.recipe_id]">Ver receta</a></app-recipe-annotation-card>
+          <a class="annotation-link" [routerLink]="['/recipes', comment.recipe_id]">
+            <app-recipe-annotation-card [annotation]="comment" [showAuthor]="false" [recipeName]="comment.recipes?.name || 'Receta no disponible'" />
+          </a>
         } @empty {
-          @if (!annotationsError()) { <p>Todavía no has publicado anotaciones.</p> }
+          @if (!annotationsError()) { <p>{{ visiting() ? 'Esta persona todavía no ha publicado anotaciones.' : 'Todavía no has publicado anotaciones.' }}</p> }
         }
       </div>
       @if (moreAnnotations()) { <button class="load-more" type="button" [disabled]="annotationsBusy()" (click)="loadMoreAnnotations()">{{ annotationsBusy() ? 'Cargando…' : 'Ver más anotaciones' }}</button> }
     }
   </section>
+  }
 </section>

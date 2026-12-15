@@ -10,6 +10,7 @@ import { RecipePhotoChanges, RecipePhotoService } from './recipe-photo.service';
 import { CacheService } from './cache.service';
 import { environment } from '../../environments/environment';
 import { MIN_SEARCH_LENGTH } from '../utils/search.utils';
+import type { RecipeTimeFilter } from '../utils/recipe-filters.utils';
 import { RecipeCardRow, RecipeRow } from '../models/database.model';
 import { mapIngredientAmounts } from '../utils/ingredient-amount.utils';
 import { mapRecipeIngredientRoles } from '../utils/recipe-ingredients.utils';
@@ -29,6 +30,7 @@ export interface RecipeFilters {
   sort: string;
   mealType: MealType | '';
   difficulty: RecipeDifficulty | '';
+  time?: RecipeTimeFilter;
   ingredientIds?: string[];
 }
 export interface RecipeBatch {
@@ -135,6 +137,10 @@ export class RecipeService {
     else if (filters.pending !== 'all') query = query.eq('status', filters.pending === 'pending' ? 'testing' : filters.pending === 'done' ? 'published' : 'draft');
     if (filters.mealType) query = query.contains('meal_types', [filters.mealType]);
     if (filters.difficulty) query = query.eq('difficulty', filters.difficulty);
+    if (filters.time === 'under-15') query = query.lt('minutes', 15);
+    else if (filters.time === 'under-30') query = query.lt('minutes', 30);
+    else if (filters.time === 'under-45') query = query.lt('minutes', 45);
+    else if (filters.time === 'over-60') query = query.gt('minutes', 60);
     if (!ingredientIds.length) {
       switch (filters.sort) {
         case 'name': query = query.order('name'); break;
@@ -183,7 +189,7 @@ export class RecipeService {
       signal?.throwIfAborted();
       const withAlternatives = this.alternativesAvailable();
       const withTools = this.toolsAvailable();
-      let query = this.supabase.requireClient().from('recipes').select(this.cardSelection(false, withAlternatives, withTools))
+      let query = this.supabase.requireClient().from('recipes').select(this.cardSelection(false, withAlternatives, withTools) + ',created_at')
         .in('id', uniqueIds.slice(offset, offset + 100));
       if (signal) query = query.abortSignal(signal);
       const { data, error } = await query.returns<RecipeCardRow[]>();
@@ -302,6 +308,7 @@ export class RecipeService {
     return rows.map((row) => ({
       ...this.mapSummary(row),
       ingredientCount: row.recipe_ingredients?.[0]?.count ?? 0,
+      ...(row.created_at ? { createdAt: row.created_at } : {}),
       hasAlternatives: (row.alternative_count?.[0]?.count ?? row.recipe_ingredient_alternatives?.length ?? 0) > 0,
       matchedIngredients: selectedIds.size ? [...(row.matched_ingredients ?? []), ...(row.recipe_ingredient_alternatives ?? []).map(item => ({ ingredient_id: item.alternative_ingredient_id, ingredients: item.ingredients }))].flatMap(item =>
         item.ingredients && selectedIds.has(item.ingredient_id.toLowerCase())

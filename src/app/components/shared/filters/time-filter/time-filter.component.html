@@ -1,0 +1,20 @@
+<fieldset class="time-filter">
+  <legend>Tiempo de preparación</legend>
+  <div class="time-preview">
+    <div class="clock-face" role="group" aria-label="Selecciona un tiempo en el reloj">
+      <svg viewBox="0 0 180 180" fill="none" aria-hidden="true">
+        <circle cx="90" cy="90" r="85" />
+        <path d="M130 21l-4 7M159 50l-7 4M159 130l-7-4M130 159l-4-7M50 159l4-7M21 130l7-4M21 50l7 4M50 21l4 7" />
+      </svg>
+      <span class="clock-hand" aria-hidden="true" [class.visible]="!!selected()" [style.transform]="'rotate(' + (selected()?.angle ?? 0) + 'deg)'"></span>
+      <span class="clock-center" aria-hidden="true"></span>
+      @for (option of options; track option.value) {
+        <button class="clock-stop" type="button" [attr.data-time]="option.value" [class.active]="value() === option.value" [attr.aria-label]="option.label" [attr.aria-pressed]="value() === option.value" (click)="select(option.value)">{{ option.marker }}</button>
+      }
+    </div>
+    <div class="time-description">
+      <strong aria-live="polite">{{ selected()?.label ?? 'Cualquier hora' }}</strong>
+      <button class="any-time" type="button" [class.active]="!value()" [attr.aria-pressed]="!value()" (click)="select('')">Cualquier hora</button>
+    </div>
+  </div>
+</fieldset>

@@ -1,0 +1,22 @@
+:host { display: block; min-width: 0; }
+.time-filter { min-width: 0; margin: 0; padding: 18px 22px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+legend { padding: 0 6px; color: var(--color-primary-dark); font-size: 13px; font-weight: 600; }
+.time-preview { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; }
+.clock-face { position: relative; flex: 0 0 180px; width: 180px; height: 180px; border-radius: 50%; background: var(--color-surface); }
+svg { width: 100%; height: 100%; stroke: var(--color-border); stroke-width: 2; }
+.clock-stop { position: absolute; z-index: 1; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 50%; background: var(--color-surface); color: var(--color-text-secondary); font: 600 14px var(--font-sans); cursor: pointer; }
+.clock-stop[data-time='under-15'] { top: 68px; right: 0; }
+.clock-stop[data-time='under-30'] { bottom: 0; left: 68px; }
+.clock-stop[data-time='under-45'] { top: 68px; left: 0; }
+.clock-stop[data-time='over-60'] { top: 0; left: 68px; }
+.clock-stop.active { border-color: var(--color-primary); background: var(--color-success-soft); color: var(--color-primary-dark); }
+.clock-hand { position: absolute; bottom: 90px; left: 88px; width: 4px; height: 51px; border-radius: 4px; background: var(--color-primary); transform-origin: center bottom; opacity: 0; transition: transform .2s ease, opacity .2s ease; }
+.clock-hand.visible { opacity: 1; }
+.clock-center { position: absolute; top: 85px; left: 85px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-primary); }
+.time-description { display: grid; flex: 0 1 240px; justify-items: start; gap: 14px; }
+.time-description strong { color: var(--color-primary-dark); font: 500 23px/1.3 var(--font-serif); }
+.any-time { min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.any-time.active { border-color: var(--color-primary); color: var(--color-primary-dark); }
+button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+@media (max-width: 460px) { .time-preview { gap: 16px; } .time-description { justify-items: center; text-align: center; } }
+@media (prefers-reduced-motion: reduce) { .clock-hand { transition: none; } }

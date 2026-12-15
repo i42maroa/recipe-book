@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { environment } from '../../environments/environment';
 
 export interface LoginDialogRequest {
+  mode?: 'login' | 'register';
   returnUrl?: string;
   requiresEditor?: boolean;
   error?: string;

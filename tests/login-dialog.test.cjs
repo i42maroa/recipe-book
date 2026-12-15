@@ -25,7 +25,7 @@ test('opening, dismissing and completing a login stays on the current screen', a
 });
 
 test('Google return restores the current screen or protected destination and consumes the stored context once', () => {
-  for (const target of ['/ingredients?q=arroz', '/recipes/recipe-id#ingredients', '/oauth/consent?authorization_id=AbCdEfGhIjKlMnOpQrStUvWxYz012345']) {
+  for (const target of ['/ingredients?q=arroz', '/recipes/recipe-id#ingredients', '/recipes/recipe-id?rate=1', '/oauth/consent?authorization_id=AbCdEfGhIjKlMnOpQrStUvWxYz012345']) {
     const { login, storage } = fixture(target); login.open({ requiresEditor: true }); login.rememberReturn();
     assert.equal(storage.length, 1);
     assert.equal(login.resume(), target); assert.equal(login.request().returnUrl, target); assert.equal(login.request().requiresEditor, true);

@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
 import { RecipeCardComponent } from '../../components/recipe-card/recipe-card.component';
 import { IconComponent } from '../../components/shared/icon/icon.component';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
@@ -8,10 +9,12 @@ import { AuthService } from '../../services/auth.service';
 import { CommunityService } from '../../services/community.service';
 import { LoginDialogService } from '../../services/login-dialog.service';
 import { RecipeService } from '../../services/recipe.service';
+import { SelectFilterComponent } from '../../components/shared/filters/select-filter/select-filter.component';
+import { RECIPE_SORT_OPTIONS } from '../../components/shared/filters/recipe-filter-options';
 
 @Component({
   selector: 'app-collection-page', standalone: true,
-  imports: [RouterLink, RecipeCardComponent, IconComponent, SkeletonComponent],
+  imports: [RouterLink, FormsModule, RecipeCardComponent, IconComponent, SkeletonComponent, SelectFilterComponent],
   templateUrl: './collection-page.component.html',
   styleUrl: './collection-page.component.css',
 })
@@ -39,12 +42,24 @@ export class CollectionPageComponent {
   readonly ready = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
+  readonly sort = signal('recent');
+  readonly sortOptions = RECIPE_SORT_OPTIONS;
   readonly favoriteIds = computed(() => this.auth.user()?.id === this.owner && this.owner
     ? this.community.preferences().filter(row => row.favorite).map(row => row.recipe_id) : []);
   readonly pendingIds = computed(() => this.auth.user()?.id === this.owner && this.owner
     ? this.community.preferences().filter(row => row.to_cook).map(row => row.recipe_id) : []);
   readonly selectedIds = computed(() => this.list?.id === 'pending' ? this.pendingIds() : this.favoriteIds());
-  readonly entries = computed(() => this.selectedIds().flatMap(id => this.cards()[id] ? [this.cards()[id]] : []));
+  readonly entries = computed(() => this.selectedIds().flatMap(id => this.cards()[id] ? [this.cards()[id]] : [])
+    .sort((left, right) => {
+      let order: number;
+      switch (this.sort()) {
+        case 'name': order = left.name.localeCompare(right.name, 'es'); break;
+        case 'rating': order = (right.rating ?? -1) - (left.rating ?? -1); break;
+        case 'time': order = (left.minutes ?? Number.MAX_VALUE) - (right.minutes ?? Number.MAX_VALUE); break;
+        default: order = (Date.parse(right.createdAt ?? '') || 0) - (Date.parse(left.createdAt ?? '') || 0);
+      }
+      return order || left.id.localeCompare(right.id);
+    }));
 
   constructor() {
     effect(() => {

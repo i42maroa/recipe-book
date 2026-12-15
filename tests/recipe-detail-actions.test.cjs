@@ -28,3 +28,24 @@ test('annotations wait for their own lookup independently of personal preference
   actions.preferencesReady.set(true); actions.requestRating('recipe'); actions.requestPending('recipe');
   assert.deepEqual(received, ['annotation', 'rating', 'pending']);
 });
+
+test('guests can request rating on the loaded published recipe and return to its rating form after login', () => {
+  const { RecipeDetailPageComponent } = loadService('src/app/pages/recipe-detail/recipe-detail-page.component.ts', {}, {}, {
+    '@angular/core': { Component: () => value => value },
+  });
+  const recipe = { id: 'recipe', status: 'published' }, requests = [], options = [];
+  const state = { recipe, loading: false, error: false };
+  const page = {
+    auth: { user: () => null }, view: () => state, route: {},
+    router: { createUrlTree: (_commands, config) => { options.push(config); return '/recipes/recipe?rate=1'; }, serializeUrl: value => value },
+    login: { open: request => requests.push(request) },
+  };
+  RecipeDetailPageComponent.prototype.openRating.call(page, recipe);
+  assert.equal(requests[0].returnUrl, '/recipes/recipe?rate=1');
+  assert.equal(options[0].queryParams.rate, '1'); assert.equal(options[0].queryParamsHandling, 'merge');
+  state.loading = true; RecipeDetailPageComponent.prototype.openRating.call(page, recipe);
+  state.loading = false; state.error = true; RecipeDetailPageComponent.prototype.openRating.call(page, recipe);
+  state.error = false; RecipeDetailPageComponent.prototype.openRating.call(page, { id: 'other', status: 'published' });
+  RecipeDetailPageComponent.prototype.openRating.call(page, { id: 'recipe', status: 'draft' });
+  assert.equal(requests.length, 1);
+});

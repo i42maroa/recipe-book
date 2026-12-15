@@ -63,7 +63,6 @@
   font-weight: 600;
 }
 .signout-action { color: var(--color-danger); }
-.nav-separator { width: 100%; margin: 7px 0; border: 0; border-top: 1px solid var(--color-border); }
 .signout-action .nav-icon { color: inherit; }
 .nav-icon {
   width: 19px;
@@ -77,11 +76,13 @@
 .detail-nav { display: grid; gap: 5px; padding-top: 16px; border-top: 1px solid var(--color-border); }
 .detail-edit-actions { display: grid; gap: 5px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--color-border); }
 .detail-name { margin: 0 11px 5px; overflow-wrap: anywhere; color: var(--color-text-muted); font-size: 11px; }
-.sidebar-account { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--color-border); }
+.sidebar-account { display: grid; flex-shrink: 0; gap: 8px; margin-top: 16px; }
+.account-identity { padding-top: 18px; border-top: 1px solid var(--color-border); }
 .nav-item { min-height: 44px; flex-shrink: 0; font: inherit; }
 .nav-item:hover { background: var(--color-surface-soft); }
 .nav-item:disabled { opacity: .55; cursor: wait; }
-.nav-item:focus-visible, .menu-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.nav-item:focus-visible, .menu-toggle:focus-visible, .header-login:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.header-login { display: none; min-height: 44px; flex-shrink: 0; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid var(--color-primary); border-radius: 7px; background: var(--color-primary); color: var(--color-surface); font: 600 13px var(--font-sans); cursor: pointer; }
 .menu-toggle { display: none; width: 44px; height: 44px; align-items: center; justify-content: center; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-primary); cursor: pointer; }
 .menu-toggle app-icon { width: 22px; height: 22px; }
 .menu-lines { width: 20px; height: 2px; background: currentColor; box-shadow: 0 -6px currentColor, 0 6px currentColor; }
@@ -95,9 +96,11 @@
   .brand-mark { width: 34px; height: 34px; }
   .brand-name { font-size: 23px; }
   .menu-toggle { display: inline-flex; }
+  .header-login { display: inline-flex; }
   .navbar-content { display: none; padding: 18px 2px 6px; overscroll-behavior: contain; }
   .navbar-content.is-open { display: flex; flex: 1; }
-  .sidebar-account { margin-top: auto; }
+  .sidebar-account { display: none; }
+  .sidebar-account.is-open { display: grid; }
 }
 @media (max-width: 760px) {
   :host { height: 60px; flex-basis: 60px; }

@@ -1,6 +1,15 @@
 :host { display: block; }
 .annotation-card { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 16px; margin: 14px 0; padding: 20px; border: 0; border-left: 3px solid var(--color-secondary); border-radius: 0 7px 7px 0; background: var(--color-surface-soft); }
 .annotation-text { min-width: 0; }
+.annotation-body { display: flex; align-items: flex-start; gap: 12px; }
+.annotation-body p { flex: 1; min-width: 0; }
+.annotation-edit { display: grid; width: 40px; height: 40px; flex-shrink: 0; place-items: center; padding: 10px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-primary); cursor: pointer; }
+.annotation-edit app-icon { width: 18px; height: 18px; }
+.annotation-edit:hover { border-color: var(--color-primary); }
+.annotation-edit:disabled { opacity: .6; cursor: default; }
+.annotation-edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.annotation-card.without-author { grid-template-columns: minmax(0, 1fr); margin: 0; }
+.annotation-recipe-name { margin: 0 0 10px; color: var(--color-primary-dark); font: 500 21px/1.3 var(--font-serif); overflow-wrap: anywhere; }
 .annotation-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .annotation-author { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--color-border); text-align: center; }
 .annotation-author strong { max-width: 100%; color: var(--color-primary); font-size: 11px; overflow-wrap: anywhere; }

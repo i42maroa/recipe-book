@@ -40,7 +40,10 @@ export class NavbarComponent {
   readonly signingOut = signal(false);
   readonly isProfilePage = toSignal(this.router.events.pipe(
     filter(event => event instanceof NavigationEnd), startWith(null),
-    map(() => this.router.parseUrl(this.router.url).root.children['primary']?.segments[0]?.path === 'profile'),
+    map(() => {
+      const segments = this.router.parseUrl(this.router.url).root.children['primary']?.segments ?? [];
+      return segments[0]?.path === 'profile' && !(segments[1]?.path === 'users' && segments[2]);
+    }),
   ), { initialValue: false });
   readonly detail = toSignal(combineLatest([
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd), startWith(null)),
@@ -72,6 +75,7 @@ export class NavbarComponent {
     effect(() => {
       const owner = this.auth.user()?.id;
       if (owner) untracked(() => { void this.community.loadProfile().catch(() => undefined); });
+      else untracked(() => this.closeMenu());
     });
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd), takeUntilDestroyed(),

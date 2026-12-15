@@ -1,7 +1,16 @@
-<article class="annotation-card">
-  <div class="annotation-text"><p>{{ annotation().body }}</p><ng-content /></div>
+<article class="annotation-card" [class.without-author]="!showAuthor()">
+  <div class="annotation-text">
+    @if (recipeName()) { <h3 class="annotation-recipe-name">{{ recipeName() }}</h3> }
+    <div class="annotation-body">
+      <p>{{ annotation().body }}</p>
+      @if (editable()) { <button class="annotation-edit" type="button" aria-label="Editar anotación" title="Editar anotación" aria-haspopup="dialog" [disabled]="editDisabled()" (click)="editRequested.emit()"><app-icon name="edit" /></button> }
+    </div>
+    <ng-content />
+  </div>
+  @if (showAuthor()) {
   <div class="annotation-author">
     <span class="author-avatar" aria-hidden="true"><app-icon name="person" /></span>
     <strong>{{ annotation().profiles?.username ? '@' + annotation().profiles?.username : annotation().profiles?.display_name || 'Usuario' }}</strong>
   </div>
+  }
 </article>

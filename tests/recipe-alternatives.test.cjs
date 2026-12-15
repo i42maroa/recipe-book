@@ -7,6 +7,7 @@ const amounts = loadService('src/app/utils/ingredient-amount.utils.ts', {});
 const uuid = loadService('src/app/utils/uuid.utils.ts', {});
 const helpers = loadService('src/app/utils/recipe-alternatives.utils.ts', {}, {}, {
   './ingredient-amount.utils': amounts, './ingredient-measures.utils': measures, './uuid.utils': uuid,
+  './recipe-ingredients.utils': loadService('src/app/utils/recipe-ingredients.utils.ts', {}),
 });
 const rid = '11111111-1111-4111-8111-111111111111', milk = 'aaaaaaaa-1111-4111-8111-111111111111';
 const oat = 'bbbbbbbb-1111-4111-8111-111111111111', yogurt = 'cccccccc-1111-4111-8111-111111111111';
@@ -26,6 +27,27 @@ test('alternative groups keep the original and its own quantities separate from 
   ]);
   assert.equal(helpers.recipeAlternativeGroups({ ...recipe, ingredientAlternatives: {} }, catalog).length, 0);
 
+});
+
+test('local alternatives replace displayed names and quantities, preserve roles and reset without changing the source', () => {
+  const original = JSON.stringify(recipe);
+  const groups = helpers.recipeIngredientDisplayGroups(recipe, catalog, { [milk]: yogurt });
+  assert.equal(groups[0].role, 'secondary');
+  assert.deepEqual(plain(groups[0].ingredients[0]), { originalId: milk, originalName: 'Leche', ingredient: catalog[2], amount: amount(150, 'g'), substituted: true });
+  const restored = helpers.recipeIngredientDisplayGroups(recipe, catalog, {});
+  assert.equal(restored[0].ingredients[0].ingredient.id, milk);
+  assert.deepEqual(plain(restored[0].ingredients[0].amount), amount(200, 'ml'));
+  assert.equal(JSON.stringify(recipe), original);
+});
+
+test('unknown or unavailable alternatives fall back to the original and shared replacements keep separate quantities', () => {
+  for (const [ingredients, selections] of [[catalog, { [milk]: 'unknown' }], [catalog.slice(0, 1), { [milk]: oat }]]) {
+    assert.equal(helpers.recipeIngredientDisplayGroups(recipe, ingredients, selections)[0].ingredients[0].ingredient.id, milk);
+  }
+  const combined = { ...recipe, ingredientIds: [milk, yogurt], ingredientRoles: { [milk]: 'secondary', [yogurt]: 'secondary' }, ingredientAmounts: { ...recipe.ingredientAmounts, [yogurt]: amount(50, 'g') } };
+  const rows = helpers.recipeIngredientDisplayGroups(combined, catalog, { [milk]: yogurt })[0].ingredients;
+  assert.equal(rows.length, 2);
+  assert.deepEqual(plain(rows.map(row => [row.originalId, row.ingredient.id, row.amount.value])), [[milk, yogurt, 150], [yogurt, yogurt, 50]]);
 });
 
 async function setup() {
@@ -55,6 +77,16 @@ test('the alternatives modal displays replacement quantities and leaves the reci
   assert.deepEqual(plain(dialog.groups()[0].options.map(option => option.amount)), [amount(200, 'ml'), amount(200, 'ml'), amount(150, 'g')]);
   assert.equal(dialog.amountLabel(recipe.ingredientAlternatives[milk][1]), '150 g');
   assert.equal(state.outputs.length, 0);
+  assert.equal(JSON.stringify(recipe), original);
+});
+
+test('selecting alternatives emits only a local display change and allows restoring the original', async () => {
+  const original = JSON.stringify(recipe); const { dialog, state } = await setup();
+  dialog.selectAlternative(milk, yogurt);
+  assert.deepEqual(plain(state.outputs[0]), { recipeId: rid, originalId: milk, ingredientId: yogurt });
+  dialog.selections.set({ [milk]: yogurt }); dialog.selectAlternative(milk, yogurt);
+  assert.deepEqual(plain(state.outputs[1]), { recipeId: rid, originalId: milk, ingredientId: milk });
+  dialog.selectAlternative(milk, 'unknown'); assert.equal(state.outputs.length, 2);
   assert.equal(JSON.stringify(recipe), original);
 });
 

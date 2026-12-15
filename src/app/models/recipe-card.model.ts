@@ -5,6 +5,7 @@ export interface RecipeCard extends Pick<Recipe,
   'id' | 'name' | 'minutes' | 'servings' | 'pending' | 'mealTypes' |
   'cuisineTypes' | 'tools' | 'rating' | 'fitness' | 'difficulty' | 'photos' | 'status' | 'ratingCount'> {
   ingredientCount: number;
+  createdAt?: string;
   hasAlternatives?: boolean;
   matchedIngredients?: { id: string; name: string }[];
 }
