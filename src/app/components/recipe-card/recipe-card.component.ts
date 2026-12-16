@@ -6,9 +6,10 @@ import { MealIconComponent } from '../shared/meal-icon/meal-icon.component';
 import { IconComponent } from '../shared/icon/icon.component';
 import { DifficultyTonePipe } from '../../pipes/difficulty-tone.pipe';
 import { IngredientTagComponent } from '../shared/ingredient-tag/ingredient-tag.component';
+import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
 
 @Component({
-  selector: 'app-recipe-card', standalone: true, imports: [MealIconComponent, IconComponent, DifficultyTonePipe, IngredientTagComponent],
+  selector: 'app-recipe-card', standalone: true, imports: [MealIconComponent, IconComponent, DifficultyTonePipe, IngredientTagComponent, RecipePhotoDirective],
   templateUrl: './recipe-card.component.html',
   styleUrl: './recipe-card.component.css'
 })

@@ -186,3 +186,21 @@ test('large collections fetch only one page and append without recounting or rep
   page.loadMore(); await flush(); assert.equal(page.entries().length,45); assert.equal(page.hasMore(),false);
   assert.equal(new Set(page.entries().map(card=>card.id)).size,45);
 });
+
+test('favorites and pending lists can load the remaining recipe after all 20 visible entries are removed',async()=>{
+  for(const list of ['favorites','pending']){
+    const {page,state,flush}=fixture({list});
+    state.cards=Array.from({length:21},(_,n)=>({id:'recipe-'+String(n).padStart(2,'0'),name:'Receta '+n}));
+    state.preferences=state.cards.map(card=>({recipe_id:card.id,favorite:true,to_cook:true,rating:7}));
+    await flush();
+    const displayed=page.entries().map(card=>card.id);
+    for(const id of displayed) await (list==='favorites'?page.removeFavorite(id):page.removePending(id));
+    assert.equal(page.entries().length,0); assert.equal(page.total(),1); assert.equal(page.hasMore(),true);
+    page.loadMore(); await flush();
+    assert.deepEqual(Array.from(page.entries(),card=>card.id),['recipe-20']);
+    assert.equal(state.calls.findLast(call=>call.type==='cards').offset,0);
+    assert.equal(page.hasMore(),false);
+    await (list==='favorites'?page.removeFavorite('recipe-20'):page.removePending('recipe-20'));
+    assert.equal(page.total(),0);assert.equal(page.hasMore(),false);
+  }
+});

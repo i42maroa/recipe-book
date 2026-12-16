@@ -8,7 +8,7 @@
   @if (showPhoto()) {
   <span [class]="'recipe-photo ' + photoClass()" [class.has-photo]="!!currentPhoto()">
     @if (currentPhoto(); as photo) {
-      <img [attr.loading]="priority() ? 'eager' : 'lazy'" [attr.fetchpriority]="priority() ? 'high' : 'auto'" decoding="async" width="640" height="400" class="recipe-photo-image" [src]="photo.url" [alt]="photo.altText?.trim() || 'Foto de ' + recipe().name">
+      <img [appRecipePhoto]="photo" [photoThumbnail]="true" [attr.loading]="priority() ? 'eager' : 'lazy'" [attr.fetchpriority]="priority() ? 'high' : 'auto'" decoding="async" width="640" height="400" class="recipe-photo-image" [src]="photo.url" [alt]="photo.altText?.trim() || 'Foto de ' + recipe().name">
       @if ((recipe().photos?.length ?? 0) > 1) {
         <span class="photo-carousel-button previous" role="button" tabindex="0" aria-label="Ver foto anterior" (click)="changePhoto(-1, $event)" (keydown.enter)="changePhoto(-1, $event)" (keydown.space)="changePhoto(-1, $event)">‹</span>
         <span class="photo-carousel-button next" role="button" tabindex="0" aria-label="Ver foto siguiente" (click)="changePhoto(1, $event)" (keydown.enter)="changePhoto(1, $event)" (keydown.space)="changePhoto(1, $event)">›</span>

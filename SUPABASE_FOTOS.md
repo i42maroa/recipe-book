@@ -8,6 +8,8 @@ El bucket actual es **privado** y las fotos utilizan enlaces firmados. Para esta
 
 Las tarjetas autorizan la miniatura y el detalle autoriza el original. Ambos archivos pertenecen a la misma receta y comparten las reglas de acceso: solo una publicación permite su lectura anónima. `sync_recipe_photos` verifica que la ruta de miniatura corresponda al original y mantiene la comprobación de concurrencia; el borrado encola ambos tamaños. La limpieza comprueba referencias de ambos antes de eliminar archivos. La caché de firmas vive solo en memoria, separada por cuenta y permisos, con margen para la caducidad de las ventanas del listado.
 
+Si una imagen no carga porque su firma ha caducado, las tarjetas, el detalle y el visor renuevan la autorización y reintentan una vez. La renovación descarta el token rechazado de la caché y comparte peticiones simultáneas. Si el archivo falta o sigue denegado, conserva el texto alternativo sin repetir solicitudes indefinidamente. Esta recuperación se implementa en el frontend y no requiere SQL adicional.
+
 Las secciones siguientes documentan las consultas históricas; no deben aplicarse aisladamente sobre una instalación actual ni restaurar el bucket público antiguo.
 
 ## Aplicar la consulta

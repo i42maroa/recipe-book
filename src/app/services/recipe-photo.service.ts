@@ -50,6 +50,14 @@ export class RecipePhotoService {
 
   private audience(): string { return (this.auth.user?.()?.id ?? 'public') + ':' + (this.auth.canEdit?.() ?? false); }
 
+  /** Discard only the rejected token; a concurrent image may already have renewed it. */
+  async renewSignedUrl(path: string, rejectedUrl: string): Promise<string> {
+    if (this.urlCache.get(path)?.url === rejectedUrl) this.urlCache.delete(path);
+    const url = (await this.signedUrls([path])).get(path);
+    if (!url) throw new Error('No se pudo renovar la autorización de la foto.');
+    return url;
+  }
+
   private async fetchSignedUrls(paths: string[], audience: string): Promise<Map<string, string>> {
     const result = new Map<string, string>();
     for (let offset = 0; offset < paths.length; offset += 100) {

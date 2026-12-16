@@ -31,7 +31,8 @@
             (favoriteToggled)="removeFavorite($event.id)" (pendingToggled)="removePending($event.id)" (selected)="show($event)" />
         }
       </div>
-      @if (hasMore()) { <button type="button" class="primary" [disabled]="loading() || busy()" (click)="loadMore()">{{ loading() ? 'Cargando…' : 'Cargar más recetas' }}</button> }
+    } @else if (hasMore()) {
+      <p role="status">Quedan recetas por cargar.</p>
     } @else {
       <div class="empty-collection">
         <span class="empty-icon" aria-hidden="true"><app-icon [name]="list.icon" /></span>
@@ -40,5 +41,6 @@
         <a class="explore-link" routerLink="/recipes">Explorar recetas<app-icon name="arrow-right" /></a>
       </div>
     }
+    @if (hasMore()) { <button type="button" class="primary" [disabled]="loading() || busy()" (click)="loadMore()">{{ loading() ? 'Cargando…' : 'Cargar más recetas' }}</button> }
   }
 </section>

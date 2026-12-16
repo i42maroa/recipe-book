@@ -1,5 +1,13 @@
 # Optimización de carga y llamadas
 
+## Correcciones tras la revisión funcional del 16 de diciembre
+
+Las colecciones mantienen «Cargar más recetas» cuando se eliminan todas las tarjetas cargadas y todavía quedan recetas en el servidor. Solo se muestra el estado vacío cuando no queda ninguna página disponible. Se conserva el desplazamiento del servidor ajustado por cada eliminación, tanto en Favoritos como en Pendientes.
+
+Las imágenes de tarjetas, detalle y visor incorporan `RecipePhotoDirective`. Ante un error de carga renuevan su URL firmada y reintentan una sola vez por foto mostrada. La renovación evita reutilizar el token rechazado aunque la caché aún lo considere vigente; errores simultáneos de la misma ruta comparten la petición y reutilizan una renovación ya completada. Las miniaturas renuevan su propia ruta. Un cambio de foto o la destrucción del elemento descarta la respuesta anterior; una ruta ausente, un acceso denegado o una firma idéntica no provocan un bucle.
+
+Son cambios del frontend y no requieren una migración nueva. Las regresiones están cubiertas por `tests/collection.test.cjs`, `tests/photo-cache.test.cjs` y `tests/recipe-photo-recovery.test.cjs`. Después de `npm run build`, `npm run test:browser:recovery` ejecuta las reproducciones en Chrome con datos locales interceptados: paginación, recuperación de errores, última página visible eliminada, ingredientes por necesidad y foto caducada. No modifica datos reales ni necesita conexión con Supabase; admite `CHROME_PATH` para indicar el ejecutable de Chrome/Chromium.
+
 ## Revisión del 16 de diciembre de 2026
 
 Aplicar [20261216000100_performance.sql](supabase/migrations/20261216000100_performance.sql) después de las migraciones anteriores y antes de desplegar Angular y el MCP. La instalación consolidada del día 11 sigue siendo la base; esta optimización es incremental. Se ha validado localmente, sin modificar Supabase remoto.

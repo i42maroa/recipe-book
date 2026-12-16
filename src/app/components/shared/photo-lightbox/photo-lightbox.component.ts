@@ -1,9 +1,11 @@
 import { Component, EventEmitter, HostListener, Input, OnChanges, Output } from '@angular/core';
 import { RecipePhoto } from '../../../models/recipe.model';
+import { RecipePhotoDirective } from '../../../directives/recipe-photo.directive';
 
 @Component({
   selector: 'app-photo-lightbox',
   standalone: true,
+  imports: [RecipePhotoDirective],
   templateUrl: './photo-lightbox.component.html',
   styleUrl: './photo-lightbox.component.css',
 })

@@ -29,11 +29,12 @@ import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.com
 import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeIngredientDisplayGroups } from '../../utils/recipe-alternatives.utils';
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { RecipeShoppingDialogComponent } from '../../components/recipe-shopping-dialog/recipe-shopping-dialog.component';
+import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })

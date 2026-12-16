@@ -11,7 +11,7 @@ function setup(){
   const service=new RecipePhotoService({requireClient:()=>({storage:{from:()=>({
     createSignedUrls:async(paths,seconds)=>{
       state.calls.push({paths:[...paths],seconds}); if(state.hold)await state.hold;
-      return state.error?{error:state.error}:{data:paths.map(path=>({path,signedUrl:'signed:'+state.owner+':'+path})),error:null};
+      return state.error?{error:state.error}:{data:paths.map(path=>({path,signedUrl:'signed:'+state.owner+':'+path+(state.uniqueUrls?':'+state.calls.length:'')})),error:null};
     }
   })}})});
   return {state,service};
@@ -40,4 +40,22 @@ test('a late photo authorization cannot return a previous account token',async()
   const {state,service}=setup(); let release; state.hold=new Promise(resolve=>{release=resolve;});
   const request=service.signedUrls(['private']); state.owner=null; release();
   await assert.rejects(request,/sesión/);
+});
+
+test('rejected URLs bypass even a fresh cache, share their renewal and reuse a token already renewed by another image',async()=>{
+  const {state,service}=setup();state.uniqueUrls=true;
+  const rejected=(await service.signedUrls(['photo'])).get('photo');
+  let release;state.hold=new Promise(resolve=>{release=resolve;});
+  const first=service.renewSignedUrl('photo',rejected),second=service.renewSignedUrl('photo',rejected);
+  release();const [a,b]=await Promise.all([first,second]);state.hold=null;
+  assert.notEqual(a,rejected);assert.equal(a,b);assert.equal(state.calls.length,2);
+  assert.equal(await service.renewSignedUrl('photo',rejected),a);assert.equal(state.calls.length,2);
+});
+
+test('a failed renewal does not restore the rejected cache entry or leak it across accounts',async()=>{
+  const {state,service}=setup();
+  const rejected=(await service.signedUrls(['photo'])).get('photo');
+  state.error=Error('Offline');await assert.rejects(service.renewSignedUrl('photo',rejected),/Offline/);
+  state.error=null;state.owner='luis';
+  assert.equal(await service.renewSignedUrl('photo',rejected),'signed:luis:photo');
 });
