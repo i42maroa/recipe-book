@@ -63,6 +63,7 @@ export interface RecipeIngredientUsage extends Pick<Recipe, 'id' | 'name' | 'mea
 export interface RecipePhoto {
   id: string;
   storagePath: string;
+  thumbnailStoragePath?: string;
   url: string;
   position: number;
   altText: string | null;

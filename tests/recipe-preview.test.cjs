@@ -15,7 +15,7 @@ const recipe = { name: 'Arroz & verduras', minutes: 25, servings: 2, difficulty:
 async function requestPreview(fetchRecipe, requestId = id) {
   const handler = createHandler({ loadResources: async () => ({ html, config }), fetchRecipe });
   const response = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(body) { this.body = body; } };
-  await handler({ url: `/api/recipe-preview?id=${requestId}&source=week` }, response);
+  await handler({ url: `/api/recipe-preview?id=${requestId}&source=week`, headers: { 'user-agent': 'WhatsApp/2.0' } }, response);
   return response;
 }
 
@@ -70,7 +70,7 @@ test('Vercel rewrite query works when the request retains the original recipe UR
   const handler = createHandler({ loadResources: async () => ({ html, config }),
     fetchRecipe: async () => ({ ok: true, json: async () => [recipe] }) });
   let body;
-  await handler({ url: `/recipes/${id}`, query: { id } }, { setHeader() {}, end(value) { body = value; } });
+  await handler({ url: `/recipes/${id}`, query: { id }, headers: { 'user-agent': 'TelegramBot' } }, { setHeader() {}, end(value) { body = value; } });
   assert.match(body, /og:title" content="Arroz &amp; verduras · Laurel"/);
 });
 
@@ -89,4 +89,14 @@ test('Vercel routes recipe URLs before the SPA fallback and packages the require
   const files = vercel.functions['api/recipe-preview.js'].includeFiles;
   assert.ok(files.includes('dist/recetario/browser/index.html'));
   assert.ok(files.includes('src/environments/environment.production.ts'));
+});
+
+test('ordinary browsers and missing user agents get the SPA without any database or Storage call', async () => {
+  for (const agent of ['Mozilla/5.0 Chrome/120.0', '']) {
+    const handler = createHandler({ loadResources: async () => ({ html, config }), fetchRecipe: () => assert.fail('Browser must not wait on metadata') });
+    const response = { headers: {}, setHeader(key,value) { this.headers[key]=value; }, end(body) { this.body=body; } };
+    await handler({ url: '/recipes/'+id, query: {id}, headers: {'user-agent':agent} }, response);
+    assert.equal(response.body,html); assert.equal(response.headers.Vary,'User-Agent');
+    assert.equal(response.headers['Cache-Control'],'no-store');
+  }
 });

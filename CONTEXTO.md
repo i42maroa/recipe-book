@@ -2,7 +2,9 @@
 
 Laurel gestiona recetas e ingredientes compartidos y listas de compra locales por cuenta y navegador. Angular consulta Supabase directamente con RLS; el MCP permite consultar y editar recetas e ingredientes con OAuth.
 
-Actualizado el 14 de diciembre de 2026. Este documento describe lo implementado en el repositorio y las decisiones vigentes. Las migraciones de Supabase y la publicación de cada versión en Vercel se realizan por separado; este documento no confirma su estado remoto.
+Actualizado el 16 de diciembre de 2026. Este documento describe lo implementado en el repositorio y las decisiones vigentes. Las migraciones de Supabase y la publicación de cada versión en Vercel se realizan por separado; este documento no confirma su estado remoto.
+
+La optimización del 16 de diciembre requiere aplicar `20261216000100_performance.sql` antes de desplegar: añade consultas filtradas, colecciones paginadas, índices, guardados diferenciales y miniaturas privadas. Está probada localmente, sin aplicar a Supabase remoto. Las preferencias se consultan por las recetas visibles; los detalles resuelven únicamente los ingredientes necesarios. La portada de Mi colección usa agregaciones y sus listas cargan páginas de 20 tarjetas ordenadas en SQL. Los detalles de implementación, medición y compatibilidad están en [OPTIMIZACION.md](OPTIMIZACION.md).
 
 La retirada del inventario requiere aplicar `20261211000100_remove_inventory.sql` antes de desplegar esta versión. Elimina las existencias y sus archivos históricos. Los detalles de aplicación están en [SUPABASE.md](SUPABASE.md).
 

@@ -45,9 +45,12 @@ export class RecipeAlternativesDialogComponent {
     const revision = ++this.revision;
     this.loading.set(true); this.error.set('');
     try {
-      const [recipe] = await Promise.all([this.recipe() ?? this.recipes.loadRecipe(this.recipeId()), this.ingredients.ensureLoaded()]);
+      const recipe = this.recipe() ?? await this.recipes.loadRecipe(this.recipeId());
       if (this.destroyRef.destroyed || revision !== this.revision) return;
       if (!recipe) throw new Error('La receta ya no está disponible.');
+      await this.ingredients.ensureByIds([...recipe.ingredientIds,
+        ...Object.values(recipe.ingredientAlternatives ?? {}).flatMap(options => options.map(option => option.ingredientId))]);
+      if (this.destroyRef.destroyed || revision !== this.revision) return;
       this.loadedRecipe.set(recipe);
     } catch (error) { if (!this.destroyRef.destroyed && revision === this.revision) this.error.set(error instanceof Error ? error.message : 'No se pudieron cargar las alternativas.'); }
     finally { if (!this.destroyRef.destroyed && revision === this.revision) this.loading.set(false); }

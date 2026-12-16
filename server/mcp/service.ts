@@ -39,7 +39,10 @@ export class LaurelService {
   async searchRecipes(input: z.infer<typeof searchRecipesSchema>) {
     const ids = [...new Set(input.ingredientIds)];
     let query = ids.length
-      ? this.client.rpc('search_recipes_by_ingredients', { p_ingredient_ids: ids, p_sort: input.sort }, { count: 'exact' }).select(summary)
+      ? this.client.rpc('search_recipes_filtered', { p_ingredient_ids: ids, p_sort: input.sort, p_search: input.search,
+        p_status: input.pending === 'all' ? null : input.pending === 'pending' ? 'testing' : input.pending === 'draft' ? 'draft' : 'published',
+        p_meal_type: input.mealType || null, p_difficulty: input.difficulty || null, p_time: '',
+      }, { count: 'exact' }).select(summary)
       : this.client.from('recipes').select(summary, { count: 'exact' });
     if (input.search) query = query.ilike('name', escapePattern(input.search));
     if (input.pending !== 'all') query = query.eq('status', input.pending === 'pending' ? 'testing' : input.pending === 'draft' ? 'draft' : 'published');

@@ -54,7 +54,7 @@ async function setup() {
   const state = { allowed: true, owner: 'editor', outputs: [], renders: [] };
   const injections = {
     AuthService: { user: () => ({ id: state.owner }), canEdit: () => state.allowed },
-    IngredientService: { ingredients$: new BehaviorSubject(catalog), ensureLoaded: async () => {}, getById: id => catalog.find(item => item.id === id) },
+    IngredientService: { ingredients$: new BehaviorSubject(catalog), ensureByIds: async () => {}, getById: id => catalog.find(item => item.id === id) },
     RecipeService: { loadRecipe: async () => recipe }, DestroyRef: { destroyed: false, onDestroy() {} },
     DOCUMENT: { activeElement: null, body: { style: { overflow: '' } } },
   };

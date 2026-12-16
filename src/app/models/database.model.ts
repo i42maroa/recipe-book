@@ -38,7 +38,7 @@ export interface RecipeRow {
   recipe_ingredient_alternatives?: (AmountRow & { ingredient_id: string; alternative_ingredient_id: string; position: number; ingredients?: { name: string } | null })[];
   recipe_steps: { position: number; description: string }[];
   recipe_cuisine_types: { cuisine_types: { name: CuisineType } | null }[];
-  recipe_photos: { id: string; storage_path: string; position: number; alt_text: string | null }[];
+  recipe_photos: { id: string; storage_path: string; thumbnail_storage_path?: string | null; position: number; alt_text: string | null }[];
 }
 
 export interface RecipeCardRow extends Pick<RecipeRow,

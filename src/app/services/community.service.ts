@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { NotificationService } from './notification.service';
@@ -25,6 +25,10 @@ export class CommunityService {
   private preferencesReady = false;
   readonly profile = signal<UserProfile | null>(null);
   readonly preferences = signal<RecipePreference[]>([]);
+  private readonly preferenceIndex = computed(() => new Map(this.preferences().map(row => [row.recipe_id, row])));
+  private readonly preferenceExpiry = new Map<string, number>();
+  private readonly preferenceWrites = new Map<string, number>();
+  private readonly preferenceRequests = new Map<string, Promise<void>>();
   readonly busy = signal(false);
   private readonly ratingPromptState = signal<RecipeRatingPrompt | null>(null);
   readonly ratingPrompt = this.ratingPromptState.asReadonly();
@@ -36,12 +40,63 @@ export class CommunityService {
     if (owner !== this.owner) {
       this.owner = owner; this.revision++; this.loading = undefined; this.profileRequest = undefined; this.preferencesReady = false;
       this.profile.set(null); this.preferences.set([]); this.busy.set(false);
+      this.preferenceExpiry.clear(); this.preferenceWrites.clear(); this.preferenceRequests.clear();
       this.ratingPromptState.set(null);
     }
     return owner;
   }
   private active(owner: string, revision: number): boolean { return this.auth.user()?.id === owner && this.owner === owner && this.revision === revision; }
-  preference(id: string): RecipePreference { return this.preferences().find(row => row.recipe_id === id) ?? { recipe_id: id, favorite: false, to_cook: false, rating: null }; }
+  preference(id: string): RecipePreference { return this.preferenceIndex().get(id) ?? { recipe_id: id, favorite: false, to_cook: false, rating: null }; }
+
+  async loadPreferences(ids: string[], force = false): Promise<void> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner) return;
+    const needed = [...new Set(ids)].filter(id => force || (this.preferenceExpiry.get(id) ?? 0) <= Date.now()).sort();
+    if (!needed.length) return;
+    const key = JSON.stringify(needed), existing = this.preferenceRequests.get(key);
+    if (existing) return existing;
+    const versions = new Map(needed.map(id => [id, this.preferenceWrites.get(id) ?? 0]));
+    const request = (async () => {
+      const received: RecipePreference[] = [];
+      for (let start = 0; start < needed.length; start += 100) {
+        const batch = needed.slice(start, start + 100);
+        let offset = 0, total = batch.length;
+        do {
+          const { data, error, count } = await this.supabase.requireClient().from('recipe_preferences')
+            .select('recipe_id,favorite,to_cook,rating', offset === 0 ? { count: 'exact' } : undefined)
+            .eq('owner_id', owner).in('recipe_id', batch).order('recipe_id').range(offset, offset + 99);
+          if (!this.active(owner, revision)) return;
+          if (error) throw error;
+          if (offset === 0 && typeof count === 'number') total = count;
+          received.push(...(data ?? [])); offset += data?.length ?? 0;
+          if (!data?.length) break;
+        } while (offset < total);
+      }
+      if (!this.active(owner, revision)) return;
+      const rows = new Map(this.preferences().map(row => [row.recipe_id, row]));
+      const incoming = new Map(received.map(row => [row.recipe_id, row]));
+      for (const id of needed) {
+        if (versions.get(id) !== (this.preferenceWrites.get(id) ?? 0)) continue;
+        rows.set(id, incoming.get(id) ?? { recipe_id: id, favorite: false, to_cook: false, rating: null });
+        this.preferenceExpiry.set(id, Date.now() + 60_000);
+      }
+      this.preferences.set([...rows.values()]);
+    })().finally(() => { if (this.preferenceRequests.get(key) === request) this.preferenceRequests.delete(key); });
+    this.preferenceRequests.set(key, request); return request;
+  }
+
+  async collectionCounts(signal?: AbortSignal): Promise<{ favorites: number; pending: number }> {
+    const owner = this.syncOwner(), revision = this.revision;
+    if (!owner) return { favorites: 0, pending: 0 };
+    let query = this.supabase.requireClient().rpc('get_collection_counts');
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
+    if (!this.active(owner, revision)) return { favorites: 0, pending: 0 };
+    if (error) throw error;
+    const row = data?.[0];
+    if (!row) throw new Error('No se pudieron cargar los contadores de tu colección.');
+    return { favorites: Number(row.favorites), pending: Number(row.pending) };
+  }
 
   async load(force = false): Promise<void> {
     const owner = this.syncOwner(); if (!owner) return;
@@ -83,13 +138,15 @@ export class CommunityService {
   async setPreference(id: string, changes: Partial<Omit<RecipePreference, 'recipe_id'>>, recipeName = ''): Promise<void> {
     const owner = this.syncOwner(), revision = this.revision;
     if (!owner || this.busy()) return;
-    await this.load(); if (!this.active(owner, revision) || this.busy()) return;
+    await this.loadPreferences([id]); if (!this.active(owner, revision) || this.busy()) return;
     const previous = this.preference(id), wasPending = previous.to_cook;
     this.busy.set(true);
     try {
       const { error } = await this.supabase.requireClient().rpc('set_recipe_preferences', { p_recipe_id: id, p_changes: changes });
       if (error) throw error;
       if (this.active(owner, revision)) {
+        this.preferenceWrites.set(id, (this.preferenceWrites.get(id) ?? 0) + 1);
+        this.preferenceExpiry.set(id, Date.now() + 60_000);
         this.preferences.update(rows => [...rows.filter(row => row.recipe_id !== id), { ...this.preference(id), ...changes }]);
         if (changes.to_cook === false && wasPending) this.ratingPromptState.set({ recipeId: id, recipeName, ownerId: owner });
         else if (changes.to_cook === true && this.ratingPrompt()?.recipeId === id) this.ratingPromptState.set(null);

@@ -33,6 +33,7 @@ function setup() {
       return {
         select(value) { call.select = value; return this; },
         eq(field, value) { call.filters[field] = value; return this; },
+        in(field, values) { call.ids = values; return this; },
         not(field, operator, value) { call.exclude = { field, operator, value }; return this; },
         update(value) { call.update = value; return this; },
         insert(value) { call.insert = value; return this; },
@@ -49,7 +50,8 @@ function setup() {
             }
             let comments = state.comments.filter(row => Object.entries(call.filters).every(([field, value]) => row[field] === value));
             comments = comments.slice(call.offset, call.end === undefined ? call.limit : call.end + 1);
-            resolve({ data: table === 'profiles' ? state.profiles.find(row => row.id === call.filters.id) ?? null : table === 'recipe_preferences' ? state.rows.slice(call.offset, call.offset + 2) : call.single ? comments[0] ?? null : comments, error: null });
+            const preferences = state.rows.filter(row => !call.ids || call.ids.includes(row.recipe_id));
+            resolve({ data: table === 'profiles' ? state.profiles.find(row => row.id === call.filters.id) ?? null : table === 'recipe_preferences' ? preferences.slice(call.offset, call.offset + 2) : call.single ? comments[0] ?? null : comments, count: preferences.length, error: null });
           } catch (error) { reject(error); }
         },
       };
@@ -70,6 +72,19 @@ test('preferences complete all API pages, scope every read to the owner and shar
   assert.equal(service.preferences().length, 5);
   assert.equal(state.calls.filter(call => call.name === 'ensure_profile').length, 1);
   assert.deepEqual(state.calls.filter(call => call.table).map(call => [call.filters.owner_id, call.offset]), [['ana', 0], ['ana', 2], ['ana', 4], ['ana', 5]]);
+});
+
+test('visible preferences load only the requested IDs, cache absent marks and share simultaneous reads', async () => {
+  const {service,state}=setup();
+  state.rows=Array.from({length:1000},(_,n)=>({recipe_id:String(n),favorite:true,to_cook:false,rating:null}));
+  await Promise.all([service.loadPreferences(['1','2','missing']),service.loadPreferences(['missing','2','1'])]);
+  assert.deepEqual(plain(service.preferences().map(row=>row.recipe_id)),['1','2','missing']);
+  assert.equal(service.preference('missing').favorite,false);
+  assert.ok(state.calls.filter(call=>call.table).every(call=>call.filters.owner_id==='ana'&&call.ids.length===3));
+  const calls=state.calls.length; await service.loadPreferences(['1','missing']); assert.equal(state.calls.length,calls);
+  assert.equal(state.calls.some(call=>call.name==='ensure_profile'),false);
+  state.owner='luis'; await service.loadPreferences(['9']);
+  assert.deepEqual(plain(service.preferences().map(row=>row.recipe_id)),['9']);
 });
 
 test('late profile loads cannot restore a previous account or start its preference query', async () => {

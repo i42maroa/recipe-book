@@ -1,10 +1,10 @@
 /** Optimize new static photos locally. Existing URLs and animated formats stay intact. */
-export async function optimizePhoto(file: File): Promise<File> {
+export async function optimizePhoto(file: File, maxDimension = 1600): Promise<File> {
   if (!['image/jpeg', 'image/png'].includes(file.type) || typeof createImageBitmap !== 'function') return file;
   let bitmap: ImageBitmap | undefined;
   try {
     bitmap = await createImageBitmap(file);
-    const ratio = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const ratio = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
     canvas.height = Math.max(1, Math.round(bitmap.height * ratio));

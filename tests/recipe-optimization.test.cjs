@@ -168,7 +168,7 @@ test('ingredient search preserves server ranking, pagination, other filters and 
     { count: 5, matches: [{ id: 'tomato', name: 'Tomate' }, { id: 'lettuce', name: 'Lechuga' }] },
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ['rpc', 'search_recipes_by_ingredients', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating' }, { count: 'exact' }],
+    ['rpc', 'search_recipes_filtered', { p_ingredient_ids: ['tomato', 'lettuce'], p_sort: 'rating', p_search: '100%', p_status: 'testing', p_meal_type: 'Plato', p_difficulty: 'Fácil', p_time: '' }, { count: 'exact' }],
     ['ilike', 'name', '%100\\%%'], ['eq', 'status', 'testing'], ['contains', 'meal_types', ['Plato']], ['eq', 'difficulty', 'Fácil'], ['range', 20, 29],
   ]);
 });
@@ -266,10 +266,10 @@ function setup() {
       return { data: [{ id: savedId, stats_changed: changed, version: '2026-12-11T12:00:00.123456Z' }], error: null };
     },
     from: (table) => {
-      let recordId, deletion = false, inserts, selection, selectedIds, selectedPaths;
+      let recordId, deletion = false, inserts, selection, selectedIds, selectedPaths, pathField;
       const builder = {
         select(value) { selection = value; return this; }, eq(_field, value) { recordId = value; return this; }, returns() { return this; },
-        in(field, values) { if (field === 'storage_path') { selectedPaths = values; return this; } assert.equal(field, 'id'); selectedIds = values; state.lastCardIds = values; return this; },
+        in(field, values) { if (field === 'storage_path' || field === 'thumbnail_storage_path') { selectedPaths = values; pathField = field; return this; } assert.equal(field, 'id'); selectedIds = values; state.lastCardIds = values; return this; },
         order() { return this; }, range() { return this; }, limit() { return this; },
         ilike(field, pattern) { assert.equal(field, 'name'); state.lastPattern = pattern; return this; },
         delete() { deletion = true; return this; }, insert(values) { inserts = values; return this; },
@@ -295,7 +295,7 @@ function setup() {
           return { data: single ? row(recordId) : [...state.rows.keys()].filter(id => !selectedIds || selectedIds.includes(id)).map((id) => ({ ...row(id), recipe_ingredients: [{ count: state.rows.get(id).ingredientIds.length }] })), count: state.rows.size, error: null };
         }
         assert.equal(table, 'recipe_photos');
-        if (selectedPaths) return { data: [...state.photos.values()].flat().filter(photo => selectedPaths.includes(photo.storage_path)), error: null };
+        if (selectedPaths) return { data: [...state.photos.values()].flat().filter(photo => selectedPaths.includes(photo[pathField])), error: null };
         if (deletion) state.photos.set(recordId, []);
         else if (inserts) for (const value of inserts) {
           const previous = state.photos.get(value.recipe_id) ?? [];
@@ -378,6 +378,37 @@ test('cards contain summary data and never seed the full detail cache', async ()
   const recipe = await service.loadRecipe(id);
   assert.deepEqual(state.calls, ['recipes:detail']);
   assert.equal(recipe.steps[0], 'Cocinar');
+});
+
+test('loading additional batches reuses the total until filters or recipe revision change', async () => {
+  const selections=[];
+  const client={from(){const query={
+    select(columns,options){selections.push(options);return this;},order(){return this;},range(){return this;},
+    returns(){return this;},then(resolve){resolve({data:[{id:'one',recipe_ingredients:[{count:1}],recipe_photos:[]}],count:selections.at(-1)?.count==='exact'?50:null,error:null});}
+  };return query;}};
+  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{}, {},{
+    '../utils/recipe-schema.utils':loadService('src/app/utils/recipe-schema.utils.ts',{}),
+    '../../environments/environment':{environment:{supabaseUrl:'test'}}
+  });
+  const service=new RecipeService({configured:true,requireClient:()=>client},{},{});
+  assert.equal((await service.getBatch(filters)).total,50);
+  assert.equal((await service.getBatch(filters,20,10)).total,50); assert.equal(selections[1],undefined);
+  await service.getBatch({...filters,sort:'name'},20,10); assert.equal(selections[2].count,'exact');
+  service.changesSubject.next(1); await service.getBatch(filters,30,10); assert.equal(selections[3].count,'exact');
+});
+
+test('cards authorize their small thumbnails while detail reads authorize the original photo',async()=>{
+  const paths=[],thumbnail=photo.storagePath+'.thumb.webp';
+  const row={id,name:'Arroz',recipe_ingredients:[{count:1}],recipe_photos:[{id:'photo',storage_path:photo.storagePath,thumbnail_storage_path:thumbnail,position:1,alt_text:'Arroz'}]};
+  const query={select(){return this;},order(){return this;},range(){return this;},eq(){return this;},returns(){return this;},maybeSingle:async()=>({data:row,error:null}),
+    then(resolve){resolve({data:[row],count:1,error:null});}};
+  const {RecipeService}=loadService('src/app/services/recipe.service.ts',{CacheService:{get:()=>null,set(){},remove(){}},LoadingService:{run:operation=>operation()}}, {},{
+    '../utils/recipe-schema.utils':loadService('src/app/utils/recipe-schema.utils.ts',{}),'../../environments/environment':{environment:{supabaseUrl:'thumb'}},
+    '../utils/ingredient-amount.utils':alternativeAmounts,'../utils/recipe-ingredients.utils':ingredientRoles,'../utils/recipe-alternatives.utils':alternativeUtils,
+  });
+  const service=new RecipeService({configured:true,requireClient:()=>({from:()=>query})},{},{signedUrls:async batch=>{paths.push(...batch);return new Map(batch.map(path=>[path,'https://storage/'+path]));}});
+  const cards=await service.getBatch(filters); assert.equal(cards.items[0].photos[0].url,'https://storage/'+thumbnail);
+  await service.loadRecipe(id); assert.deepEqual(paths,[thumbnail,photo.storagePath]);
 });
 
 test('selected recipe IDs load complete listing cards with photos and counts without detail requests', async () => {

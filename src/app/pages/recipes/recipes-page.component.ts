@@ -78,6 +78,8 @@ export class RecipesPageComponent {
   readonly preferencesReady = signal(false);
   readonly preferenceError = signal('');
   private preferenceOwner: string | null | undefined;
+  private preferenceIds = '';
+  private readonly visiblePreferenceIds = signal<string[]>([]);
   private preferenceRevision = 0;
   readonly forms = inject(FormService);
   readonly loading = inject(LoadingService);
@@ -106,6 +108,10 @@ export class RecipesPageComponent {
   readonly page$ = this.categorySubject.pipe(
     switchMap(category => category ? this.list.page$ : of<RecipeListPage>({ items: [], total: 0, nextOffset: 0, loading: false, error: false })),
     tap((page) => {
+      if (!page.loading) {
+        const ids = page.items.map(recipe => recipe.id);
+        if (JSON.stringify(ids) !== JSON.stringify(this.visiblePreferenceIds())) this.visiblePreferenceIds.set(ids);
+      }
       this.pageReady = !page.loading;
       this.restoreScroll();
     }),
@@ -117,13 +123,14 @@ export class RecipesPageComponent {
     });
     effect(() => {
       const owner = this.auth.user()?.id ?? null;
+      const ids = JSON.stringify(this.visiblePreferenceIds());
       if (!this.showResults()) {
         this.preferenceOwner = undefined; this.preferenceRevision++;
         this.preferencesReady.set(false); this.preferenceError.set('');
         return;
       }
-      if (owner === this.preferenceOwner) return;
-      this.preferenceOwner = owner; this.preferenceRevision++;
+      if (owner === this.preferenceOwner && ids === this.preferenceIds) return;
+      this.preferenceOwner = owner; this.preferenceIds = ids; this.preferenceRevision++;
       this.preferencesReady.set(false); this.preferenceError.set('');
       if (owner) untracked(() => { void this.loadPreferences(); });
     });
@@ -301,7 +308,7 @@ export class RecipesPageComponent {
     const owner = this.auth.user()?.id, revision = ++this.preferenceRevision;
     if (!owner) return;
     this.preferenceError.set('');
-    try { await this.community.load(); if (this.activePreferences(owner, revision)) this.preferencesReady.set(true); }
+    try { await this.community.loadPreferences(this.visiblePreferenceIds()); if (this.activePreferences(owner, revision)) this.preferencesReady.set(true); }
     catch { if (this.activePreferences(owner, revision)) this.preferenceError.set('No se pudieron cargar tus preferencias.'); }
   }
 

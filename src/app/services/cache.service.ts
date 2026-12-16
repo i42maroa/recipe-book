@@ -15,6 +15,7 @@ export class CacheService {
   private readonly prefix = 'laurel:cache:';
   // Keep the current tab usable if the browser blocks localStorage or is full.
   private readonly fallback = new Map<string, string>();
+  private readonly metadata = new Map<string, { raw: string; expiresAt: number; writtenAt: number }>();
   private readonly maxEntries = 80;
   private readonly maxBytes = 2 * 1024 * 1024;
 
@@ -49,7 +50,6 @@ export class CacheService {
   private write<T>(key: string, value: T, ttlMs: number, kind: 'data' | 'session'): void {
     if (!Number.isFinite(ttlMs) || ttlMs < 0) throw new RangeError('La duración de la caché debe ser un número de milisegundos no negativo.');
     if (ttlMs === 0) { this.remove(key); return; }
-    this.prune();
     const raw = JSON.stringify({ version: 1, value, expiresAt: Date.now() + ttlMs, writtenAt: Date.now(), kind });
     const storageKey = this.prefix + key;
     try {
@@ -67,7 +67,8 @@ export class CacheService {
         } catch { this.fallback.set(storageKey, raw); }
       } else this.fallback.set(storageKey, raw);
     }
-    this.prune();
+    // One bounded scan after data writes. Auth refreshes need no data eviction.
+    if (kind === 'data') this.prune();
   }
 
   /** Only application data; sessions and unrelated localStorage entries survive. */
@@ -95,12 +96,17 @@ export class CacheService {
       // Includes Supabase session keys written before the kind field existed.
       if (key.startsWith('sb-')) continue;
       try {
+        const known = this.metadata.get(key);
+        if (known?.raw === raw) { data.push({ key, ...known }); continue; }
         const entry = JSON.parse(raw) as CacheEntry<unknown>;
         if (entry.kind === 'session') continue;
         if (entry.version !== 1 || !Number.isFinite(entry.expiresAt)) { this.remove(key); continue; }
-        data.push({ key, raw, expiresAt: entry.expiresAt, writtenAt: entry.writtenAt ?? entry.expiresAt });
+        const metadata = { raw, expiresAt: entry.expiresAt, writtenAt: entry.writtenAt ?? entry.expiresAt };
+        this.metadata.set(key, metadata);
+        data.push({ key, ...metadata });
       } catch { this.remove(key); }
     }
+    for (const key of this.metadata.keys()) if (!entries.has(this.prefix + key)) this.metadata.delete(key);
     return data;
   }
 
@@ -123,6 +129,7 @@ export class CacheService {
   remove(key: string): void {
     const storageKey = this.prefix + key;
     this.fallback.delete(storageKey);
+    this.metadata.delete(key);
     try { this.document.defaultView?.localStorage.removeItem(storageKey); }
     catch { /* Storage can be unavailable in private or restricted contexts. */ }
   }

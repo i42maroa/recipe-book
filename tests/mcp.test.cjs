@@ -27,7 +27,7 @@ function fixture(options = {}) {
     auth: { getClaims: async () => ({ data: { claims: state.tokenClaims }, error: state.authError }) },
     rpc(name, args) {
       calls.push({ name, args });
-      if (name === 'search_recipes_by_ingredients') return builder('recipes');
+      if (name === 'search_recipes_filtered') return builder('recipes');
       return Promise.resolve({ data: name === 'is_recipe_editor' ? state.allowed : name === 'save_recipe_optimized' ? [{ id: state.savedId }]
         : name === 'update_mcp_recipe' ? { id: recipeId, version: recipeVersion }
         : name === 'save_ingredient' ? state.savedId
@@ -95,7 +95,7 @@ test('public search escapes wildcard input, paginates and returns recipe links',
 test('ingredient-filtered recipe search delegates ranking to the existing RPC', async () => {
   const { handler, calls } = fixture();
   await rpc(handler, 'tools/call', { name: 'search_recipes', arguments: { ingredientIds: [ingredientId] } });
-  assert.deepEqual(calls.find(call => call.name === 'search_recipes_by_ingredients').args.p_ingredient_ids, [ingredientId]);
+  assert.deepEqual(calls.find(call => call.name === 'search_recipes_filtered').args.p_ingredient_ids, [ingredientId]);
 });
 
 test('recipe detail sorts preparation steps and reports a missing recipe', async () => {

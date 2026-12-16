@@ -1,5 +1,7 @@
 # Base de datos del recetario con Supabase
 
+La revisión vigente de rendimiento está en [20261216000100_performance.sql](supabase/migrations/20261216000100_performance.sql), posterior a la instalación consolidada. Añade `pg_trgm`, índices de búsqueda y relaciones inversas, la RPC `search_recipes_filtered`, `get_collection_counts`, `get_collection_recipes` y `recipe_photos.thumbnail_storage_path`. Conserva las transacciones y las políticas de publicación, evita reescribir relaciones sin cambios y compara `status` para invalidar contadores. Debe aplicarse antes de desplegar el frontend actualizado; no se ha aplicado al servidor desde esta revisión. Consulta [OPTIMIZACION.md](OPTIMIZACION.md) para el comportamiento y las pruebas actuales.
+
 ## Objetivo
 
 Este documento define una propuesta para persistir la aplicación de recetas usando **Supabase Database (PostgreSQL)**. El modelo cubre el MVP actual y deja preparada la estructura para fotografías, exportación y cálculo nutricional.

@@ -36,6 +36,17 @@ function renderPreview(html, recipe, config, id) {
 function createHandler({ loadResources, fetchRecipe = fetch }) {
   return async function handler(request, response) {
     const { html, config } = await loadResources();
+    // Browsers need the SPA immediately. Only link readers need server metadata;
+    // keeping both variants private also prevents stale unpublished previews.
+    response.setHeader('Vary', 'User-Agent');
+    const agent = request.headers?.['user-agent'] ?? '';
+    if (!/bot|crawler|spider|facebookexternalhit|whatsapp|telegram|slack|discord|linkedin|twitter|pinterest|skypeuripreview|embedly|iframely/i.test(agent)) {
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.setHeader('Cache-Control', 'no-store');
+      response.statusCode = 200;
+      response.end(html);
+      return;
+    }
     const id = request.query?.id ?? new URL(request.url, config.publicSiteUrl).searchParams.get('id');
     let body = html;
     let cache = 'no-store';

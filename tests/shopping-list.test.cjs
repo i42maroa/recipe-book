@@ -20,12 +20,42 @@ function setup() {
   const nativeGet = storage.getItem, nativeSet = storage.setItem;
   storage.getItem = key => { if (state.readError) throw state.readError; return nativeGet(key); };
   storage.setItem = (key, value) => { if (state.saveError) throw state.saveError; nativeSet(key, value); try { state.saved = { items: JSON.parse(value) }; } catch { state.saved = null; } };
+  const listeners=new Set();
+  const view={localStorage:storage,addEventListener:(name,run)=>{if(name==='storage')listeners.add(run);},removeEventListener:(name,run)=>listeners.delete(run)};
   const { ShoppingListService } = loadService('src/app/services/shopping-list.service.ts', {
-    DOCUMENT: { defaultView: { localStorage: storage } }, AuthService: { user: () => state.owner ? { id: state.owner } : null },
+    DOCUMENT: { defaultView: view }, AuthService: { user: () => state.owner ? { id: state.owner } : null },
+    DestroyRef: { onDestroy() {} },
   }, {}, { '../utils/shopping-list.utils': utils, '../utils/shopping-quantities.utils': quantities,
     '../../environments/environment': { environment: { supabaseUrl: 'https://test-db' } } });
-  return { storage, state, service: new ShoppingListService() };
+  return { storage, state, view, service: new ShoppingListService(), createTab:()=>new ShoppingListService(),
+    dispatchStorage:event=>listeners.forEach(run=>run(event)) };
 }
+
+test('clean tabs receive shopping changes and stale drafts cannot overwrite another tab',async()=>{
+  const {service,createTab,storage,dispatchStorage}=setup(), second=createTab();
+  await service.load(); await second.load();
+  service.add([tomato]);
+  const key=storage.key(0);
+  dispatchStorage({key,storageArea:storage});
+  assert.equal(second.items()[0].id,tomato.id);
+  const stale=createTab(); await stale.load();
+  service.add([rice]);
+  stale.remove(tomato.id);
+  assert.equal(stale.conflict(),true); assert.equal(stale.dirty(),true);
+  assert.match(stale.saveError(),/otra pestaña/);
+  assert.deepEqual(JSON.parse(storage.getItem(key)).map(item=>item.id),[tomato.id,rice.id]);
+  assert.equal(await stale.save(),false);
+  await stale.load(true); assert.equal(stale.conflict(),false); assert.equal(stale.items().length,2);
+});
+
+test('a queued Web Lock save cannot write into an account selected while waiting',async()=>{
+  const {service,state,view,storage}=setup(); await service.load();
+  let release;
+  view.navigator={locks:{request:(_key,write)=>new Promise(resolve=>{release=()=>resolve(write());})}};
+  service.add([tomato]); assert.equal(service.saving(),true);
+  state.owner='owner-b'; await service.load(); release(); await Promise.resolve();
+  assert.equal(storage.length,0); assert.equal(service.items().length,0);
+});
 
 test('liquids and nuts validate, display readable labels and persist in shopping lists', async () => {
   const items = [{ ...tomato, name: 'Agua', category: 'Liquidos' }, { ...rice, name: 'Almendras', category: 'FrutosSecos' }];

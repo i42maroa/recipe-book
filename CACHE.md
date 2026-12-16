@@ -14,7 +14,7 @@ El tiempo se expresa en milisegundos. Cero elimina la entrada. Leer no prolonga 
 
 ## Sesión de Supabase
 
-La limpieza se ejecuta al iniciar y al guardar. Se descartan datos caducados o corruptos y se limita la caché de datos a **80 entradas y aproximadamente 2 MiB** de texto serializado, eliminando primero los más antiguos. También se limita la memoria de respaldo cuando el almacenamiento está bloqueado. Ante un error de cuota se liberan datos propios y se reintenta el guardado.
+La limpieza se ejecuta al iniciar y una vez por guardado de datos. Se reutilizan los metadatos de entradas sin cambios, evitando deserializar toda la caché en cada escritura. Los cambios de otra pestaña se detectan comparando el texto almacenado; las renovaciones normales de sesión no recorren los datos. Se descartan datos caducados o corruptos y se limita la caché de datos a **80 entradas y aproximadamente 2 MiB**, eliminando primero los más antiguos. Ante un error de cuota se liberan datos propios y se reintenta el guardado.
 
 `clearData()` solo elimina datos propios: conserva las entradas de sesión identificadas por el adaptador de Supabase, las claves antiguas `sb-…` y el almacenamiento ajeno a la aplicación. La sesión conserva su propio plazo. La colección de detalles completos en memoria tiene un máximo de 40 recetas; los resultados resumidos del listado no se guardan como detalles.
 
@@ -36,4 +36,8 @@ Prueba en el móvil: iniciar sesión, apagar la pantalla, volver a la pestaña, 
 
 Ejecuta `npm run test:session`, `npm run lint` y `npm run build`. No hacen falta queries SQL nuevas.
 
-El estado del listado de recetas se reutiliza durante cinco minutos desde la última descarga completa. Navegar de ida y vuelta no prolonga ese plazo. Al vencer se actualiza toda la ventana cargada, conservando los filtros, para renovar los enlaces firmados de las fotos antes de su caducidad de quince minutos.
+El estado del listado se reutiliza durante cinco minutos desde la última descarga completa. El total exacto se conserva para los lotes siguientes de la misma búsqueda, con clave por filtros y audiencia, plazo de cinco minutos e invalidación por cambios. La caché de totales está limitada a 30 búsquedas.
+
+Las URLs firmadas se reutilizan solo en memoria, por ruta, cuenta y permisos; las peticiones idénticas se comparten y se conservan hasta 500 rutas. Se renuevan a los nueve minutos, dejando seis minutos de vigencia para cubrir los cinco minutos de una ventana del listado y un minuto de margen. Las fotos nuevas JPEG/PNG pueden tener miniatura local de 640 píxeles para tarjetas y original optimizado de hasta 1600 para el detalle. Las fotos existentes y los formatos animados conservan su archivo original.
+
+La compra sigue siendo local por cuenta. Las pestañas sin borrador incorporan eventos de almacenamiento. Antes de guardar se compara el documento actual con la última lectura y se utiliza Web Locks cuando está disponible. Si otra pestaña ha escrito, se conserva el borrador y se bloquea su sobrescritura; el usuario puede descartarlo expresamente y cargar los cambios. En navegadores sin Web Locks la comprobación detecta escrituras anteriores, pero no ofrece exclusión mutua entre escrituras estrictamente simultáneas.

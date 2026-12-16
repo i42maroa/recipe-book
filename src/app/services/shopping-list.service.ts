@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { environment } from '../../environments/environment';
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import type { Ingredient, RecipeIngredientAmount } from '../models/recipe.model';
 import type { RecipeShoppingIngredient, ShoppingItem } from '../models/shopping-list.model';
 import { addManualShoppingItems, addRecipeShoppingItems, shoppingFingerprint, validShoppingItems } from '../utils/shopping-list.utils';
@@ -11,6 +11,8 @@ import { combineShoppingAmounts, shoppingDefaultQuantity } from '../utils/shoppi
 export class ShoppingListService {
   private readonly auth = inject(AuthService);
   private readonly document = inject(DOCUMENT);
+  private readonly destroy = inject(DestroyRef);
+  private savedRaw: string | null = null;
   private owner: string | undefined;
   private savedFingerprint = signal(shoppingFingerprint([]));
   private readonly draft = signal<ShoppingItem[]>([]);
@@ -20,15 +22,28 @@ export class ShoppingListService {
   readonly ready = signal(false);
   readonly error = signal('');
   readonly saveError = signal('');
+  readonly conflict = signal(false);
   readonly dirty = computed(() => shoppingFingerprint(this.items()) !== this.savedFingerprint());
   constructor() {
     effect(() => { this.syncOwner(); });
+    const view = this.document.defaultView;
+    const changed = (event: StorageEvent): void => {
+      if (!this.syncOwner() || !this.ready() || (event.key !== null && event.key !== this.storageKey())) return;
+      if (event.storageArea && event.storageArea !== view?.localStorage) return;
+      if (this.dirty() || this.saving()) {
+        this.conflict.set(true);
+        this.saveError.set('La lista ha cambiado en otra pestaña. Tu borrador se conserva; carga los cambios antes de volver a guardar.');
+      } else void this.load(true);
+    };
+    view?.addEventListener?.('storage', changed);
+    this.destroy?.onDestroy(() => view?.removeEventListener?.('storage', changed));
   }
 
   private syncOwner(): string | undefined {
     const owner = this.auth.user()?.id;
     if (owner !== this.owner) {
       this.owner = owner;
+      this.savedRaw = null; this.conflict.set(false);
       this.draft.set([]); this.savedFingerprint.set(shoppingFingerprint([]));
       this.ready.set(false); this.loading.set(false); this.saving.set(false); this.error.set(''); this.saveError.set('');
     }
@@ -48,6 +63,7 @@ export class ShoppingListService {
       const items: unknown = raw === null ? [] : JSON.parse(raw);
       if (!validShoppingItems(items)) throw new Error('La lista local no es válida.');
       this.draft.set(structuredClone(items)); this.savedFingerprint.set(shoppingFingerprint(items));
+      this.savedRaw = raw; this.conflict.set(false);
       this.ready.set(true); this.saveError.set('');
     } catch { this.error.set('No se pudo leer la lista de este navegador. Revisa los permisos de almacenamiento.'); }
     finally { this.loading.set(false); }
@@ -120,14 +136,28 @@ export class ShoppingListService {
   async save(): Promise<boolean> {
     if (!this.editable() || !this.dirty()) return false;
     this.saving.set(true); this.saveError.set('');
+    const owner = this.owner;
     try {
-      const storage = this.document.defaultView?.localStorage;
-      if (!storage) throw new Error('Almacenamiento no disponible.');
-      const items = structuredClone(this.items());
-      storage.setItem(this.storageKey(), JSON.stringify(items));
-      this.savedFingerprint.set(shoppingFingerprint(items)); return true;
+      const locks = this.document.defaultView?.navigator?.locks;
+      const write = (): boolean => this.auth.user()?.id === owner && this.owner === owner ? this.writeSnapshot() : false;
+      return locks ? await locks.request(this.storageKey(), write) : write();
     } catch {
       this.saveError.set('No se pudo guardar en este navegador. Se conserva el borrador para reintentar.'); return false;
-    } finally { this.saving.set(false); }
+    } finally { if (this.owner === owner) this.saving.set(false); }
+  }
+
+  private writeSnapshot(): boolean {
+    const storage = this.document.defaultView?.localStorage;
+    if (!storage) throw new Error('Almacenamiento no disponible.');
+    if (storage.getItem(this.storageKey()) !== this.savedRaw) {
+      this.conflict.set(true);
+      this.saveError.set('La lista ha cambiado en otra pestaña. Tu borrador se conserva; carga los cambios antes de volver a guardar.');
+      return false;
+    }
+    const items = structuredClone(this.items());
+    const raw = JSON.stringify(items);
+    storage.setItem(this.storageKey(), raw);
+    this.savedRaw = raw; this.conflict.set(false);
+    this.savedFingerprint.set(shoppingFingerprint(items)); return true;
   }
 }
