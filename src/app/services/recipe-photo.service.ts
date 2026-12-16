@@ -18,19 +18,64 @@ export class RecipePhotoService {
   private readonly auth = inject(AuthService);
   private readonly notifications = inject(NotificationService);
   private cleanupRequest: Promise<boolean> | undefined;
+  private readonly urlCache = new Map<string, { url: string; expires: number }>();
+  private readonly urlRequests = new Map<string, Promise<Map<string, string>>>();
+  private urlAudience = '';
   constructor(private readonly supabase: SupabaseService) {}
 
   async signedUrls(paths: string[]): Promise<Map<string, string>> {
+    const audience = this.audience();
+    if (audience !== this.urlAudience) {
+      this.urlAudience = audience; this.urlCache.clear(); this.urlRequests.clear();
+    }
     const result = new Map<string, string>();
-    const unique = [...new Set(paths)];
-    for (let offset = 0; offset < unique.length; offset += 100) {
-      const { data, error } = await this.supabase.requireClient().storage.from(BUCKET).createSignedUrls(unique.slice(offset, offset + 100), 900);
+    const missing: string[] = [];
+    for (const path of new Set(paths)) {
+      const cached = this.urlCache.get(path);
+      if (cached && cached.expires > Date.now()) result.set(path, cached.url);
+      else { this.urlCache.delete(path); missing.push(path); }
+    }
+    const key = audience + ':' + JSON.stringify(missing.sort());
+    if (missing.length) {
+      let request = this.urlRequests.get(key);
+      if (!request) {
+        request = this.fetchSignedUrls(missing, audience).finally(() => { if (this.urlRequests.get(key) === request) this.urlRequests.delete(key); });
+        this.urlRequests.set(key, request);
+      }
+      for (const [path, url] of await request) result.set(path, url);
+    }
+    if (audience !== this.audience()) throw new Error('La sesión ha cambiado.');
+    return result;
+  }
+
+  private audience(): string { return (this.auth.user?.()?.id ?? 'public') + ':' + (this.auth.canEdit?.() ?? false); }
+
+  /** Discard only the rejected token; a concurrent image may already have renewed it. */
+  async renewSignedUrl(path: string, rejectedUrl: string): Promise<string> {
+    if (this.urlCache.get(path)?.url === rejectedUrl) this.urlCache.delete(path);
+    const url = (await this.signedUrls([path])).get(path);
+    if (!url) throw new Error('No se pudo renovar la autorización de la foto.');
+    return url;
+  }
+
+  private async fetchSignedUrls(paths: string[], audience: string): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    for (let offset = 0; offset < paths.length; offset += 100) {
+      // A list can retain these URLs for five more minutes. Keep another minute
+      // of margin so a fresh list snapshot never outlives its Storage token.
+      const expires = Date.now() + 540_000;
+      const batch = paths.slice(offset, offset + 100);
+      const { data, error } = await this.supabase.requireClient().storage.from(BUCKET).createSignedUrls(batch, 900);
       if (error) throw error;
+      if (audience !== this.audience()) throw new Error('La sesión ha cambiado.');
       for (const photo of data ?? []) {
         if (photo.error || !photo.path || !photo.signedUrl) throw new Error('No se pudo autorizar la lectura de una foto.');
         result.set(photo.path, photo.signedUrl);
+        this.urlCache.set(photo.path, { url: photo.signedUrl, expires });
       }
+      if (batch.some(path => !result.has(path))) throw new Error('No se pudieron autorizar todas las fotos.');
     }
+    while (this.urlCache.size > 500) this.urlCache.delete(this.urlCache.keys().next().value!);
     return result;
   }
 
@@ -48,7 +93,7 @@ export class RecipePhotoService {
     await this.auth.requireEditor();
     const client = this.supabase.requireClient();
     const { data: currentRows, error: readError } = await client
-      .from('recipe_photos').select('id,storage_path,position,alt_text').eq('recipe_id', recipeId).order('position');
+      .from('recipe_photos').select('id,storage_path,thumbnail_storage_path,position,alt_text').eq('recipe_id', recipeId).order('position');
     if (readError) throw readError;
     const current = currentRows ?? [];
     const unchanged = current.length === retainedPhotos.length && current.every((row, index) => {
@@ -59,7 +104,7 @@ export class RecipePhotoService {
     const newlyUploaded: string[] = [];
     let metadataSubmitted = false;
     try {
-      const addedRows: { recipe_id: string; storage_path: string; position: number; alt_text: string }[] = [];
+      const addedRows: { recipe_id: string; storage_path: string; thumbnail_storage_path: string | null; position: number; alt_text: string }[] = [];
       for (const [index, original] of files.entries()) {
         const { optimizePhoto } = await import('../utils/photo-upload.utils');
         const file = await optimizePhoto(original);
@@ -68,13 +113,23 @@ export class RecipePhotoService {
         const { error } = await client.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: '31536000', upsert: false });
         if (error) throw error;
         newlyUploaded.push(path);
-        addedRows.push({ recipe_id: recipeId, storage_path: path, position: retainedPhotos.length + index + 1, alt_text: `Foto de ${recipeName}` });
+        const thumbnail = await optimizePhoto(original, 640);
+        let thumbnailPath: string | null = null;
+        if (thumbnail !== original && thumbnail.type === 'image/webp') {
+          thumbnailPath = path + '.thumb.webp';
+          const uploaded = await client.storage.from(BUCKET).upload(thumbnailPath, thumbnail, { contentType: thumbnail.type, cacheControl: '31536000', upsert: false });
+          if (uploaded.error) throw uploaded.error;
+          newlyUploaded.push(thumbnailPath);
+        }
+        addedRows.push({ recipe_id: recipeId, storage_path: path, thumbnail_storage_path: thumbnailPath,
+          position: retainedPhotos.length + index + 1, alt_text: `Foto de ${recipeName}` });
       }
 
       const retainedRows = retainedPhotos.map((photo, index) => ({
         id: photo.id,
         recipe_id: recipeId,
         storage_path: photo.storagePath,
+        thumbnail_storage_path: current.find(row => row.id === photo.id)?.thumbnail_storage_path ?? null,
         position: index + 1,
         alt_text: photo.altText,
       }));
@@ -114,9 +169,14 @@ export class RecipePhotoService {
     if (error) throw error;
     const paths = (data ?? []).slice(0, 100).map((row: { storage_path: string }) => row.storage_path);
     if (!paths.length) return true;
-    const { data: referenced, error: referenceError } = await client.from('recipe_photos').select('storage_path').in('storage_path', paths);
-    if (referenceError) throw referenceError;
-    const protectedPaths = new Set((referenced ?? []).map((row: { storage_path: string }) => row.storage_path));
+    const [originals, thumbnails] = await Promise.all([
+      client.from('recipe_photos').select('storage_path').in('storage_path', paths),
+      client.from('recipe_photos').select('thumbnail_storage_path').in('thumbnail_storage_path', paths),
+    ]);
+    if (originals.error) throw originals.error;
+    if (thumbnails.error) throw thumbnails.error;
+    const protectedPaths = new Set<string>([...(originals.data ?? []).map(row => row.storage_path),
+      ...(thumbnails.data ?? []).map(row => row.thumbnail_storage_path)]);
     const unused = paths.filter((path: string) => !protectedPaths.has(path));
     if (unused.length) {
       const { error: removeError } = await client.storage.from(BUCKET).remove(unused);

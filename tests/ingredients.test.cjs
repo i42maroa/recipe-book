@@ -31,6 +31,7 @@ function setup(size = 7) {
       order(field) { call.orders.push(field); return this; },
       range(offset, end) { call.offset = offset; call.end = end; return this; },
       eq(field, id) { assert.equal(field, 'id'); call.id = id; return this; },
+      in(field, ids) { assert.equal(field,'id'); call.ids=ids; return this; },
       delete() { call.deletion = true; return this; },
       returns() { return this; },
       maybeSingle() { return run(true); },
@@ -39,7 +40,7 @@ function setup(size = 7) {
     async function run(detail) {
       state.calls.push(call);
       if (call.deletion) { state.rows = state.rows.filter(row => row.id !== call.id); return { error: null }; }
-      const snapshot = structuredClone(state.rows);
+      const snapshot = structuredClone(state.rows.filter(row=>!call.ids||call.ids.includes(row.id)));
       if (detail && state.holdDetail) { const held = state.holdDetail; state.holdDetail = null; await held; }
       if (!detail && state.hold) { const held = state.hold; state.hold = null; await held; }
       if (detail) return state.failDetail ? { error: Error('Detail failed') } : { data: snapshot.find(row => row.id === call.id) ?? null, error: null };
@@ -62,6 +63,18 @@ test('construction and index subscriptions do not trigger ingredient requests', 
   assert.equal(state.calls.length, 0);
   assert.equal(service.loaded(), false);
   subscription.unsubscribe();
+});
+
+test('opening one ingredient loads its detail and components without downloading the catalog', async () => {
+  const {service,state}=setup(1005);
+  const ingredient=await service.ensureDetails('ingredient-0000');
+  assert.equal(ingredient.name,'Ingrediente 0');
+  assert.equal(service.getById('ingredient-0001').name,'Ingrediente 1');
+  assert.equal(service.getById('ingredient-1004'),undefined); assert.equal(service.loaded(),false);
+  assert.equal(state.calls.length,2);
+  assert.deepEqual(Array.from(state.calls[1].ids),['ingredient-0001']);
+  await Promise.all([service.ensureByIds(['ingredient-0001']),service.ensureDetails('ingredient-0000')]);
+  assert.equal(state.calls.length,2);
 });
 
 test('catalog paging loads every ingredient despite a smaller API response cap', async () => {

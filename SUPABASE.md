@@ -1,6 +1,6 @@
 # Configurar Supabase
 
-Para instalar o actualizar, comienza por [las cuatro migraciones activas](#1-aplicar-las-migraciones). El esquema consolidado ya incluye las funcionalidades descritas a continuación.
+Para instalar o actualizar, comienza por [las cinco migraciones activas](#1-aplicar-las-migraciones). La migración de rendimiento del 16 de diciembre debe aplicarse antes de desplegar el frontend actualizado.
 
 ## Herramientas necesarias de las recetas
 
@@ -18,10 +18,12 @@ Consulta [Perfiles, permisos y publicación](PROFILES.md) para el comportamiento
 
 ## 1. Aplicar las migraciones
 
-Hay cuatro migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
+Hay cinco migraciones activas. La guía completa está en [supabase/README.md](supabase/README.md).
+
+Después de las revisiones anteriores aplica [20261216000100_performance.sql](supabase/migrations/20261216000100_performance.sql): instala `pg_trgm`, índices, RPCs filtradas y de colección, guardados diferenciales y miniaturas privadas. Es necesaria antes de desplegar el frontend. Está probada localmente y pendiente de aplicación remota. Conserva recetas y fotos existentes, sin convertirlas ni descargar archivos de usuarios.
 
 - **Esta base existente, actualizada hasta la 005:** ejecuta [20261211010100_logic_fixes.sql](supabase/migrations/20261211010100_logic_fixes.sql) si falta y después [20261211010200_legacy_recipe_annotations.sql](supabase/migrations/20261211010200_legacy_recipe_annotations.sql). La 102 importa las notas como aportaciones de @marinerito y no repite notas ya migradas. Después ejecuta [20261214000100_remove_planning.sql](supabase/migrations/20261214000100_remove_planning.sql) para retirar las comidas y los planes antiguos.
-- **Proyecto vacío:** ejecuta [20261211010000_baseline.sql](supabase/migrations/20261211010000_baseline.sql) y después las migraciones 101, 102 y `20261214000100_remove_planning.sql` en orden. La instalación completa ya contiene las definiciones actuales; la importación no requiere que exista @marinerito mientras no haya notas antiguas pendientes.
+- **Proyecto vacío:** ejecuta [20261211010000_baseline.sql](supabase/migrations/20261211010000_baseline.sql) y después las migraciones 101, 102, `20261214000100_remove_planning.sql` y `20261216000100_performance.sql` en orden. La importación no requiere que exista @marinerito mientras no haya notas antiguas pendientes.
 - **Proyecto antiguo incompleto:** aplica únicamente los archivos históricos pendientes antes de la actualización vigente.
 
 No ejecutes la instalación completa sobre tablas existentes. Las seis migraciones anteriores se conservan sin cambios en [el archivo del 11 de diciembre](supabase/history/20261211/README.md). La consolidación no modifica el esquema ni el historial remoto. Esta revisión no ha ejecutado la nueva actualización en Supabase.

@@ -1,5 +1,5 @@
 @if (details$ | async; as details) {
-@if (details.validId && (ingredientService.loading.isLoading('ingredients') || (!ingredientService.loaded() && !ingredientService.error()))) {
+@if (details.validId && (ingredientService.loading.isLoading('ingredients') || !ingredientReady())) {
   <p class="loading-status" role="status">Cargando ingrediente…</p>
   <article class="ingredient-detail-page" aria-busy="true">
     <section class="ingredient-detail-card"><app-skeleton class="avatar-skeleton" variant="avatar" /><h1 class="name-skeleton" aria-hidden="true"><app-skeleton variant="title" /></h1><app-skeleton class="category-skeleton" /></section>

@@ -28,6 +28,7 @@ export class IngredientService {
   private catalogRequest: Promise<void> | undefined;
   private readonly catalogWrites = new Map<string, Ingredient>();
   private readonly detailRequests = new Map<string, { revision: number; promise: Promise<Ingredient | null> }>();
+  private readonly subsetRequests = new Map<string, Promise<void>>();
   constructor(private readonly supabase: SupabaseService, private readonly notifications: NotificationService) {}
 
   ensureLoaded(): Promise<void> {
@@ -79,13 +80,15 @@ export class IngredientService {
   }
 
   async ensureDetails(id: string): Promise<Ingredient | null> {
-    await this.ensureLoaded();
     const cached = this.getById(id);
-    if (cached?.derivedFromIds !== undefined && cached.annotations !== undefined) return cached;
+    if (cached?.derivedFromIds !== undefined && cached.annotations !== undefined) {
+      this.error.set(false); await this.ensureByIds(cached.derivedFromIds); return cached;
+    }
     const revision = this.revision;
     const existing = this.detailRequests.get(id);
     if (existing?.revision === revision) return existing.promise;
     const promise = this.loading.run(async () => {
+      this.error.set(false);
       const { data, error } = await this.supabase.requireClient().from('ingredients')
         .select(DETAIL_SELECT).eq('id', id).returns<IngredientRow[]>().maybeSingle();
       if (revision !== this.revision) return this.ensureDetails(id);
@@ -98,11 +101,46 @@ export class IngredientService {
       } : null;
       const others = this.indexSubject.value.ingredients.filter(item => item.id !== id);
       this.publish(ingredient ? [...others, ingredient] : others);
+      if (ingredient) await this.ensureByIds(ingredient.derivedFromIds ?? []);
       return ingredient;
     }, 'ingredients');
     this.detailRequests.set(id, { revision, promise });
     try { return await promise; }
     finally { if (this.detailRequests.get(id)?.promise === promise) this.detailRequests.delete(id); }
+  }
+
+  /** Details resolve only their referenced ingredients; pickers load the catalog. */
+  async ensureByIds(ids: string[]): Promise<void> {
+    const needed = [...new Set(ids)].filter(id => !this.getById(id)).sort();
+    if (!needed.length) return;
+    const key = this.revision + ':' + JSON.stringify(needed), existing = this.subsetRequests.get(key);
+    if (existing) return existing;
+    const revision = this.revision;
+    const request = this.loading.run(async () => {
+      const ingredients: Ingredient[] = [];
+      for (let start = 0; start < needed.length; start += 100) {
+        const batch = needed.slice(start, start + 100);
+        let offset = 0, total = batch.length;
+        do {
+          const { data, error, count } = await this.supabase.requireClient().from('ingredients')
+            .select(CATALOG_SELECT, offset === 0 ? { count: 'exact' } : undefined).in('id', batch)
+            .order('id').range(offset, offset + 99).returns<CatalogRow[]>();
+          if (error) throw error;
+          if (offset === 0 && typeof count === 'number') total = count;
+          const rows = data ?? [];
+          ingredients.push(...rows.map(row => ({ id: row.id, name: row.name, category: row.category, ...mapMeasures(row) })));
+          offset += rows.length;
+          if (!rows.length) break;
+        } while (offset < total);
+      }
+      if (revision !== this.revision) return this.ensureByIds(ids);
+      const merged = new Map(this.indexSubject.value.ingredients.map(item => [item.id, item]));
+      for (const ingredient of ingredients) if (!merged.has(ingredient.id)) merged.set(ingredient.id, ingredient);
+      this.publish([...merged.values()]);
+    }, 'ingredients').catch(error => { this.error.set(true); throw error; })
+      .finally(() => { if (this.subsetRequests.get(key) === request) this.subsetRequests.delete(key); });
+    this.subsetRequests.set(key, request);
+    return request;
   }
 
   private publish(ingredients: Ingredient[]): void {

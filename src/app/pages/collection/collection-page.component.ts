@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { RecipeCardComponent } from '../../components/recipe-card/recipe-card.component';
@@ -15,8 +15,7 @@ import { RECIPE_SORT_OPTIONS } from '../../components/shared/filters/recipe-filt
 @Component({
   selector: 'app-collection-page', standalone: true,
   imports: [RouterLink, FormsModule, RecipeCardComponent, IconComponent, SkeletonComponent, SelectFilterComponent],
-  templateUrl: './collection-page.component.html',
-  styleUrl: './collection-page.component.css',
+  templateUrl: './collection-page.component.html', styleUrl: './collection-page.component.css',
 })
 export class CollectionPageComponent {
   readonly community = inject(CommunityService);
@@ -36,37 +35,26 @@ export class CollectionPageComponent {
   private owner: string | null | undefined;
   private revision = 0;
   private request: AbortController | undefined;
+  private nextOffset = 0;
   private waitingForWrite = false;
-  private readonly cards = signal<Record<string, RecipeCard>>({});
+  readonly counts = signal({ favorites: 0, pending: 0 });
+  readonly entries = signal<RecipeCard[]>([]);
+  readonly total = signal(0);
   readonly loading = signal(false);
   readonly ready = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly sort = signal('recent');
   readonly sortOptions = RECIPE_SORT_OPTIONS;
-  readonly favoriteIds = computed(() => this.auth.user()?.id === this.owner && this.owner
-    ? this.community.preferences().filter(row => row.favorite).map(row => row.recipe_id) : []);
-  readonly pendingIds = computed(() => this.auth.user()?.id === this.owner && this.owner
-    ? this.community.preferences().filter(row => row.to_cook).map(row => row.recipe_id) : []);
-  readonly selectedIds = computed(() => this.list?.id === 'pending' ? this.pendingIds() : this.favoriteIds());
-  readonly entries = computed(() => this.selectedIds().flatMap(id => this.cards()[id] ? [this.cards()[id]] : [])
-    .sort((left, right) => {
-      let order: number;
-      switch (this.sort()) {
-        case 'name': order = left.name.localeCompare(right.name, 'es'); break;
-        case 'rating': order = (right.rating ?? -1) - (left.rating ?? -1); break;
-        case 'time': order = (left.minutes ?? Number.MAX_VALUE) - (right.minutes ?? Number.MAX_VALUE); break;
-        default: order = (Date.parse(right.createdAt ?? '') || 0) - (Date.parse(left.createdAt ?? '') || 0);
-      }
-      return order || left.id.localeCompare(right.id);
-    }));
 
   constructor() {
     effect(() => {
       const owner = this.auth.user()?.id ?? null;
       if (owner === this.owner) return;
-      this.owner = owner; this.revision++; this.request?.abort(); this.waitingForWrite = false;
-      this.cards.set({}); this.ready.set(false); this.loading.set(false); this.busy.set(false); this.error.set('');
+      this.owner = owner; this.revision++; this.request?.abort();
+      this.waitingForWrite = false;
+      this.entries.set([]); this.counts.set({ favorites: 0, pending: 0 }); this.total.set(0);
+      this.ready.set(false); this.loading.set(false); this.busy.set(false); this.error.set('');
       if (owner) untracked(() => { void this.load(); });
       else untracked(() => {
         this.login.open({ returnUrl: this.list ? '/collection/' + this.list.id : '/collection' });
@@ -75,31 +63,42 @@ export class CollectionPageComponent {
     });
     effect(() => {
       if (!this.community.busy() && this.waitingForWrite) {
-        this.waitingForWrite = false;
-        untracked(() => { void this.load(); });
+        this.waitingForWrite = false; untracked(() => { void this.load(); });
       }
     });
-    this.destroy.onDestroy(() => { this.revision++; this.waitingForWrite = false; this.request?.abort(); });
+    this.destroy.onDestroy(() => { this.revision++; this.request?.abort(); });
   }
 
-  async load(): Promise<void> {
+  setSort(sort: string): void {
+    if (this.sort() === sort || this.busy()) return;
+    this.sort.set(sort); void this.load();
+  }
+
+  async load(append = false): Promise<void> {
     const owner = this.auth.user()?.id;
-    if (!owner || this.busy()) return;
-    if (this.community.busy()) {
-      this.waitingForWrite = true; this.loading.set(true); this.ready.set(false); this.error.set('');
-      return;
-    }
+    if (!owner || this.busy() || (append && this.loading())) return;
+    if (this.community.busy()) { this.waitingForWrite = true; this.loading.set(true); return; }
     const revision = ++this.revision;
     this.request?.abort();
     const request = this.request = new AbortController();
-    this.loading.set(true); this.ready.set(false); this.error.set('');
+    this.loading.set(true); this.error.set('');
+    if (!append) this.ready.set(false);
     try {
-      await this.community.load(true);
-      if (!this.active(owner, revision)) return;
       if (this.list) {
-        const cards = await this.recipes.getCardsByIds(this.selectedIds(), request.signal);
+        const batch = await this.recipes.getCollectionBatch(this.list.id, this.sort(), append ? this.nextOffset : 0,
+          request.signal, append ? this.total() : undefined);
         if (!this.active(owner, revision)) return;
-        this.cards.set(Object.fromEntries(cards.map(card => [card.id, card])));
+        await this.community.loadPreferences(batch.items.map(card => card.id), true);
+        if (!this.active(owner, revision)) return;
+        const cards = new Map((append ? this.entries() : []).map(card => [card.id, card]));
+        batch.items.forEach(card => cards.set(card.id, card));
+        this.entries.set([...cards.values()]); this.total.set(batch.total);
+        this.nextOffset = batch.offset + batch.items.length;
+        if (!batch.items.length) this.total.set(Math.min(batch.total, this.nextOffset));
+      } else {
+        const counts = await this.community.collectionCounts(request.signal);
+        if (!this.active(owner, revision)) return;
+        this.counts.set(counts);
       }
       this.ready.set(true);
     } catch (error) {
@@ -107,26 +106,27 @@ export class CollectionPageComponent {
     } finally { if (this.active(owner, revision)) this.loading.set(false); }
   }
 
-  async removeFavorite(id: string): Promise<void> {
-    await this.removePreference(id, 'favorite');
-  }
-
-  async removePending(id: string): Promise<void> {
-    await this.removePreference(id, 'to_cook');
-  }
+  hasMore(): boolean { return this.nextOffset < this.total(); }
+  loadMore(): void { if (this.hasMore()) void this.load(true); }
+  async removeFavorite(id: string): Promise<void> { await this.removePreference(id, 'favorite'); }
+  async removePending(id: string): Promise<void> { await this.removePreference(id, 'to_cook'); }
 
   private async removePreference(id: string, field: 'favorite' | 'to_cook'): Promise<void> {
     const owner = this.auth.user()?.id, revision = this.revision;
-    const ids = field === 'favorite' ? this.favoriteIds() : this.pendingIds();
-    if (!owner || this.loading() || !this.ready() || this.busy() || this.community.busy() || !ids.includes(id)) return;
+    const card = this.entries().find(card => card.id === id);
+    if (!owner || !card || this.loading() || !this.ready() || this.busy() || this.community.busy()) return;
     this.busy.set(true); this.error.set('');
-    try { await this.community.setPreference(id, { [field]: false }, this.cards()[id]?.name); }
-    catch (error) { if (this.active(owner, revision)) this.error.set((error as { message?: string })?.message || 'No se pudo quitar la receta de la lista.'); }
-    finally { if (this.active(owner, revision)) this.busy.set(false); }
+    try {
+      await this.community.setPreference(id, { [field]: false }, card.name);
+      if (!this.active(owner, revision)) return;
+      this.entries.update(cards => cards.filter(card => card.id !== id));
+      this.nextOffset = Math.max(0, this.nextOffset - 1); this.total.update(total => Math.max(0, total - 1));
+    } catch (error) {
+      if (this.active(owner, revision)) this.error.set((error as { message?: string })?.message || 'No se pudo quitar la receta de la lista.');
+    } finally { if (this.active(owner, revision)) this.busy.set(false); }
   }
 
   show(recipe: RecipeCard): void { void this.router.navigate(['/recipes', recipe.id]); }
-
   private active(owner: string, revision: number): boolean {
     return !this.destroy.destroyed && owner === this.auth.user()?.id && owner === this.owner && revision === this.revision;
   }

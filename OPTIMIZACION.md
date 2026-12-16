@@ -1,5 +1,33 @@
 # Optimización de carga y llamadas
 
+## Correcciones tras la revisión funcional del 16 de diciembre
+
+Las colecciones mantienen «Cargar más recetas» cuando se eliminan todas las tarjetas cargadas y todavía quedan recetas en el servidor. Solo se muestra el estado vacío cuando no queda ninguna página disponible. Se conserva el desplazamiento del servidor ajustado por cada eliminación, tanto en Favoritos como en Pendientes.
+
+Las imágenes de tarjetas, detalle y visor incorporan `RecipePhotoDirective`. Ante un error de carga renuevan su URL firmada y reintentan una sola vez por foto mostrada. La renovación evita reutilizar el token rechazado aunque la caché aún lo considere vigente; errores simultáneos de la misma ruta comparten la petición y reutilizan una renovación ya completada. Las miniaturas renuevan su propia ruta. Un cambio de foto o la destrucción del elemento descarta la respuesta anterior; una ruta ausente, un acceso denegado o una firma idéntica no provocan un bucle.
+
+Son cambios del frontend y no requieren una migración nueva. Las regresiones están cubiertas por `tests/collection.test.cjs`, `tests/photo-cache.test.cjs` y `tests/recipe-photo-recovery.test.cjs`. Después de `npm run build`, `npm run test:browser:recovery` ejecuta las reproducciones en Chrome con datos locales interceptados: paginación, recuperación de errores, última página visible eliminada, ingredientes por necesidad y foto caducada. No modifica datos reales ni necesita conexión con Supabase; admite `CHROME_PATH` para indicar el ejecutable de Chrome/Chromium.
+
+## Revisión del 16 de diciembre de 2026
+
+Aplicar [20261216000100_performance.sql](supabase/migrations/20261216000100_performance.sql) después de las migraciones anteriores y antes de desplegar Angular y el MCP. La instalación consolidada del día 11 sigue siendo la base; esta optimización es incremental. Se ha validado localmente, sin modificar Supabase remoto.
+
+- `save_recipe_optimized` compara el estado editorial antes y después bajo bloqueo: cambiar solo el nombre no consulta contadores; crear o cambiar entre `draft`, `testing` y `published` sí. La publicación posterior a las fotos invalida también las estadísticas, aunque el guardado previo conserve `testing`.
+- `search_recipes_filtered` recibe nombre, estado, categoría, dificultad y tiempo. Filtra antes de agrupar y une búsquedas indexadas de ingredientes y alternativas con `UNION`, conservando una coincidencia por ingrediente original. La RPC anterior conserva su firma para clientes existentes. Los nuevos frontend y MCP usan la función filtrada.
+- Los índices incluyen nombres mediante `pg_trgm`, ordenaciones por estado, tipos de plato y las relaciones inversas de componentes y cocinas. Los patrones de dos caracteres siguen siendo válidos; no se garantiza que aprovechen trigramas. Los lotes posteriores de una búsqueda reutilizan su total exacto durante cinco minutos y se invalidan por cambios.
+- Mi colección cuenta favoritos y pendientes con una agregación. Sus listas solicitan páginas de 20 recetas ordenadas en SQL. Las preferencias se consultan por los IDs visibles, se comparten lecturas iguales y se reutilizan durante un minuto, con separación por cuenta. Las respuestas anteriores a una escritura no restauran sus valores viejos.
+- Los detalles de ingredientes y recetas cargan solo los ingredientes referenciados. Los selectores y el catálogo mantienen su carga completa independiente; una colección parcial no se marca como catálogo completo.
+- Los guardados conservan ingredientes, alternativas, pasos, cocinas y componentes que no han cambiado, dentro de la misma transacción y con las validaciones anteriores. No se borran y recrean relaciones al modificar solo el nombre.
+- Las nuevas fotos JPEG/PNG pueden generar una miniatura WebP de 640 píxeles además del original optimizado. Las tarjetas firman la miniatura y el detalle firma el original. Ambos archivos tienen las mismas reglas de publicación y se encolan para borrado juntos; las fotos existentes y formatos animados siguen funcionando con el original. No se necesita un plan de transformación de imágenes de Storage.
+- Las URLs firmadas se reutilizan en memoria por ruta, cuenta y permisos, con máximo de 500 rutas. Se renuevan a los nueve minutos para dejar margen a los cinco minutos de una ventana del listado. Los navegadores reciben el HTML de la SPA sin consultas previas de preview; solo lectores de enlaces y rastreadores generan metadatos. Se conserva `no-store` para evitar previews compartidas tras despublicar.
+- La caché persistente realiza una limpieza por escritura de datos y reutiliza metadatos ya deserializados. La compra local escucha cambios entre pestañas, utiliza Web Locks cuando está disponible y conserva el borrador si detecta una escritura ajena. Sin Web Locks, la comparación previa no sustituye a una exclusión mutua entre escrituras estrictamente simultáneas.
+
+Validación: `npm test`, `npm run lint`, `npm run build` y `npm run benchmark:performance` con una versión de Node compatible con Angular 22 (se utiliza Node 24). Las pruebas SQL nuevas usan PGlite y la extensión `pg_trgm`; no simulan las funciones ni las políticas.
+
+Medición local de referencia: 5000 recetas, 30000 relaciones de ingredientes y 90000 alternativas. La búsqueda de un ingrediente combinada con categoría, con `EXPLAIN (ANALYZE, BUFFERS)`, dio medianas de cinco ejecuciones calientes de 20,305 ms para la RPC anterior y 2,710 ms para la nueva. Se comprueba que ambas devuelven los mismos IDs y orden. Es una medición sintética en PostgreSQL embebido, sin la latencia HTTP ni la identidad RLS de producción; no es una promesa de tiempos del servidor. El comando de benchmark genera el plan en `.angular/performance-plan.json` y permite repetir la comparación.
+
+Las secciones siguientes documentan las revisiones anteriores; esta sección describe los cambios vigentes sobre ellas.
+
 ## Entrada de Recetas por categorías
 
 `/recipes` separa la búsqueda automática por nombre (dos caracteres, 300 ms) de la específica. Esta última agrupa categorías, dificultad mediante una llama con cuatro posiciones e ingredientes. Sus selecciones son pendientes y no consultan recetas hasta pulsar **Buscar**; se aplican juntas en una sola petición. Solo se precarga el catálogo de ingredientes para ofrecer sugerencias. El nombre utiliza `q`; la específica guarda `type`, `difficulty` e `ingredients`. Al enviar la específica se cancela cualquier debounce de nombre pendiente. Las búsquedas sin criterios nunca solicitan todas las recetas. Los aperitivos utilizan el tipo existente `Entrante`; no se requiere una migración.

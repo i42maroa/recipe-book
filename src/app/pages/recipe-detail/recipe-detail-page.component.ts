@@ -29,11 +29,12 @@ import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.com
 import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeIngredientDisplayGroups } from '../../utils/recipe-alternatives.utils';
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { RecipeShoppingDialogComponent } from '../../components/recipe-shopping-dialog/recipe-shopping-dialog.component';
+import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
@@ -91,7 +92,9 @@ export class RecipeDetailPageComponent {
 
       this.alternativesOpen.set(false);
       this.alternativeSelections.set({});
-      return isUuid(id) ? from(this.recipeService.loadRecipe(id)).pipe(
+      return isUuid(id) ? from(this.recipeService.loadRecipe(id).then(async recipe => {
+        if (recipe) await this.loadIngredients(recipe);
+      })).pipe(
         map(() => ({ id, loading: false, error: false })),
         catchError(() => of({ id, loading: false, error: true })),
         startWith({ id, loading: true, error: false }),
@@ -160,11 +163,21 @@ export class RecipeDetailPageComponent {
       const recipe = this.actionRecipe(id); if (recipe) void this.togglePreference(recipe, 'to_cook');
     });
     destroyRef.onDestroy(() => { this.actions.recipeId.set(null); this.actions.busy.set(false); this.actions.preferencesReady.set(false); this.actions.annotationReady.set(false); this.actions.hasAnnotation.set(false); });
-    void this.ingredientService.ensureLoaded().catch(() => undefined);
+  }
+
+  private async loadIngredients(recipe: Recipe): Promise<void> {
+    try {
+      await this.ingredientService.ensureByIds([...recipe.ingredientIds,
+        ...Object.values(recipe.ingredientAlternatives ?? {}).flatMap(options => options.map(option => option.ingredientId))]);
+    } catch { this.ingredientService.error.set(true); }
   }
 
   retry(): void { this.retries.next(); }
-  retryIngredients(): void { void this.ingredientService.refresh().catch(() => undefined); }
+  retryIngredients(): void {
+    const recipe = this.view()?.recipe;
+    this.ingredientService.error.set(false);
+    if (recipe) void this.loadIngredients(recipe);
+  }
 
   openShoppingDialog(recipe: Recipe): void {
     const view = this.view();
@@ -243,7 +256,7 @@ export class RecipeDetailPageComponent {
     if (!recipe || recipe.status !== 'published' || !owner) return;
     const revision = ++this.preferenceRevision;
     this.preferencesLoading.set(true); this.preferenceError.set('');
-    try { await this.community.load(); if (this.activeInteraction(owner, recipe.id, revision)) this.preferencesReady.set(true); }
+    try { await this.community.loadPreferences([recipe.id]); if (this.activeInteraction(owner, recipe.id, revision)) this.preferencesReady.set(true); }
     catch { if (this.activeInteraction(owner, recipe.id, revision)) this.preferenceError.set('No se pudieron cargar tus preferencias.'); }
     finally { if (this.activeInteraction(owner, recipe.id, revision)) this.preferencesLoading.set(false); }
   }

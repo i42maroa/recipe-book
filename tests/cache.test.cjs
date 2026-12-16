@@ -199,3 +199,16 @@ test('quota recovery removes only cached data and retries persisting auth', () =
   assert.ok(storage.getItem('laurel:cache:sb-project-auth-token'));
   assert.equal(storage.getItem('outside-cache'), 'keep');
 });
+
+test('cache maintenance parses unchanged data once and detects entries replaced in another tab',()=>{
+  const storage=memoryStorage(); let parses=0;
+  const {CacheService}=loadService('src/app/services/cache.service.ts',{DOCUMENT:{defaultView:{localStorage:storage}}},
+    {JSON:{stringify:JSON.stringify,parse:raw=>{parses++;return JSON.parse(raw);}}});
+  const cache=new CacheService();
+  for(let n=0;n<20;n++) cache.set('recipe-'+n,n,60_000);
+  assert.equal(parses,20);
+  cache.createStorage(ttl).setItem('sb-project-auth-token','session'); assert.equal(parses,20);
+  storage.setItem('laurel:cache:recipe-0',JSON.stringify({version:1,value:'changed',expiresAt:1}));
+  cache.set('another','value',60_000);
+  assert.equal(parses,22); assert.equal(storage.getItem('laurel:cache:recipe-0'),null);
+});

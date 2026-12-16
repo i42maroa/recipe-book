@@ -1,5 +1,5 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, combineLatest, distinctUntilChanged, from, map, of, shareReplay, startWith, Subject, switchMap } from 'rxjs';
 import { Ingredient, Recipe, RecipeIngredientUsage } from '../../models/recipe.model';
@@ -25,6 +25,8 @@ export class IngredientDetailPageComponent {
   readonly ingredientService = inject(IngredientService);
   private readonly recipeService = inject(RecipeService);
   private readonly retries = new Subject<void>();
+  readonly ingredientReady = signal(false);
+  private ingredientRevision = 0;
 
   private readonly ingredientId$ = this.route.paramMap.pipe(
     map((params) => params.get('id') ?? ''),
@@ -53,13 +55,21 @@ export class IngredientDetailPageComponent {
 
   constructor() {
     this.ingredientId$.pipe(takeUntilDestroyed()).subscribe(id => {
-      if (isUuid(id)) void this.ingredientService.ensureDetails(id).catch(() => undefined);
+      if (isUuid(id)) void this.loadIngredient(id);
     });
   }
 
   retry(): void { this.retries.next(); }
   retryIngredients(): void {
-    void this.ingredientService.refresh().then(() => this.ingredientService.ensureDetails(this.route.snapshot.paramMap.get('id') ?? '')).catch(() => undefined);
+    void this.loadIngredient(this.route.snapshot.paramMap.get('id') ?? '');
+  }
+
+  private async loadIngredient(id: string): Promise<void> {
+    const revision = ++this.ingredientRevision;
+    this.ingredientReady.set(false);
+    try { await this.ingredientService.ensureDetails(id); }
+    catch { /* The ingredient service exposes the recoverable error. */ }
+    finally { if (revision === this.ingredientRevision) this.ingredientReady.set(true); }
   }
 
   recipeCountLabel(recipes: Pick<Recipe, 'id'>[]): string {

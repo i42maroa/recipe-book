@@ -15,13 +15,24 @@ function fixture({ favorites = true, list = favorites ? 'favorites' : undefined,
     ActivatedRoute: { snapshot: { data: { list } } },
     LoginDialogService: { open: request => state.opens.push(request) },
     Router: { navigate: async target => { state.navigations.push(target); } },
-    RecipeService: { getCardsByIds: async (ids, signal) => {
-      state.calls.push({ type: 'cards', ids: [...ids], signal }); const cards = structuredClone(state.cards);
+    RecipeService: { getCollectionBatch: async (list, sort, offset, signal, knownTotal) => {
+      await Promise.resolve();
+      const ids = state.preferences.filter(row => list === 'pending' ? row.to_cook : row.favorite).map(row => row.recipe_id);
+      state.calls.push({ type: 'cards', ids, signal, sort, offset, knownTotal });
+      const cards = structuredClone(state.cards).filter(card => ids.includes(card.id)).sort((a,b) => {
+        const order = sort === 'name' ? a.name.localeCompare(b.name) : sort === 'rating' ? (b.rating ?? -1)-(a.rating ?? -1)
+          : sort === 'time' ? (a.minutes ?? Infinity)-(b.minutes ?? Infinity) : (Date.parse(b.createdAt ?? '')||0)-(Date.parse(a.createdAt ?? '')||0);
+        return order || a.id.localeCompare(b.id);
+      });
       if (state.holdCards) { const held = state.holdCards; state.holdCards = null; await held; }
-      if (state.cardError) throw state.cardError; return cards;
+      if (state.cardError) throw state.cardError; return { items: cards.slice(offset, offset+20), total: cards.length, offset };
     } },
     CommunityService: { preferences: () => state.preferences, busy: () => state.communityBusy,
-      load: async force => { state.calls.push({ type: 'preferences', owner: state.owner, force }); },
+      collectionCounts: async () => {
+        state.calls.push({ type: 'counts', owner: state.owner });
+        return { favorites: state.preferences.filter(row => row.favorite).length, pending: state.preferences.filter(row => row.to_cook).length };
+      },
+      loadPreferences: async (ids, force) => { state.calls.push({ type: 'preferences', owner: state.owner, ids: [...ids], force }); },
       setPreference: async (id, changes, recipeName) => {
         state.calls.push({ type: 'save', id, changes, recipeName });
         if (state.holdSave) await state.holdSave;
@@ -30,7 +41,7 @@ function fixture({ favorites = true, list = favorites ? 'favorites' : undefined,
       },
     },
   };
-  const signal = value => { const read = () => value; read.set = next => { value = next; }; return read; };
+  const signal = value => { const read = () => value; read.set = next => { value = next; }; read.update = change => { value = change(value); }; return read; };
   const { CollectionPageComponent } = loadService('src/app/pages/collection/collection-page.component.ts', injections, {}, {
     '@angular/core': { Component: () => value => value, inject: token => injections[token], DestroyRef: 'DestroyRef', signal,
       computed: read => read, untracked: run => run(), effect: run => { state.effects.push(run); run(); } },
@@ -42,9 +53,8 @@ function fixture({ favorites = true, list = favorites ? 'favorites' : undefined,
 
 test('the collection home counts existing personal favorites without downloading recipe cards', async () => {
   const { page, state, flush } = fixture({ favorites: false }); await flush();
-  assert.equal(page.ready(), true); assert.deepEqual(plain(page.favoriteIds()), ['favorite-a']);
-  assert.deepEqual(plain(page.pendingIds()), ['favorite-a', 'pending-a']);
-  assert.deepEqual(plain(state.calls), [{ type: 'preferences', owner: 'owner-a', force: true }]);
+  assert.equal(page.ready(), true); assert.deepEqual(plain(page.counts()), { favorites: 1, pending: 2 });
+  assert.deepEqual(plain(state.calls), [{ type: 'counts', owner: 'owner-a' }]);
 });
 
 test('the favorites list loads only its saved recipes and retains their card navigation', async () => {
@@ -54,7 +64,7 @@ test('the favorites list loads only its saved recipes and retains their card nav
   page.show(state.cards[0]); assert.deepEqual(plain(state.navigations), [['/recipes', 'favorite-a']]);
 });
 
-test('favorites and pending collections share every catalogue sort without refetching and keep missing ratings and times last', async () => {
+test('favorites and pending collections sort on the server and keep missing ratings and times last', async () => {
   for (const list of ['favorites', 'pending']) {
     const { page, state, flush } = fixture({ list });
     state.cards = [
@@ -65,11 +75,12 @@ test('favorites and pending collections share every catalogue sort without refet
     state.preferences = state.cards.map(card => ({ recipe_id: card.id, favorite: true, to_cook: true, rating: null }));
     await flush();
     assert.deepEqual(Array.from(page.entries(), card => card.id), ['b', 'c', 'a']);
-    const requests = state.calls.length;
+    let requests = state.calls.length;
     for (const [sort, expected] of [['name', ['b', 'c', 'a']], ['rating', ['b', 'a', 'c']], ['time', ['a', 'b', 'c']], ['recent', ['b', 'c', 'a']]]) {
-      page.sort.set(sort); await flush();
+      page.setSort(sort); await flush();
       assert.deepEqual(Array.from(page.entries(), card => card.id), expected);
-      assert.equal(state.calls.length, requests);
+      assert.equal(state.calls.length, requests + 2); requests = state.calls.length;
+      assert.equal(state.calls.findLast(call => call.type === 'cards').offset, 0);
     }
     await (list === 'favorites' ? page.removeFavorite('b') : page.removePending('b'));
     assert.deepEqual(Array.from(page.entries(), card => card.id), ['c', 'a']);
@@ -147,7 +158,7 @@ test('pending writes can be retried and an empty pending list does not borrow fa
   state.saveError = Error('Offline'); await page.removePending('favorite-a');
   assert.equal(page.entries().length, 1); assert.match(page.error(), /Offline/);
   state.saveError = null; await page.removePending('favorite-a'); assert.equal(page.entries().length, 0);
-  assert.deepEqual(plain(page.favoriteIds()), ['favorite-a']);
+  assert.equal(state.preferences.find(row => row.recipe_id === 'favorite-a').favorite, true);
 });
 
 test('pending list account changes discard late responses and guests return to the pending URL after login', async () => {
@@ -162,4 +173,34 @@ test('pending list account changes discard late responses and guests return to t
   assert.equal(state.opens.at(-1).returnUrl, '/collection/pending');
   const guest = fixture({ list: 'pending', owner: null }); await guest.flush();
   assert.deepEqual(guest.state.calls, []); assert.equal(guest.state.opens[0].returnUrl, '/collection/pending');
+});
+
+test('large collections fetch only one page and append without recounting or replacing previous cards', async () => {
+  const {page,state,flush}=fixture();
+  state.cards=Array.from({length:45},(_,n)=>({id:'recipe-'+String(n).padStart(2,'0'),name:'Receta '+n}));
+  state.preferences=state.cards.map(card=>({recipe_id:card.id,favorite:true,to_cook:false,rating:null}));
+  await flush(); assert.equal(page.entries().length,20); assert.equal(page.total(),45); assert.equal(page.hasMore(),true);
+  assert.equal(state.calls.filter(call=>call.type==='preferences')[0].ids.length,20);
+  page.loadMore(); await flush(); assert.equal(page.entries().length,40);
+  const second=state.calls.findLast(call=>call.type==='cards'); assert.equal(second.offset,20); assert.equal(second.knownTotal,45);
+  page.loadMore(); await flush(); assert.equal(page.entries().length,45); assert.equal(page.hasMore(),false);
+  assert.equal(new Set(page.entries().map(card=>card.id)).size,45);
+});
+
+test('favorites and pending lists can load the remaining recipe after all 20 visible entries are removed',async()=>{
+  for(const list of ['favorites','pending']){
+    const {page,state,flush}=fixture({list});
+    state.cards=Array.from({length:21},(_,n)=>({id:'recipe-'+String(n).padStart(2,'0'),name:'Receta '+n}));
+    state.preferences=state.cards.map(card=>({recipe_id:card.id,favorite:true,to_cook:true,rating:7}));
+    await flush();
+    const displayed=page.entries().map(card=>card.id);
+    for(const id of displayed) await (list==='favorites'?page.removeFavorite(id):page.removePending(id));
+    assert.equal(page.entries().length,0); assert.equal(page.total(),1); assert.equal(page.hasMore(),true);
+    page.loadMore(); await flush();
+    assert.deepEqual(Array.from(page.entries(),card=>card.id),['recipe-20']);
+    assert.equal(state.calls.findLast(call=>call.type==='cards').offset,0);
+    assert.equal(page.hasMore(),false);
+    await (list==='favorites'?page.removeFavorite('recipe-20'):page.removePending('recipe-20'));
+    assert.equal(page.total(),0);assert.equal(page.hasMore(),false);
+  }
 });

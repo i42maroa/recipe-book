@@ -19,7 +19,9 @@
     "test:recipe-roles": "node --test tests/recipe-ingredient-roles.test.cjs tests/recipe-ingredient-roles-sql.test.cjs",
     "test:alternatives": "node --test --test-concurrency=2 tests/recipe-alternatives.test.cjs tests/recipe-alternatives-sql.test.cjs tests/recipe-schema-compatibility.test.cjs",
     "test:session": "node --test tests/cache.test.cjs tests/auth.test.cjs",
-    "test:optimization": "node --test tests/recipe-optimization.test.cjs tests/recipe-card.test.cjs tests/recipe-list.test.cjs tests/loading.test.cjs tests/photo-upload.test.cjs tests/search.test.cjs tests/ingredients.test.cjs"
+    "test:optimization": "node --test tests/recipe-optimization.test.cjs tests/recipe-card.test.cjs tests/recipe-list.test.cjs tests/loading.test.cjs tests/photo-upload.test.cjs tests/photo-cache.test.cjs tests/recipe-photo-recovery.test.cjs tests/search.test.cjs tests/ingredients.test.cjs tests/collection.test.cjs tests/community.test.cjs tests/cache.test.cjs tests/shopping-list.test.cjs tests/recipe-preview.test.cjs tests/performance-sql.test.cjs",
+    "benchmark:performance": "node scripts/benchmark-performance.cjs",
+    "test:browser:recovery": "node tests/browser/recipe-recovery.cjs"
   },
   "dependencies": {
     "@angular/common": "^22.0.0",

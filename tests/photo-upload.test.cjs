@@ -37,6 +37,14 @@ test('new JPEG photos are scaled to 1600px and uploaded as smaller WebP files', 
   assert.equal(state.closed, true);
 });
 
+test('thumbnail generation uses 640 pixels and preserves the aspect ratio',async()=>{
+  const {optimizePhoto,state}=setup();
+  const file=new File(['x'.repeat(1000)],'original.jpg',{type:'image/jpeg'});
+  const thumbnail=await optimizePhoto(file,640);
+  assert.equal(state.canvas.width,640); assert.equal(state.canvas.height,480);
+  assert.equal(thumbnail.type,'image/webp'); assert.equal(file.type,'image/jpeg');
+});
+
 test('GIF, WebP and AVIF are kept as-is without decoding or losing animation', async () => {
   const { optimizePhoto, state } = setup();
   for (const type of ['image/gif', 'image/webp', 'image/avif']) {
