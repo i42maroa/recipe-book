@@ -68,6 +68,8 @@ export class RecipeDetailPageComponent {
   readonly community = inject(CommunityService);
   private preferenceScope = '';
   private preferenceRevision = 0;
+  private readonly pendingAnnotation = signal<{ owner: string; recipeId: string; revision: number } | null>(null);
+  private readonly ratingDialog = viewChild(RecipeRatingDialogComponent);
   private readonly annotations = viewChild(RecipeCommunityComponent);
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
@@ -167,6 +169,7 @@ export class RecipeDetailPageComponent {
     this.actions.pending$.pipe(takeUntilDestroyed()).subscribe(id => {
       const recipe = this.actionRecipe(id); if (recipe) void this.togglePreference(recipe, 'to_cook');
     });
+    effect(() => this.openPendingAnnotation());
     destroyRef.onDestroy(() => { this.actions.recipeId.set(null); this.actions.busy.set(false); this.actions.preferencesReady.set(false); this.actions.annotationReady.set(false); this.actions.hasAnnotation.set(false); });
   }
 
@@ -302,6 +305,7 @@ export class RecipeDetailPageComponent {
       return;
     }
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.isRating() || this.savingRating() || this.community.busy()) return;
+    this.pendingAnnotation.set(null);
     this.ratingControl.setValue(this.community.preference(recipe.id).rating ?? 0);
     this.ratingError.set('');
     this.isRating.set(true);
@@ -323,10 +327,25 @@ export class RecipeDetailPageComponent {
       this.isRating.set(false); this.notifications.success('Valoración guardada.');
     } catch (error) { if (this.activeInteraction(owner, recipe.id, revision)) this.ratingError.set((error as { message?: string })?.message || 'No se pudo guardar la valoración.'); }
     finally { if (this.activeInteraction(owner, recipe.id, revision)) this.savingRating.set(false); }
-    if (saved && this.activeInteraction(owner, recipe.id, revision)) {
+    if (saved && owner && this.activeInteraction(owner, recipe.id, revision)) {
+      this.pendingAnnotation.set({ owner, recipeId: recipe.id, revision });
       try { await this.recipeService.refresh(recipe.id); }
       catch { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error('La puntuación está guardada, pero no se pudo actualizar la media. Recarga la receta.'); }
     }
+  }
+
+  private openPendingAnnotation(): void {
+    const request = this.pendingAnnotation();
+    if (!request) return;
+    if (!this.activeInteraction(request.owner, request.recipeId, request.revision) || !this.actionRecipe(request.recipeId)) {
+      this.pendingAnnotation.set(null); return;
+    }
+    if (this.isRating() || this.savingRating() || this.ratingDialog() || this.community.busy()
+      || this.forms.saving() || this.savingStatus() || this.shoppingDialogOpen() || this.alternativesOpen()) return;
+    const annotations = this.annotations();
+    if (!annotations || !annotations.ownReady() || annotations.busy()) return;
+    this.pendingAnnotation.set(null);
+    if (!annotations.dialogOpen()) untracked(() => annotations.open());
   }
 
   async shareRecipe(recipe: Recipe): Promise<void> {

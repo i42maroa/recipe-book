@@ -156,35 +156,51 @@
       </div>
 
       <section class="recipe-ratings" aria-label="Valoraciones de la receta">
-      <div class="recipe-rating-row">
-        <div class="rating-summary" role="group" aria-label="Valoración general">
-          <span class="rating-label">Valoración general</span>
-          <span class="rating-display" [attr.aria-label]="!recipe.pending && recipe.rating !== null ? 'Valoración general: ' + recipe.rating + ' de 10' : 'Receta sin valoración'">
-            @if (!recipe.pending && recipe.rating !== null) { <app-icon class="rating-icon" name="star" /> <strong>{{ recipe.rating }} / 10</strong> } @else { <small>Sin valorar</small> }
-          </span>
-          <span class="rating-count">{{ recipe.ratingCount ?? 0 }} {{ recipe.ratingCount === 1 ? 'valoración' : 'valoraciones' }}</span>
-        </div>
-        @if (auth.user() && recipe.status === 'published') {
-          <div class="rating-summary personal-rating" role="group" aria-label="Tu valoración" aria-live="polite" [attr.aria-busy]="preferencesLoading()">
-            <span class="rating-label">Tu valoración</span>
-            @if (preferencesReady()) {
-              @let personalRating = community.preference(recipe.id).rating;
-              @if (personalRating !== null) {
-                <span class="rating-display" [attr.aria-label]="'Tu valoración: ' + personalRating + ' de 10'"><app-icon class="rating-icon" name="star" /><strong>{{ personalRating }} / 10</strong></span>
-              }
-            } @else {
-              <small>{{ preferencesLoading() ? 'Cargando tu valoración…' : 'Tu valoración no está disponible.' }}</small>
-            }
-            <app-button variant="outline" [customClass]="preferencesReady() && community.preference(recipe.id).rating !== null ? 'edit-action' : ''" [disabled]="!preferencesReady() || community.busy() || savingRating()" (clicked)="openRating(recipe)">
-              <app-icon name="star" />
-              {{ preferencesReady() && community.preference(recipe.id).rating !== null ? 'Modificar valoración' : 'Valorar' }}
-            </app-button>
+        @let personalRating = auth.user() && preferencesReady() ? community.preference(recipe.id).rating : null;
+        <h2>Valoraciones</h2>
+        <div class="recipe-rating-row" [class.has-personal-rating]="recipe.status === 'published'">
+          <div class="rating-summary" role="group" aria-label="Valoración general">
+            <span class="rating-label">Valoración general</span>
+            <span class="rating-score" role="img" [attr.aria-label]="!recipe.pending && recipe.rating !== null ? 'Valoración general: ' + recipe.rating + ' de 10' : 'Receta sin valoración'">
+              <strong>{{ !recipe.pending && recipe.rating !== null ? recipe.rating : '—' }}</strong><span>/ 10</span>
+            </span>
+            <span class="rating-stars" aria-hidden="true">
+              <span>★★★★★★★★★★</span>
+              <span class="rating-stars-fill" [style.width.%]="!recipe.pending ? (recipe.rating ?? 0) * 10 : 0">★★★★★★★★★★</span>
+            </span>
+            <span class="rating-count">{{ recipe.ratingCount ?? 0 }} {{ recipe.ratingCount === 1 ? 'valoración' : 'valoraciones' }}</span>
           </div>
-        } @else if (recipe.status === 'published') {
-          <app-button (clicked)="openRating(recipe)"><app-icon name="star" />Valorar</app-button>
-        }
-      </div>
-      @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }
+          @if (recipe.status === 'published') {
+            <div class="personal-rating" role="group" aria-label="Tu valoración" aria-live="polite" [attr.aria-busy]="!!auth.user() && preferencesLoading()">
+              <span class="rating-label">Tu valoración</span>
+              <span class="rating-score" role="img" [attr.aria-label]="personalRating !== null ? 'Tu valoración: ' + personalRating + ' de 10' : 'Sin valoración personal'">
+                <strong>{{ personalRating ?? '—' }}</strong><span>/ 10</span>
+              </span>
+              <span class="rating-stars" aria-hidden="true">
+                <span>★★★★★★★★★★</span>
+                <span class="rating-stars-fill" [style.width.%]="(personalRating ?? 0) * 10">★★★★★★★★★★</span>
+              </span>
+              @if (auth.user() && preferencesReady()) {
+                @if (personalRating !== null) {
+                  <span class="rating-saved"><app-icon name="check" />Guardada</span>
+                } @else {
+                  <span class="rating-count">Sin valorar</span>
+                }
+              } @else if (auth.user()) {
+                <span class="rating-count" role="status">{{ preferencesLoading() ? 'Cargando tu valoración…' : 'Tu valoración no está disponible.' }}</span>
+              } @else {
+                <span class="rating-count">Inicia sesión para valorar</span>
+              }
+            </div>
+            <div class="rating-footer">
+              <button class="rating-action" type="button" [class.edit-action]="personalRating !== null" [disabled]="!!auth.user() && (!preferencesReady() || community.busy() || savingRating())" aria-haspopup="dialog" (click)="openRating(recipe)">
+                <app-icon [name]="personalRating !== null ? 'edit' : 'star'" />
+                {{ personalRating !== null ? 'Editar valoración' : 'Valorar receta' }}
+              </button>
+            </div>
+          }
+        </div>
+        @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }
       </section>
 
       @if (recipe.sourceUrl) {
