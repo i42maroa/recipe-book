@@ -30,15 +30,15 @@ test('ingredients group by recipe importance regardless of category, with alphab
   assert.equal(roles.groupRecipeIngredients([]).length, 0);
 });
 
-function setup(recipe) {
-  const state = { outputs: [], errors: [] };
+function setup(recipe, section = 'details') {
+  const state = { outputs: [], errors: [], loads: 0 };
   const index = new BehaviorSubject(ingredientIndex.indexIngredients(catalog));
   const ingredients = new BehaviorSubject(catalog);
   const injections = {
     RecipeService: { alternativesAvailable: () => true, toolsAvailable: () => true },
     FormBuilder: new forms.FormBuilder(), DestroyRef: { destroyed: false, onDestroy() {} },
     IngredientService: { ingredientIndex$: index, ingredients$: ingredients,
-      ensureLoaded: async () => {}, loaded: () => true, error: () => false, getById: id => catalog.find(item => item.id === id) },
+      ensureLoaded: async () => { state.loads++; }, loaded: () => true, error: () => false, getById: id => catalog.find(item => item.id === id) },
     NotificationService: { error: message => state.errors.push(message) },
   };
   const core = { ...angular, Component: () => value => value, Input: () => () => {}, Output: () => () => {},
@@ -57,9 +57,40 @@ function setup(recipe) {
   };
   const { BaseFormComponent } = loadService('src/app/components/shared/base-form/base-form.component.ts', injections, {}, modules);
   const component = new BaseFormComponent(); component.recipeToEdit = recipe ?? null;
+  component.recipeSection = section;
   component.recipeSaved.subscribe(value => state.outputs.push(value)); component.ngOnInit();
   return { component, state, index, ingredients };
 }
+
+test('creating a draft only needs its details and does not depend on loading the ingredient catalogue', () => {
+  const { component, state } = setup();
+  component.ingredientService.loaded = () => false;
+  component.ingredientService.error = () => true;
+  component.recipeForm.controls.name.setValue('Borrador');
+  component.recipeForm.controls.pending.setValue('published');
+  component.saveRecipe();
+  assert.equal(state.loads, 0); assert.equal(component.activeRecipeTab, 0);
+  assert.equal(state.outputs.length, 1); assert.equal(state.outputs[0].pending, 'draft');
+  assert.deepEqual(plain(state.outputs[0].ingredientIds), []); assert.deepEqual(plain(state.outputs[0].steps), []);
+});
+
+test('each draft section opens directly and saves while the other sections are empty', () => {
+  const draft = { id: 'recipe', name: 'Borrador', status: 'draft', pending: true, steps: [], ingredientIds: [], photos: [] };
+  for (const [section, tab] of [['ingredients', 1], ['preparation', 2], ['photos', 3]]) {
+    const { component, state } = setup(draft, section);
+    assert.equal(component.activeRecipeTab, tab);
+    assert.equal(state.loads, section === 'ingredients' ? 1 : 0);
+    component.saveRecipe();
+    assert.equal(state.outputs.length, 1); assert.equal(state.outputs[0].pending, 'draft');
+  }
+});
+
+test('editing a published photo section cannot remove its last existing photo', () => {
+  const { component, state } = setup({ id: 'recipe', name: 'Hecha', status: 'published', pending: false,
+    steps: ['Cocinar'], ingredientIds: ['tomato'], photos: [{ id: 'photo', position: 1, url: 'photo', storagePath: 'photo', altText: null }] }, 'photos');
+  component.removeRecipePhoto('photo'); component.saveRecipe();
+  assert.equal(state.outputs.length, 0); assert.match(state.errors[0], /conservar al menos una foto/);
+});
 
 test('new ingredients default to principal, importance changes reorder the editor and save with the recipe', () => {
   const { component, state } = setup(); let groups;
@@ -75,6 +106,22 @@ test('new ingredients default to principal, importance changes reorder the edito
   assert.equal(state.errors.length, 0);
   assert.deepEqual(plain(state.outputs[0].ingredientRoles), { tomato: 'optional', salt: 'main', sauce: 'secondary' });
   subscription.unsubscribe();
+});
+
+test('adding ingredients uses the chosen role while preserving existing roles and quantities', () => {
+  const { component, state } = setup({ id: 'recipe', name: 'Receta', status: 'draft', pending: true,
+    ingredientIds: ['tomato'], ingredientRoles: { tomato: 'secondary' },
+    ingredientAmounts: { tomato: { kind: 'specific', value: 100, unit: 'g' } }, steps: [], photos: [] }, 'ingredients');
+  component.newIngredientRole.setValue('optional'); component.addRecipeIngredient('salt');
+  component.newIngredientRole.setValue('main'); component.addRecipeIngredient('rice');
+  component.newIngredientRole.setValue('secondary'); component.addRecipeIngredient('sauce');
+  assert.equal(component.ingredientRoleControl('salt').value, 'optional');
+  assert.equal(component.ingredientRoleControl('rice').value, 'main');
+  assert.equal(component.ingredientRoleControl('sauce').value, 'secondary');
+  assert.equal(component.ingredientRoleControl('tomato').value, 'secondary');
+  assert.equal(component.ingredientAmount('tomato').value, 100);
+  component.saveRecipe();
+  assert.deepEqual(plain(state.outputs[0].ingredientRoles), { tomato: 'secondary', salt: 'optional', rice: 'main', sauce: 'secondary' });
 });
 
 test('editing preserves saved importance and quantities, while removing and readding starts as principal', () => {
@@ -104,6 +151,7 @@ test('old recipes without importance start as principals and removed catalogue e
 
 test('recipe forms save alternatives separately from original ingredients and remove them with their parent', () => {
   const { component, state } = setup(); component.recipeForm.controls.name.setValue('Receta');
+  component.activeRecipeTab = 1;
   component.addRecipeIngredient('tomato');
   component.setAlternatives('tomato', [{ ingredientId: 'rice', amount: { kind: 'specific', value: 150, unit: 'g' } }]);
   component.saveRecipe();

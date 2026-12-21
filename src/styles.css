@@ -34,6 +34,29 @@ select {
 .delete-action {
   color: var(--color-danger) !important;
 }
+.edit-action {
+  border-color: var(--color-primary) !important;
+  background: var(--color-primary) !important;
+  color: #fff !important;
+}
+.edit-action:hover:not(:disabled) {
+  border-color: var(--color-primary-dark) !important;
+  background: var(--color-primary-dark) !important;
+}
+.edit-action app-icon { filter: brightness(0) invert(1); }
+.edit-action:disabled { opacity: .6; cursor: default; }
+.add-action, .search-action {
+  border-color: var(--color-accent) !important;
+  background: var(--color-accent) !important;
+  color: #fff !important;
+}
+.add-action:hover:not(:disabled), .search-action:hover:not(:disabled) {
+  border-color: var(--color-accent-dark) !important;
+  background: var(--color-accent-dark) !important;
+}
+.add-action:focus-visible, .search-action:focus-visible { outline: 2px solid var(--color-accent-dark); outline-offset: 3px; }
+.add-action app-icon, .search-action app-icon { filter: brightness(0) invert(1); }
+.add-action:disabled, .search-action:disabled { opacity: .6; cursor: default; }
 .eyebrow {
   color: var(--color-text-muted);
   font-size: 9px;
@@ -120,7 +143,25 @@ p {
   margin-bottom: 18px;
   font-size: 11px;
 }
-.floating-add-button { display: none; }
+.floating-add-button {
+  position: fixed;
+  z-index: 2;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(20px + var(--bottom-nav-offset));
+  display: none;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 5px 18px var(--shadow-dialog);
+  cursor: pointer;
+}
+.floating-add-button.always-visible { display: grid; }
+.floating-add-button app-icon { width: 25px; height: 25px; filter: brightness(0) invert(1); }
+.floating-add-button:focus-visible { outline: 3px solid var(--color-secondary); outline-offset: 3px; }
 .section-status {
   padding: 32px 20px;
   color: var(--color-text-secondary);
@@ -128,22 +169,5 @@ p {
 }
 .loading-status { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (max-width: 1024px) {
-  .floating-add-button {
-    position: fixed;
-    z-index: 2;
-    right: max(20px, env(safe-area-inset-right));
-    bottom: calc(20px + var(--bottom-nav-offset));
-    display: grid;
-    width: 56px;
-    height: 56px;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: var(--color-primary);
-    color: #fff;
-    box-shadow: 0 5px 18px var(--shadow-dialog);
-    cursor: pointer;
-  }
-  .floating-add-button app-icon { width: 25px; height: 25px; filter: brightness(0) invert(1); }
-  .floating-add-button:focus-visible { outline: 3px solid var(--color-secondary); outline-offset: 3px; }
+  .floating-add-button { display: grid; }
 }

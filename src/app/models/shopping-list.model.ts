@@ -1,7 +1,7 @@
-import type { Ingredient, RecipeIngredientAmount } from './recipe.model';
+import type { Ingredient, RecipeIngredientAmount, RecipeIngredientRole } from './recipe.model';
 
 export interface RecipeShoppingIngredient { ingredient: Ingredient; amount: RecipeIngredientAmount | null }
-export interface RecipeShoppingChoice extends RecipeShoppingIngredient { originalId: string }
+export interface RecipeShoppingChoice extends RecipeShoppingIngredient { originalId: string; role?: RecipeIngredientRole }
 export interface RecipeShoppingPreview {
   recipeId: string;
   ownerId: string;

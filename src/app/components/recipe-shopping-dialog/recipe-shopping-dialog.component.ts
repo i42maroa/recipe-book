@@ -3,6 +3,7 @@ import { Component, DestroyRef, ElementRef, OnInit, afterNextRender, computed, i
 import { RecipeShoppingChoice } from '../../models/shopping-list.model';
 import { ingredientAmountLabel, measuredAmount } from '../../utils/ingredient-measures.utils';
 import { lockDialogScroll } from '../../utils/dialog-scroll.utils';
+import { RECIPE_INGREDIENT_ROLES } from '../../utils/recipe-ingredients.utils';
 import { IconComponent } from '../shared/icon/icon.component';
 
 @Component({
@@ -21,6 +22,10 @@ export class RecipeShoppingDialogComponent implements OnInit {
   readonly closed = output<void>();
   readonly selected = signal<Set<string>>(new Set());
   readonly selectedCount = computed(() => this.rows().filter(row => this.selected().has(row.originalId)).length);
+  readonly groups = computed(() => RECIPE_INGREDIENT_ROLES.map(option => ({
+    role: option.value, label: option.groupLabel,
+    rows: this.rows().filter(row => (row.role ?? 'main') === option.value),
+  })).filter(group => group.rows.length));
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   constructor() {

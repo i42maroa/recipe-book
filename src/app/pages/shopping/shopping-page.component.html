@@ -1,73 +1,79 @@
 <section class="shopping-page">
-  <header class="page-heading">
-    <div><p class="eyebrow">DE LA COCINA A TU CESTA</p><h1>Compra</h1></div>
-    <button class="primary add-button" type="button" aria-haspopup="dialog" [disabled]="!list.ready() || locked()" (click)="openAdd()"><app-icon name="plus" /> Añadir ingredientes</button>
-  </header>
-  <button class="floating-add-button" type="button" aria-label="Añadir ingredientes" title="Añadir ingredientes" aria-haspopup="dialog" [disabled]="!list.ready() || locked()" (click)="openAdd()"><app-icon name="plus" /></button>
-
+  <button class="floating-add-button add-action" type="button" aria-label="Añadir productos" title="Añadir productos" aria-haspopup="dialog" [disabled]="!list.ready() || locked()" (click)="openAdd()"><app-icon name="plus" /></button>
   @if (list.loading()) { <p class="loading-status" role="status">Cargando tu lista de la compra…</p> }
   @if (list.error()) { <div class="notice" role="alert"><p>{{ list.error() }}</p><button type="button" [disabled]="list.loading()" (click)="reload()">Reintentar carga</button></div> }
 
   <dialog #addDialog class="add-dialog" aria-labelledby="shopping-add-title" (cancel)="closeAdd($event)" (keydown.escape)="creatingIngredient() ? $event.preventDefault() : null" (close)="!addDialog.open && addOpen.set(false)">
-    <header class="dialog-heading">
-      <h2 id="shopping-add-title">Añadir ingredientes</h2>
-      <button class="close-dialog" type="button" aria-label="Cerrar" [disabled]="creatingIngredient()" (click)="closeAdd()"><app-icon name="close" /></button>
-    </header>
+    <header class="dialog-heading"><div><p class="eyebrow">PREPARA TU COMPRA</p><h2 id="shopping-add-title">Añadir productos</h2></div><button class="icon-button close-dialog" type="button" aria-label="Cerrar" [disabled]="creatingIngredient()" (click)="closeAdd()"><app-icon name="close" /></button></header>
+    <p class="dialog-summary">Selecciona los productos y añádelos juntos a tu lista.</p>
     <fieldset class="add-panel" [disabled]="!list.ready() || locked()">
-      <legend class="loading-status">Cómo añadir ingredientes a la lista de la compra</legend>
-    @defer (when addOpen()) {
-      @if (list.ready()) { <app-ingredient-filter purpose="shopping" [disabled]="locked()" [showSelected]="false" [selectedIds]="selectedIds()" (selectedIdsChange)="add($event)" /> }
-    }
+      <legend>Busca un producto</legend>
+      @if (addOpen() && list.ready()) { <app-ingredient-filter purpose="shopping" [allowCreate]="false" [disabled]="locked()" [showSelected]="false" [selectedIds]="selectedIds()" (selectedIdsChange)="add($event)" /> }
     </fieldset>
-    <footer class="add-dialog-footer">
-      <button class="primary" type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Listo</button>
-    </footer>
+    <details class="custom-product">
+      <summary>¿No lo encuentras? Escribe otro producto<app-icon name="chevron-down" /></summary>
+      <form class="custom-product-form" (submit)="$event.preventDefault(); addCustom()">
+        <label>Nombre del producto<input type="text" autocomplete="off" maxlength="120" placeholder="Por ejemplo, papel de cocina" [value]="customName()" (input)="customName.set($any($event.target).value); customError.set('')"></label>
+        <label>Categoría<select [value]="customCategory()" (change)="customCategory.set($any($event.target).value)">@for (category of categories; track category) { <option [value]="category">{{ categoryLabel(category) }}</option> }</select></label>
+        <button class="add-action" type="submit" [disabled]="locked() || !customName().trim()"><app-icon name="plus" />Añadir a la selección</button>
+        @if (customError()) { <p class="form-error" role="alert">{{ customError() }}</p> }
+      </form>
+    </details>
+    <section class="selected-products" aria-label="Productos seleccionados">
+      <h3>Tu selección <span>{{ stagedProducts().length }}</span></h3>
+      @if (stagedProducts().length) {
+        <div class="selected-chips">@for (product of stagedProducts(); track product.id) { <button class="selected-chip" type="button" [disabled]="locked()" [attr.aria-label]="'Quitar ' + product.name + ' de la selección'" (click)="unstage(product.id)">{{ product.name }}<app-icon name="close" /></button> }</div>
+      } @else { <p>Los productos que elijas aparecerán aquí.</p> }
+    </section>
+    <footer class="add-dialog-footer"><button type="button" [disabled]="creatingIngredient()" (click)="closeAdd()">Cancelar</button><button class="primary confirm-add add-action" type="button" [disabled]="locked() || !stagedProducts().length" (click)="confirmAdd()"><app-icon name="plus" />Añadir {{ stagedProducts().length || '' }} {{ stagedProducts().length === 1 ? 'producto' : 'productos' }}</button></footer>
+  </dialog>
+
+  <dialog #clearDialog class="clear-dialog" aria-labelledby="shopping-clear-title" (cancel)="closeClear($event)" (close)="!clearDialog.open && clearOpen.set(false)">
+    <span class="clear-symbol"><app-icon name="trash" /></span><h2 id="shopping-clear-title">¿Vaciar la lista?</h2><p>Vas a quitar {{ list.items().length }} {{ list.items().length === 1 ? 'producto' : 'productos' }}. Después podrás deshacerlo.</p>
+    <footer><button type="button" (click)="closeClear()">Cancelar</button><button class="danger-button" type="button" [disabled]="locked()" (click)="confirmClear()">Sí, vaciar lista</button></footer>
   </dialog>
 
   <section class="shopping-list" aria-labelledby="shopping-list-heading" [attr.aria-busy]="list.loading()">
-    <div class="list-heading">
-      <div><h2 id="shopping-list-heading">Tu lista de la compra</h2>@if (list.ready()) { <p aria-live="polite">{{ list.items().length }} ingredientes</p> }</div>
-      @if (list.ready() && list.items().length) {
-        <button class="clear-button" type="button" aria-label="Limpiar lista" title="Limpiar lista" [disabled]="locked()" (click)="clear()"><app-icon name="trash" /></button>
-      }
-    </div>
+    @if (list.ready() && list.items().length) {
+      <div class="list-summary"><span class="summary-symbol"><app-icon name="shopping" /></span><div><h2 id="shopping-list-heading">Todo listo para comprar</h2><p>{{ list.items().length }} {{ list.items().length === 1 ? 'producto' : 'productos' }}<span aria-hidden="true"> · </span>{{ categoryCount() }} {{ categoryCount() === 1 ? 'categoría' : 'categorías' }}</p></div><button class="share-button" type="button" [disabled]="locked() || sharing()" (click)="share()"><app-icon name="share" />{{ sharing() ? 'Compartiendo…' : 'Compartir' }}</button></div>
+      <div class="list-toolbar"><label class="list-search"><app-icon name="search" /><input type="search" aria-label="Buscar en tu lista de la compra" placeholder="Buscar en tu lista…" [value]="listQuery()" (input)="listQuery.set($any($event.target).value)"></label><button class="clear-button" type="button" [disabled]="locked()" (click)="clear()"><app-icon name="trash" />Vaciar lista</button></div>
+    }
     @if (list.loading() && !list.ready()) { <app-skeleton variant="rows" /> }
     @else if (list.ready()) {
       @if (list.items().length) {
-        @for (group of groups(); track group.category) {
-          <section class="shopping-category" [attr.aria-label]="group.label"><h3>{{ group.label }}</h3><ul>
-            @for (item of group.items; track item.id) {
-              <li>
-                <span class="ingredient-name">{{ item.name }}@for (note of item.notes ?? []; track note) { <small>{{ note }}</small> }</span>
-                @if (hasUnits(item)) {
+        <div class="category-grid">
+          @for (group of groups(); track group.category) {
+            <section class="shopping-category" [attr.aria-label]="group.label"><header class="category-heading"><app-ingredient-icon class="category-icon" [category]="group.category" /><h3>{{ group.label }}</h3><span class="category-count">{{ group.items.length }}</span></header><ul>
+              @for (item of group.items; track item.id) {
+                <li class="shopping-row">
+                  <div class="ingredient-name"><strong>{{ item.name }}</strong>@for (note of item.notes ?? []; track note) { <small>{{ note }}</small> }</div>
                   <div class="quantity-controls">
                     @for (amount of displayAmounts(item); track $index) {
-                      @if (amount.kind === 'specific' && amount.unit === 'pieza') {
+                        @let isUnit = amount.kind === 'specific' && amount.unit === 'pieza';
                         <div class="unit-adjustment" role="group" [attr.aria-label]="'Cantidad de ' + item.name">
-                          <button class="quantity-button decrement-unit" type="button" [disabled]="locked() || (amount.value ?? 0) <= 1" [attr.aria-label]="'Restar una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" title="Restar una unidad" (click)="decrementUnit(item, $index)">−1</button>
-                          <button class="quantity-button unit-quantity" type="button" [disabled]="locked()" [attr.aria-label]="'Añadir una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" [title]="'Añadir una unidad · ' + amountLabel(amount)" (click)="incrementUnit(item, $index)">{{ unitLabel(amount.value) }}</button>
+                          @if (isUnit) {
+                          <button class="stepper-button decrement-unit" type="button" [disabled]="locked()" [attr.aria-label]="'Reducir cantidad de ' + item.name" title="Restar cantidad" (click)="decrementQuantity(item, $index)">−</button>
+                          }
+                          <button class="quantity-button unit-quantity edit-action" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name + ': ' + amountLabel(amount)" (click)="editQuantity(item)">{{ isUnit ? unitLabel(amount.value) : amountLabel(amount) }}</button>
+                          @if (isUnit) {
+                          <button class="stepper-button increment-unit add-action" type="button" [disabled]="locked()" [attr.aria-label]="'Aumentar cantidad de ' + item.name" title="Añadir cantidad" (click)="incrementQuantity(item, $index)">+</button>
+                          }
                         </div>
-                      } @else { <button class="quantity-button" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ amountLabel(amount) }}</button> }
                     }
                   </div>
-                } @else { <button class="quantity-button" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ quantityLabel(item) }}</button> }
-                <button class="remove-ingredient" type="button" [disabled]="locked()" [attr.aria-label]="'Eliminar ' + item.name + ' de la lista'" (click)="remove(item.id)"><app-icon name="close" /></button>
-              </li>
-            }
-          </ul></section>
-        }
-      } @else { <p class="empty-list" role="status">Todavía no has añadido ingredientes a tu lista de la compra.</p> }
-    }
-    @if (list.ready() && list.items().length) {
-      <footer class="list-footer"><button class="share-button" type="button" [disabled]="locked() || sharing()" (click)="share()"><app-icon name="share" />{{ sharing() ? 'Compartiendo…' : 'Compartir' }}</button></footer>
+                </li>
+              }
+            </ul></section>
+          } @empty { <div class="no-matches"><app-icon name="search" /><h3>No hay coincidencias</h3><p>Prueba con otro nombre o categoría.</p><button type="button" (click)="listQuery.set('')">Ver toda la lista</button></div> }
+        </div>
+      } @else {
+        <div class="empty-list"><span class="empty-symbol"><app-icon name="shopping" /></span><p class="eyebrow">EMPIEZA POR LO QUE TE APETECE</p><h2 id="shopping-list-heading">Tu próxima compra empieza aquí</h2><p>Añade tus productos o los ingredientes de una receta.<br>Nosotros los organizamos por categorías.</p><button class="primary add-action" type="button" (click)="openAdd()"><app-icon name="plus" />Añadir mi primer producto</button></div>
+      }
     }
   </section>
-  @if (editingQuantity(); as item) { <app-shopping-amount-dialog [item]="item" [ingredient]="ingredients.getById(item.id)" (confirmed)="applyQuantity($event)" (closed)="editingQuantity.set(null)" /> }
-
+  @if (editingQuantity(); as item) { <app-shopping-amount-dialog [item]="item" [ingredient]="ingredients.getById(item.id)" [busy]="locked()" (confirmed)="applyQuantity($event)" (removed)="removeEditingItem()" (closed)="editingQuantity.set(null)" /> }
+  @if (feedback()) { <div class="shopping-feedback" role="status"><app-icon name="check" /><p>{{ feedback() }}</p>@if (removedProducts().length) { <button class="undo-button" type="button" [disabled]="locked()" (click)="undoRemove()">Deshacer</button> }<button class="icon-button dismiss-feedback" type="button" aria-label="Cerrar aviso" (click)="dismissFeedback()"><app-icon name="close" /></button></div> }
   @if (list.saveError()) { <div class="notice" role="alert"><p>{{ list.saveError() }}</p><button type="button" [disabled]="list.saving() || list.loading() || creatingIngredient()" (click)="reload()">{{ list.conflict() ? 'Descartar borrador y cargar cambios' : 'Cargar lista de este navegador' }}</button></div> }
-  @if (list.ready() && (list.dirty() || list.saving())) {
-    <footer class="save-actions"><button class="primary" type="button" [disabled]="locked() || creatingIngredient()" (click)="save()">{{ list.saving() ? 'Guardando…' : 'Reintentar guardado local' }}</button></footer>
-  }
-
+  @if (list.ready() && (list.dirty() || list.saving())) { <footer class="save-actions"><button class="primary" type="button" [disabled]="locked() || creatingIngredient()" (click)="save()">{{ list.saving() ? 'Guardando…' : 'Reintentar guardado' }}</button></footer> }
   @if (manualShareText()) { <section class="manual-share" aria-label="Copiar lista de la compra"><h2>Copia tu lista para compartirla</h2><textarea readonly rows="10" aria-label="Texto de la lista de la compra" [value]="manualShareText()" #shareText></textarea><button type="button" (click)="shareText.focus(); shareText.select()">Seleccionar texto</button></section> }
 </section>

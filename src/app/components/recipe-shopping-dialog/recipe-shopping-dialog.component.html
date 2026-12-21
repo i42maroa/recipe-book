@@ -4,23 +4,30 @@
     <button class="close" type="button" aria-label="Cerrar ingredientes" [disabled]="busy()" (click)="close()"><app-icon name="close" /></button>
   </header>
   <p class="description" id="recipe-shopping-description">Desmarca los ingredientes que no necesitas comprar.</p>
-  <ul class="ingredient-choices">
-    @for (row of rows(); track row.originalId) {
-      <li>
-        <label class="ingredient-choice" [class.is-selected]="selected().has(row.originalId)" [class.is-locked]="busy() || savePending()">
-          <input #checkbox type="checkbox" [checked]="selected().has(row.originalId)" [disabled]="busy() || savePending()" (change)="toggle(row.originalId, checkbox.checked)">
-          <span class="ingredient-name">{{ row.ingredient.name }}</span>
-          <span class="ingredient-amount">{{ amountLabel(row) }}</span>
-        </label>
-      </li>
+  <div class="ingredient-groups">
+    @for (group of groups(); track group.role) {
+      <section class="ingredient-group" [attr.aria-labelledby]="'shopping-group-' + group.role">
+        <h3 [id]="'shopping-group-' + group.role">{{ group.label }} <span>{{ group.rows.length }}</span></h3>
+        <ul class="ingredient-choices">
+          @for (row of group.rows; track row.originalId) {
+            <li>
+              <label class="ingredient-choice" [class.is-selected]="selected().has(row.originalId)" [class.is-locked]="busy() || savePending()">
+                <input #checkbox type="checkbox" [checked]="selected().has(row.originalId)" [disabled]="busy() || savePending()" (change)="toggle(row.originalId, checkbox.checked)">
+                <span class="ingredient-name">{{ row.ingredient.name }}</span>
+                <span class="ingredient-amount">{{ amountLabel(row) }}</span>
+              </label>
+            </li>
+          }
+        </ul>
+      </section>
     }
-  </ul>
+  </div>
   @if (error()) { <p class="notice" role="alert">{{ error() }}</p> }
   <footer>
     <p class="selection-summary" role="status">{{ selectedCount() }} de {{ rows().length }} ingredientes seleccionados</p>
     <div class="dialog-actions">
       <button type="button" [disabled]="busy()" (click)="close()">Cancelar</button>
-      <button class="primary" type="button" [disabled]="busy() || !selectedCount()" (click)="confirm()"><app-icon name="shopping" />{{ busy() ? 'Añadiendo…' : savePending() ? 'Reintentar guardado' : 'Añadir ingredientes' }}</button>
+      <button class="primary add-action" type="button" [disabled]="busy() || !selectedCount()" (click)="confirm()"><app-icon name="shopping" />{{ busy() ? 'Añadiendo…' : savePending() ? 'Reintentar guardado' : 'Añadir ingredientes' }}</button>
     </div>
   </footer>
 </dialog>

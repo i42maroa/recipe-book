@@ -34,6 +34,7 @@ export class IngredientFilterComponent {
   readonly purpose = input<'recipe-filter' | 'shopping' | 'alternative'>('recipe-filter');
   readonly showSelected = input(true);
   readonly disabled = input(false);
+  readonly allowCreate = input(true);
   readonly addingIngredient = signal(false);
   readonly createError = signal('');
   readonly search = new FormControl('', { nonNullable: true });
@@ -50,7 +51,7 @@ export class IngredientFilterComponent {
   readonly selectedCategory = toSignal(this.category.valueChanges, { initialValue: this.category.value });
   private readonly catalog = toSignal(this.ingredients.ingredientIndex$, { initialValue: indexIngredients([]) });
   readonly newName = computed(() => this.query().trim());
-  readonly canCreate = computed(() => !['recipe-filter', 'alternative'].includes(this.purpose()) && this.auth.canEdit() && this.ingredients.loaded()
+  readonly canCreate = computed(() => this.allowCreate() && !['recipe-filter', 'alternative'].includes(this.purpose()) && this.auth.canEdit() && this.ingredients.loaded()
     && !this.ingredients.error() && normalizeSearch(this.newName()).length >= MIN_SEARCH_LENGTH
     && !this.results().length && !this.catalog().byName.has(normalizeSearch(this.newName())));
   private readonly selectedSet = computed(() => new Set(this.selectedIds()));

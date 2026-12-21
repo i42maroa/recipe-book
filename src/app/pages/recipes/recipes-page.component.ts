@@ -9,7 +9,7 @@ import { CommunityService } from '../../services/community.service';
 import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, NavigationStart, Router, Scroll } from '@angular/router';
-import { BehaviorSubject, Subject, debounceTime, filter, map, of, startWith, switchMap, tap } from 'rxjs';
+import { BehaviorSubject, of, switchMap, tap } from 'rxjs';
 import { RecipeCardComponent } from '../../components/recipe-card/recipe-card.component';
 import { ButtonComponent } from '../../components/shared/button/button.component';
 import { MealType, RecipeDifficulty } from '../../models/recipe.model';
@@ -17,7 +17,7 @@ import { RecipeFilters, RecipeService } from '../../services/recipe.service';
 import { IngredientService } from '../../services/ingredient.service';
 import { FormService } from '../../services/form.service';
 import { IconComponent } from '../../components/shared/icon/icon.component';
-import { MIN_SEARCH_LENGTH, isCompleteSearch } from '../../utils/search.utils';
+import { MIN_SEARCH_LENGTH } from '../../utils/search.utils';
 import { SkeletonComponent } from '../../components/shared/skeleton/skeleton.component';
 import { MealIconComponent } from '../../components/shared/meal-icon/meal-icon.component';
 import { SearchFilterComponent } from '../../components/shared/filters/search-filter/search-filter.component';
@@ -66,11 +66,11 @@ export class RecipesPageComponent {
     { type: 'Plato', label: 'Platos principales' },
     { type: 'Postre', label: 'Postres' },
   ] as const;
-  readonly selectedCategory = signal<MealType | ''>(this.categories.find(category => category.type === this.route.snapshot.queryParamMap.get('type'))?.type ?? '');
+  readonly selectedCategories = signal<MealType[]>([]);
   readonly searchMode = signal(false);
-  readonly showResults = computed(() => !!this.selectedCategory() || this.searchMode());
-  readonly categoryLabel = computed(() => this.categories.find(category => category.type === this.selectedCategory())?.label ?? 'Resultados de búsqueda');
-  private readonly categorySubject = new BehaviorSubject<MealType | 'search' | ''>('');
+  readonly showResults = computed(() => this.selectedCategories().length > 0 || this.searchMode());
+  readonly categoryLabel = computed(() => this.categories.filter(category => this.selectedCategories().includes(category.type)).map(category => category.label).join(' · ') || 'Resultados de búsqueda');
+  private readonly categorySubject = new BehaviorSubject(false);
   private appliedBrowseKey: string | undefined;
   readonly auth = inject(AuthService);
   private readonly login = inject(LoginDialogService);
@@ -87,7 +87,7 @@ export class RecipesPageComponent {
 
   readonly search = this.fb.nonNullable.control(this.list.searchInput);
   readonly searchBy = signal<'name' | 'ingredients'>(this.route.snapshot.queryParamMap.get('ingredients') && !this.route.snapshot.queryParamMap.get('q') ? 'ingredients' : 'name');
-  readonly draftCategory = signal<MealType | ''>('');
+  readonly draftCategories = signal<MealType[]>([]);
   readonly draftDifficulty = signal<RecipeDifficulty | ''>('');
   readonly draftTime = signal<RecipeTimeFilter>('');
   readonly moreFiltersOpen = signal(false);
@@ -104,7 +104,6 @@ export class RecipesPageComponent {
     { value: 'pending', label: 'Por probar', icon: 'pending', tone: 'stat-peach' },
     { value: 'done', label: 'Hechas', icon: 'check', tone: 'stat-green' },
   ] as const;
-  private readonly nameSearchReset = new Subject<void>();
   readonly page$ = this.categorySubject.pipe(
     switchMap(category => category ? this.list.page$ : of<RecipeListPage>({ items: [], total: 0, nextOffset: 0, loading: false, error: false })),
     tap((page) => {
@@ -119,7 +118,7 @@ export class RecipesPageComponent {
 
   constructor() {
     effect(() => {
-      if (this.draftCategory() || this.draftDifficulty() || this.draftTime() || this.entryIngredientIds().length) this.entrySearchError.set(false);
+      if (this.draftCategories().length || this.draftDifficulty() || this.draftTime() || this.entryIngredientIds().length) this.entrySearchError.set(false);
     });
     effect(() => {
       const owner = this.auth.user()?.id ?? null;
@@ -140,24 +139,16 @@ export class RecipesPageComponent {
       if (current !== audience) {
         audience = current;
         untracked(() => {
-          const pending = this.auth.canEdit() ? 'all' : 'done';
-          this.statusFilter.setValue(pending, { emitEvent: false });
-          this.list.setFilters({ ...this.list.filters, pending });
-          this.retryStats();
+          const filters = this.list.filters;
+          this.appliedBrowseKey = undefined;
+          this.applyCategories(this.parseCategories(Array.isArray(filters.mealType) ? filters.mealType.join(',') : filters.mealType), filters.search, filters.ingredientIds ?? [], filters.difficulty ?? '', filters.time ?? '');
         });
       }
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => {
       const ingredients = [...new Set((params.get('ingredients') ?? '').split(',').map(id => id.trim()).filter(Boolean))];
       const difficulty = (['Fácil', 'Media', 'Difícil'] as const).find(value => value === params.get('difficulty')) ?? '';
-      this.applyCategory(this.categories.find(category => category.type === params.get('type'))?.type ?? '', params.get('q') ?? '', ingredients, difficulty, parseRecipeTimeFilter(params.get('time')));
-    });
-    this.nameSearchReset.pipe(startWith(undefined), switchMap(() => this.search.valueChanges.pipe(
-      map(value => value.trim()), debounceTime(300), filter(isCompleteSearch),
-    )), takeUntilDestroyed()).subscribe(query => {
-      if (this.searchBy() !== 'name') return;
-      if (query === (this.route.snapshot.queryParamMap.get('q') ?? '')) return;
-      this.navigateSearch(false, true);
+      this.applyCategories(this.parseCategories(params.get('type') ?? ''), params.get('q') ?? '', ingredients, difficulty, parseRecipeTimeFilter(params.get('time')));
     });
     this.sortFilter.valueChanges.pipe(takeUntilDestroyed()).subscribe(sort => {
       if (this.showResults()) this.list.setFilters({ ...this.list.filters, sort });
@@ -195,12 +186,11 @@ export class RecipesPageComponent {
   }
 
   setSearchBy(mode: 'name' | 'ingredients'): void {
-    this.nameSearchReset.next();
     this.searchBy.set(mode);
   }
 
   selectCategory(category: MealType): void {
-    this.draftCategory.set(this.draftCategory() === category ? '' : category);
+    this.draftCategories.set(this.draftCategories().includes(category) ? [] : [category]);
     this.navigateSearch(true, true);
   }
 
@@ -215,54 +205,62 @@ export class RecipesPageComponent {
     const ingredients = this.entryIngredientIds();
     const query = this.search.value.trim();
     const term = query.length >= MIN_SEARCH_LENGTH ? query : '';
-    const valid = !!term || !!this.draftCategory() || !!this.draftDifficulty() || !!this.draftTime() || ingredients.length > 0;
+    const valid = !!term || this.draftCategories().length > 0 || !!this.draftDifficulty() || !!this.draftTime() || ingredients.length > 0 || !!this.adminStatus();
     this.entrySearchError.set(!valid && !allowEmpty);
     if (!valid && !allowEmpty) return;
     this.scrollToResults = valid && scrollToResults;
     this.restored = false;
     this.navigationReady = false;
-    this.nameSearchReset.next();
     void this.router.navigate(['/recipes'], { scroll: 'manual', replaceUrl: !scrollToResults && !!this.route.snapshot.queryParamMap.get('q'), queryParams: {
       q: term || null,
-      type: this.draftCategory() || null, difficulty: this.draftDifficulty() || null,
+      type: this.draftCategories().join(',') || null, difficulty: this.draftDifficulty() || null,
       ingredients: ingredients.length ? ingredients.join(',') : null,
       time: this.draftTime() || null,
       status: this.auth.canEdit() ? this.route.snapshot.queryParamMap.get('status') ?? null : null,
     } });
   }
 
-  private applyCategory(category: MealType | '', query: string, ingredients: string[], difficulty: RecipeDifficulty | '', time: RecipeTimeFilter): void {
+  private parseCategories(value: string): MealType[] {
+    for (const type of value.split(',')) {
+      const category = this.categories.find(category => category.type === type.trim());
+      if (category) return [category.type];
+    }
+    return [];
+  }
+
+  private applyCategories(categories: MealType[], query: string, ingredients: string[], difficulty: RecipeDifficulty | '', time: RecipeTimeFilter): void {
     const term = query.trim().length >= MIN_SEARCH_LENGTH ? query.trim() : '';
-    const pending = this.auth.canEdit() ? this.route.snapshot.queryParamMap.get('status') ?? 'all' : 'done';
-    const key = JSON.stringify([category, term, [...ingredients].sort(), difficulty, time, pending]);
+    const status = this.adminStatus();
+    const pending = status ?? (this.auth.canEdit() ? 'all' : 'done');
+    const key = JSON.stringify([categories, term, [...ingredients].sort(), difficulty, time, pending]);
     if (key === this.appliedBrowseKey) return;
     this.appliedBrowseKey = key;
-    const hasCriteria = !!category || !!term || !!difficulty || !!time || ingredients.length > 0;
+    const hasCriteria = categories.length > 0 || !!term || !!difficulty || !!time || ingredients.length > 0 || !!status;
     if (!hasCriteria) this.scrollToResults = false;
-    this.nameSearchReset.next();
     this.search.setValue(term, { emitEvent: false }); this.list.searchInput = term;
     this.entrySearchError.set(false);
-    this.draftCategory.set(category); this.draftDifficulty.set(difficulty); this.entryIngredientIds.set(ingredients);
+    this.draftCategories.set([...categories]); this.draftDifficulty.set(difficulty); this.entryIngredientIds.set(ingredients);
     this.draftTime.set(time);
     if (difficulty || time) this.moreFiltersOpen.set(true);
     // Disconnect before changing filters so leaving a category cannot start an
     // unfiltered request while Angular is still removing the results view.
-    this.categorySubject.next('');
+    this.categorySubject.next(false);
     const previous = this.list.filters;
-    const restoring = category === previous.mealType && term === previous.search && difficulty === previous.difficulty && time === (previous.time ?? '')
+    const previousCategories = this.parseCategories(Array.isArray(previous.mealType) ? previous.mealType.join(',') : previous.mealType);
+    const restoring = JSON.stringify(categories) === JSON.stringify(previousCategories) && term === previous.search && difficulty === previous.difficulty && time === (previous.time ?? '')
       && JSON.stringify([...ingredients].sort()) === JSON.stringify([...(previous.ingredientIds ?? [])].sort());
     this.sortFilter.setValue(restoring ? previous.sort : 'recent', { emitEvent: false });
     this.ingredientFilter.setValue(ingredients, { emitEvent: false });
     this.statusFilter.setValue(pending, { emitEvent: false });
-    this.selectedCategory.set(category);
-    this.searchMode.set(!category && hasCriteria);
+    this.selectedCategories.set([...categories]);
+    this.searchMode.set(!categories.length && hasCriteria);
     this.pageReady = !this.showResults(); this.restored = false; this.navigationReady = false;
     if (this.scrollFrame !== null) { this.view?.cancelAnimationFrame(this.scrollFrame); this.scrollFrame = null; }
-    const filters: RecipeFilters = { search: term, pending, sort: this.sortFilter.value, mealType: category, difficulty, ingredientIds: ingredients, ...(time ? { time } : {}) };
+    const filters: RecipeFilters = { search: term, pending, sort: this.sortFilter.value, mealType: categories, difficulty, ingredientIds: ingredients, ...(time ? { time } : {}) };
     this.list.setFilters(filters);
     this.appliedFilters.set(filters);
     if (ingredients.length) void this.ingredientService.ensureLoaded().catch(() => undefined);
-    this.categorySubject.next(category || (hasCriteria ? 'search' : ''));
+    this.categorySubject.next(hasCriteria);
     this.retryStats();
   }
 
@@ -287,8 +285,14 @@ export class RecipesPageComponent {
 
   retryStats(): void {
     this.statsError.set(false);
-    if (!this.auth.canEdit() || !this.showResults()) return;
+    if (!this.auth.canEdit()) return;
     void this.recipeService.loadStats().catch(() => this.statsError.set(true));
+  }
+
+  private adminStatus(): 'draft' | 'pending' | 'done' | undefined {
+    if (!this.auth.canEdit()) return undefined;
+    const status = this.route.snapshot.queryParamMap.get('status');
+    return this.statusStats.find(stat => stat.value === status)?.value;
   }
 
   loadMore(): void {
@@ -297,7 +301,10 @@ export class RecipesPageComponent {
 
   showRecipes(status: 'draft' | 'pending' | 'done'): void {
     if (!this.auth.canEdit()) return;
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { status }, queryParamsHandling: 'merge' });
+    this.scrollToResults = true;
+    this.restored = false;
+    this.navigationReady = false;
+    void this.router.navigate([], { relativeTo: this.route, scroll: 'manual', queryParams: { status }, queryParamsHandling: 'merge' });
   }
 
   showRecipe(recipe: RecipeCard): void {

@@ -12,7 +12,7 @@ import { ButtonComponent } from '../button/button.component';
 import { FilterContainerComponent } from '../filters/filter-container/filter-container.component';
 import { SelectFilterComponent } from '../filters/select-filter/select-filter.component';
 import { INGREDIENT_CATEGORIES, CuisineType, Ingredient, IngredientCategory, MealType, Recipe, RecipeDifficulty, RecipeIngredientAmount, RecipeIngredientRole, RecipePhoto } from '../../../models/recipe.model';
-import { BaseFormType, RecipeFormValue } from '../../../models/form.model';
+import { BaseFormType, RecipeFormSection, RecipeFormValue } from '../../../models/form.model';
 import { IngredientService } from '../../../services/ingredient.service';
 import { RecipeService } from '../../../services/recipe.service';
 import { NotificationService } from '../../../services/notification.service';
@@ -40,11 +40,15 @@ export class BaseFormComponent implements OnInit {
   @Input() savingRecipe = false;
   readonly savingIngredient = signal(false);
   @Input() recipeToEdit: Recipe | null = null;
+  @Input() recipeSection: RecipeFormSection = 'details';
   @Input() ingredientToEdit: Ingredient | null = null;
   @Output() cancel = new EventEmitter<void>();
   @Output() recipeSaved = new EventEmitter<RecipeFormValue>();
   activeRecipeTab = 0;
-  readonly recipeTabLabels = ['Datos', 'Ingredientes', 'Preparación', 'Fotos'];
+  get recipeTitle(): string {
+    return !this.recipeToEdit ? 'Nueva receta' : { details: 'Datos de la receta', ingredients: 'Ingredientes de la receta', preparation: 'Preparación de la receta', photos: 'Fotos de la receta' }[this.recipeSection];
+  }
+  get needsIngredients(): boolean { return this.formType === 'ingredient' || this.recipeSection === 'ingredients'; }
   retainedRecipePhotos: RecipePhoto[] = [];
   readonly newRecipePhotos: { file: File; previewUrl: string }[] = [];
   photoDropActive = false;
@@ -58,6 +62,7 @@ export class BaseFormComponent implements OnInit {
   readonly minSearchLength = MIN_SEARCH_LENGTH;
   private readonly selectedIngredientIdsSubject = new BehaviorSubject<string[]>([]);
   readonly ingredientSearch = this.fb.nonNullable.control('');
+  readonly newIngredientRole = this.fb.nonNullable.control<RecipeIngredientRole>('main');
   readonly ingredientCategoryFilter = this.fb.nonNullable.control<IngredientCategory | ''>('');
   readonly newIngredientName = this.fb.nonNullable.control('', [Validators.required, Validators.pattern(/\S/)]);
   readonly newIngredientCategory = this.fb.nonNullable.control<IngredientCategory | ''>('', Validators.required);
@@ -199,7 +204,7 @@ export class BaseFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.activeRecipeTab = 0;
+    this.activeRecipeTab = this.recipeToEdit ? { details: 0, ingredients: 1, preparation: 2, photos: 3 }[this.recipeSection] : 0;
     if (this.recipeToEdit) {
       this.retainedRecipePhotos = [...(this.recipeToEdit.photos ?? [])].sort((a, b) => a.position - b.position);
       this.recipeForm.patchValue({
@@ -226,7 +231,7 @@ export class BaseFormComponent implements OnInit {
       this.ingredientForm.controls.measures.patchValue({ baseUnit: ingredientBaseUnit(this.ingredientToEdit),
         unitsEnabled: positiveQuantity(this.ingredientToEdit.unitQuantity), unitQuantity: this.ingredientToEdit.unitQuantity ?? null });
     }
-    void this.loadIngredients().catch(() => undefined);
+    if (this.needsIngredients) void this.loadIngredients().catch(() => undefined);
   }
 
   private async loadIngredients(refresh = false): Promise<void> {
@@ -392,7 +397,7 @@ export class BaseFormComponent implements OnInit {
     if (wasSelected) { this.setIngredientAmount(id, null); this.recipeAmountControls.delete(id); }
     const roles = { ...this.recipeForm.controls.ingredientRoles.value };
     if (wasSelected) { delete roles[id]; this.recipeRoleControls.delete(id); }
-    else roles[id] = 'main';
+    else roles[id] = this.newIngredientRole.value;
     this.recipeForm.controls.ingredientRoles.setValue(roles);
     if (wasSelected) this.setAlternatives(id, []);
     this.recipeForm.controls.ingredientIds.markAsTouched();
@@ -431,12 +436,6 @@ export class BaseFormComponent implements OnInit {
       });
     }
     return control;
-  }
-  setRecipeTab(tab: number): void {
-    if (tab < 0 || tab >= this.recipeTabLabels.length || tab === this.activeRecipeTab) return;
-    if (tab > this.activeRecipeTab && !this.validateRecipeDetails()) return;
-    if (tab > 1 && !this.validateRecipeIngredients()) return;
-    this.activeRecipeTab = tab;
   }
   private validateRecipeDetails(): boolean {
     const name = this.recipeForm.controls.name;
@@ -485,26 +484,19 @@ export class BaseFormComponent implements OnInit {
   retryIngredients(): void { void this.loadIngredients(true).catch(() => undefined); }
 
   saveRecipe(): void {
-    if (this.busy() || !this.ingredientService.loaded() || this.ingredientService.error()) return;
-    if (!this.validateRecipeDetails()) { this.activeRecipeTab = 0; return; }
-    this.recipeForm.controls.ingredientIds.markAsTouched();
-    if (this.recipeForm.controls.pending.value !== 'draft' && this.recipeForm.controls.ingredientIds.value.length === 0) { this.activeRecipeTab = 1; return; }
-    if (this.recipeForm.invalid) { this.recipeForm.markAllAsTouched(); this.activeRecipeTab = 0; return; }
+    if (this.busy() || (this.needsIngredients && (!this.ingredientService.loaded() || this.ingredientService.error()))) return;
+    this.recipeForm.controls.pending.setValue(this.recipeToEdit?.status ?? (this.recipeToEdit ? (this.recipeToEdit.pending ? 'testing' : 'published') : 'draft'));
+    if (this.activeRecipeTab === 0 && !this.validateRecipeDetails()) return;
+    if (this.activeRecipeTab === 1 && !this.validateRecipeIngredients()) return;
     const value = this.recipeForm.getRawValue();
-    if (value.pending !== 'draft' && (!value.steps.trim() || !value.servings)) {
-      this.activeRecipeTab = 2; this.notifications.error('Completa la preparación y los comensales antes de pasar a Por probar.'); return;
+    if (this.activeRecipeTab === 2 && value.pending !== 'draft' && !value.steps.trim()) {
+      this.notifications.error('Añade al menos un paso de preparación.'); return;
     }
-    if (value.pending === 'published' && !this.recipePhotoCount && !(this.recipeToEdit?.status === 'published' && !this.recipeToEdit.photos?.length)) {
-      this.activeRecipeTab = 3; this.notifications.error('Añade al menos una foto final para publicar la receta.'); return;
+    if (this.activeRecipeTab === 3 && value.pending === 'published' && !this.recipePhotoCount && this.recipeToEdit?.photos?.length) {
+      this.notifications.error('Una receta publicada debe conservar al menos una foto.'); return;
     }
-    if (!this.validAlternatives()) { this.activeRecipeTab = 1; return; }
-    if (value.minutes !== null && value.minutes < 1) { this.activeRecipeTab = 0; this.notifications.error('El tiempo debe ser mayor que cero minutos.'); return; }
-    if (value.servings !== null && (!Number.isInteger(value.servings) || value.servings < 1)) { this.activeRecipeTab = 0; this.notifications.error('Indica un número entero de comensales mayor que cero.'); return; }
-    const hasIncompleteAmount = value.ingredientIds.some((id) => {
-      const amount = value.ingredientAmounts[id];
-      return !allowedIngredientAmount(amount ?? null, this.ingredientService.getById(id), this.recipeToEdit?.ingredientAmounts?.[id]);
-    });
-    if (hasIncompleteAmount) { this.activeRecipeTab = 1; this.notifications.error('Indica una cantidad mayor que cero o elige otra opción.'); return; }
+    if (this.activeRecipeTab === 0 && value.minutes !== null && (!Number.isInteger(value.minutes) || value.minutes < 1)) { this.notifications.error('El tiempo debe ser un número entero mayor que cero.'); return; }
+    if (this.activeRecipeTab === 0 && value.servings !== null && (!Number.isInteger(value.servings) || value.servings < 1)) { this.notifications.error('Indica un número entero de comensales mayor que cero.'); return; }
     this.recipeSaved.emit({
       ...value,
       steps: value.steps.split('\n').map((step) => step.trim()).filter(Boolean),

@@ -28,7 +28,7 @@ export interface RecipeFilters {
   search: string;
   pending: string;
   sort: string;
-  mealType: MealType | '';
+  mealType: MealType | '' | MealType[];
   difficulty: RecipeDifficulty | '';
   time?: RecipeTimeFilter;
   ingredientIds?: string[];
@@ -123,8 +123,9 @@ export class RecipeService {
     const from = Math.max(0, Math.floor(offset));
     const batchSize = Math.max(1, Math.floor(limit));
     const ingredientIds = [...new Set(filters.ingredientIds ?? [])];
+    const mealTypes = [...new Set(Array.isArray(filters.mealType) ? filters.mealType : filters.mealType ? [filters.mealType] : [])].sort();
     const revision = this.changesSubject.value;
-    const countKey = JSON.stringify([audience, filters.search.trim(), filters.pending, filters.sort, filters.mealType,
+    const countKey = JSON.stringify([audience, filters.search.trim(), filters.pending, filters.sort, mealTypes,
       filters.difficulty, filters.time ?? '', [...ingredientIds].sort()]);
     const cachedTotal = this.batchTotals.get(countKey);
     const knownTotal = from > 0 && cachedTotal && cachedTotal.revision === revision && cachedTotal.expires > Date.now() ? cachedTotal.total : undefined;
@@ -135,7 +136,7 @@ export class RecipeService {
       ? client.rpc('search_recipes_filtered', { p_ingredient_ids: ingredientIds, p_sort: filters.sort,
         p_search: filters.search.trim().length >= MIN_SEARCH_LENGTH ? filters.search.trim() : '',
         p_status: !this.auth.canEdit() ? 'published' : filters.pending === 'all' ? null : filters.pending === 'pending' ? 'testing' : filters.pending === 'done' ? 'published' : 'draft',
-        p_meal_type: filters.mealType || null, p_difficulty: filters.difficulty || null, p_time: filters.time ?? '',
+        p_meal_type: mealTypes.length === 1 ? mealTypes[0] : null, p_difficulty: filters.difficulty || null, p_time: filters.time ?? '',
       }, countOptions).returns<RecipeCardRow[]>()
         .select(selection)
       : client.from('recipes').select(selection, countOptions);
@@ -146,7 +147,8 @@ export class RecipeService {
     }
     if (!this.auth.canEdit()) query = query.eq('status', 'published');
     else if (filters.pending !== 'all') query = query.eq('status', filters.pending === 'pending' ? 'testing' : filters.pending === 'done' ? 'published' : 'draft');
-    if (filters.mealType) query = query.contains('meal_types', [filters.mealType]);
+    if (mealTypes.length === 1) query = query.contains('meal_types', mealTypes);
+    else if (mealTypes.length > 1) query = query.overlaps('meal_types', mealTypes);
     if (filters.difficulty) query = query.eq('difficulty', filters.difficulty);
     if (filters.time === 'under-15') query = query.lt('minutes', 15);
     else if (filters.time === 'under-30') query = query.lt('minutes', 30);
@@ -395,6 +397,51 @@ export class RecipeService {
 
   async create(recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> { return this.loading.run(() => this.save(null, recipe, photos), 'recipe-save'); }
   async update(id: string, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> { return this.loading.run(() => this.save(id, recipe, photos), 'recipe-save'); }
+
+  async updateSection(original: Recipe, changes: Partial<Omit<Recipe, 'id' | 'status' | 'pending' | 'photos' | 'version'>>): Promise<string> {
+    await this.auth.requireEditor();
+    this.invalidateDetail(original.id);
+    const current = await this.fetchRecipe(original.id);
+    if (!current) throw new Error('La receta ya no existe.');
+    if (original.version && current.version !== original.version) throw new Error('La receta ha cambiado. Cierra el formulario y vuelve a abrirlo antes de guardar.');
+    return this.update(current.id, { ...current, ...changes });
+  }
+
+  async updatePhotos(recipe: Recipe, photos: RecipePhotoChanges): Promise<void> {
+    await this.loading.run(async () => {
+      await this.auth.requireEditor();
+      let refreshFailed = false;
+      try { await this.photoService.sync(recipe.id, photos.retainedPhotos, photos.files, recipe.name, photos.originalPhotos); }
+      finally {
+        this.invalidateDetail(recipe.id);
+        try { await this.fetchRecipe(recipe.id); } catch { refreshFailed = true; }
+        this.changesSubject.next(this.changesSubject.value + 1);
+      }
+      if (refreshFailed) throw new RecipeSaveError('Las fotos están guardadas, pero no se pudo recargar la receta.', recipe.id);
+    }, 'recipe-save');
+  }
+
+  async advanceStatus(recipe: Recipe): Promise<void> {
+    const status = recipe.status ?? (recipe.pending ? 'testing' : 'published');
+    if (status === 'published') throw new Error('La receta ya está publicada.');
+    const missing: string[] = [];
+    if (!recipe.ingredientIds.length) missing.push('ingredientes');
+    if (!recipe.steps.some(step => step.trim())) missing.push('pasos de preparación');
+    if (!recipe.servings) missing.push('comensales');
+    if (status === 'testing' && !recipe.photos?.length) missing.push('una fotografía');
+    if (missing.length) throw new Error(`Falta añadir: ${missing.join(', ')}.`);
+    if (!recipe.version) throw new Error('Recarga la receta antes de cambiar su estado.');
+    await this.loading.run(async () => {
+      await this.auth.requireEditor();
+      const { error } = await this.supabase.requireClient().rpc('set_recipe_publication', {
+        p_id: recipe.id, p_status: status === 'draft' ? 'testing' : 'published', p_expected_version: recipe.version,
+      });
+      if (error) throw error;
+      this.invalidateDetail(recipe.id); this.invalidateStats();
+      try { await this.fetchRecipe(recipe.id); }
+      finally { await this.refreshChangedStats(); this.changesSubject.next(this.changesSubject.value + 1); }
+    }, 'recipe-save');
+  }
 
   private async save(id: string | null, recipe: Omit<Recipe, 'id'>, photos?: RecipePhotoChanges): Promise<string> {
     if (recipe.tools !== undefined && !this.toolsChecked) {

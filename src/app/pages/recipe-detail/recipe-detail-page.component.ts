@@ -14,6 +14,8 @@ import { ButtonComponent } from '../../components/shared/button/button.component
 import { CuisineType, Ingredient, Recipe, RecipeIngredientAmount, RecipePhoto } from '../../models/recipe.model';
 import { IngredientService } from '../../services/ingredient.service';
 import { RecipeService } from '../../services/recipe.service';
+import { FormService } from '../../services/form.service';
+import { RecipeFormSection } from '../../models/form.model';
 import { RecipeDetailActionsService } from '../../services/recipe-detail-actions.service';
 import { NotificationService } from '../../services/notification.service';
 import { ShoppingListService } from '../../services/shopping-list.service';
@@ -43,6 +45,9 @@ export class RecipeDetailPageComponent {
   activePhotoIndex = 0;
   lightboxOpen = false;
   readonly sharing = signal(false);
+  readonly forms = inject(FormService);
+  readonly savingStatus = signal(false);
+  readonly statusError = signal('');
   readonly addingToShopping = signal(false);
   readonly shoppingSavePending = signal(false);
   readonly shoppingDialogOpen = signal(false);
@@ -114,6 +119,7 @@ export class RecipeDetailPageComponent {
 
   constructor() {
     const destroyRef = this.destroy;
+    effect(() => { if (!this.view()?.loading) this.statusError.set(''); });
     let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
     effect(() => {
       const current = this.auth.canEdit() ? this.auth.user()?.id : undefined;
@@ -122,7 +128,7 @@ export class RecipeDetailPageComponent {
     effect(() => {
       const view = this.view();
       this.actions.recipeId.set(view && !view.loading && !view.error ? view.recipe?.id ?? null : null);
-      this.actions.busy.set(this.savingRating() || this.community.busy() || this.shoppingDialogOpen() || this.addingToShopping() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
+      this.actions.busy.set(this.forms.saving() || this.savingStatus() || this.savingRating() || this.community.busy() || this.shoppingDialogOpen() || this.addingToShopping() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
       this.actions.preferencesReady.set(this.preferencesReady());
       this.actions.annotationReady.set(this.annotations()?.ownReady() ?? false);
       this.actions.hasAnnotation.set(!!this.annotations()?.ownComment());
@@ -195,7 +201,8 @@ export class RecipeDetailPageComponent {
     if (recipe.ingredientIds.some(id => !ingredients.some(ingredient => ingredient.id === id))) {
       this.notifications.error('Faltan ingredientes por cargar. Recarga la receta e inténtalo de nuevo.'); return;
     }
-    const rows = structuredClone(this.ingredientGroupsFor(recipe, ingredients).flatMap(group => group.ingredients));
+    const rows = structuredClone(this.ingredientGroupsFor(recipe, ingredients)
+      .flatMap(group => group.ingredients.map(row => ({ ...row, role: group.role }))));
     this.shoppingPreview.set({ recipeId: recipe.id, ownerId: owner, recipeName: recipe.name, servings: recipe.servings, rows });
     this.shoppingSelectedIds.set(rows.map(row => row.originalId)); this.shoppingDialogError.set('');
     this.shoppingDialogOpen.set(true);
@@ -249,6 +256,22 @@ export class RecipeDetailPageComponent {
 
   private activeInteraction(owner: string | undefined, id: string, revision: number): boolean {
     return !this.destroy.destroyed && !!owner && owner === this.auth.user()?.id && this.preferenceScope === owner + ':' + id && revision === this.preferenceRevision;
+  }
+
+  editRecipeSection(recipe: Recipe, section: RecipeFormSection): void {
+    const view = this.view();
+    if (!this.auth.canEdit() || this.savingStatus() || this.forms.saving() || view?.loading || view?.error || view?.recipe?.id !== recipe.id) return;
+    this.forms.openForm('recipe', recipe, section);
+  }
+
+  async advanceStatus(recipe: Recipe): Promise<void> {
+    const view = this.view();
+    if (!this.auth.canEdit() || this.savingStatus() || this.forms.saving() || view?.loading || view?.error || view?.recipe?.id !== recipe.id) return;
+    this.savingStatus.set(true); this.statusError.set('');
+    try { await this.recipeService.advanceStatus(recipe); }
+    catch (error) {
+      if (this.view()?.recipe?.id === recipe.id) this.statusError.set((error as { message?: string })?.message || 'No se pudo cambiar el estado de la receta.');
+    } finally { this.savingStatus.set(false); }
   }
 
   async loadPreferences(): Promise<void> {

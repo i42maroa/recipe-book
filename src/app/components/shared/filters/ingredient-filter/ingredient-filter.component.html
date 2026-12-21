@@ -1,6 +1,6 @@
 <div class="ingredient-filter">
   <div class="ingredient-controls">
-    <app-search-filter placeholder="Añade un ingrediente…" [ariaLabel]="purpose() === 'alternative' ? 'Buscar ingredientes alternativos' : purpose() === 'shopping' ? 'Buscar ingredientes para añadir a la compra' : 'Buscar ingredientes para filtrar recetas'" [formControl]="search" />
+    <app-search-filter [placeholder]="purpose() === 'shopping' ? 'Busca un producto…' : 'Añade un ingrediente…'" [ariaLabel]="purpose() === 'alternative' ? 'Buscar ingredientes alternativos' : purpose() === 'shopping' ? 'Buscar productos para añadir a la compra' : 'Buscar ingredientes para filtrar recetas'" [formControl]="search" />
     @if (purpose() !== 'recipe-filter') {
       <app-select-filter label="Categoría" filterType="ingredient-category" ariaLabel="Filtrar ingredientes por categoría" [options]="categoryOptions" [formControl]="category" />
     }
@@ -12,7 +12,7 @@
   } @else if (searching()) {
     <div class="ingredient-results" aria-label="Ingredientes disponibles">
       @for (ingredient of results(); track ingredient.id) {
-        <button class="ingredient-option" type="button" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="add(ingredient.id)">{{ ingredient.name }} <app-icon name="plus" /></button>
+        <button class="ingredient-option add-action" type="button" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="add(ingredient.id)">{{ ingredient.name }} <app-icon name="plus" /></button>
       } @empty {
         <p role="status">No hay ingredientes disponibles que coincidan.</p>
       }
@@ -24,7 +24,7 @@
       <div class="new-ingredient-controls">
         <app-select-filter label="Categoría del nuevo ingrediente" placeholder="Elige una categoría" ariaLabel="Categoría del nuevo ingrediente" [options]="newCategoryOptions" [formControl]="newCategory" />
         <app-ingredient-measures [form]="newMeasures" [category]="newCategory.value" />
-        <button class="create-ingredient" type="button" [disabled]="disabled() || addingIngredient() || newCategory.invalid || newMeasures.invalid" (click)="createIngredient()"><app-icon name="plus" />{{ addingIngredient() ? 'Creando…' : 'Crear y añadir ingrediente' }}</button>
+        <button class="create-ingredient add-action" type="button" [disabled]="disabled() || addingIngredient() || newCategory.invalid || newMeasures.invalid" (click)="createIngredient()"><app-icon name="plus" />{{ addingIngredient() ? 'Creando…' : 'Crear y añadir ingrediente' }}</button>
       </div>
     </div>
   }
@@ -36,7 +36,7 @@
       }
     </div>
     @if (purpose() === 'recipe-filter') { <p>Con al menos uno de estos ingredientes. Primero, las recetas con más coincidencias.</p> }
-  } @else {
-    <p>{{ selectedCategory() ? 'Selecciona un ingrediente de esta categoría o busca por nombre.' : 'Escribe al menos 2 caracteres y selecciona los ingredientes.' }}</p>
+  } @else if (purpose() !== 'recipe-filter') {
+    <p>{{ purpose() === 'shopping' ? 'Busca por nombre o elige una categoría.' : selectedCategory() ? 'Selecciona un ingrediente de esta categoría o busca por nombre.' : 'Escribe al menos 2 caracteres y selecciona los ingredientes.' }}</p>
   }
 </div>

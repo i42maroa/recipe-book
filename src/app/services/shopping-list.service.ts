@@ -107,25 +107,32 @@ export class ShoppingListService {
   }
 
   incrementUnit(id: string, index: number): void {
-    this.changeUnit(id, index, 1);
+    this.changeAmount(id, index, 1, true);
   }
 
   decrementUnit(id: string, index: number): void {
-    this.changeUnit(id, index, -1);
+    this.changeAmount(id, index, -1, true);
   }
 
-  private changeUnit(id: string, index: number, change: 1 | -1): void {
+  incrementAmount(id: string, index: number): void { this.changeAmount(id, index, 1); }
+  decrementAmount(id: string, index: number): void { this.changeAmount(id, index, -1); }
+
+  private changeAmount(id: string, index: number, change: 1 | -1, unitsOnly = false): void {
     if (!this.editable()) return;
     const original = this.items().find(item => item.id === id);
     if (!original || !validShoppingItems([original])) return;
     const item = shoppingDefaultQuantity(original); const amount = item.amounts?.[index];
-    if (!amount || amount.kind !== 'specific' || amount.unit !== 'pieza') return;
-    const value = amount.value! + change;
-    if (value <= 0) return;
-    if (!Number.isFinite(value) || (change === 1 ? value <= amount.value! : value >= amount.value!)) throw new Error('La cantidad está fuera de rango.');
-    this.draft.update(items => items.map(item => item.id === id ? { ...item,
-      amounts: shoppingDefaultQuantity(item).amounts!.map((amount, n) => n === index ? { ...amount, value } : amount), unquantified: 0,
-    } : item));
+    if (!amount || (unitsOnly && (amount.kind !== 'specific' || amount.unit !== 'pieza'))) return;
+    const previous = amount.kind === 'specific' ? amount.value! : amount.kind === 'spoon' ? amount.value ?? 1 : 1;
+    const value = previous + change;
+    if (!Number.isFinite(value) || (change === 1 ? value <= previous : value >= previous)) throw new Error('La cantidad está fuera de rango.');
+    const amounts = item.amounts!.flatMap((amount, n) => n !== index ? [amount] : value <= 0 ? []
+      : amount.kind === 'glass' ? [amount, { ...amount }] : [{ ...amount, value }]);
+    if (amounts.length > 32) throw new Error('La cantidad está fuera de rango.');
+    this.draft.update(items => items.flatMap(current => {
+      if (current.id !== id) return [current];
+      return amounts.length ? [{ ...current, amounts, unquantified: 0 }] : [];
+    }));
     this.saveError.set(''); this.persist();
   }
 

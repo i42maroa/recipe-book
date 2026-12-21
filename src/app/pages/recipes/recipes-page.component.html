@@ -1,15 +1,9 @@
 <section class="recipes-page">
-  <div class="page-heading">
-    <h1>Recetas para <em>disfrutar.</em></h1>    
-    @if (auth.canEdit()) {
-      <app-button customClass="add-recipe" (clicked)="forms.openForm('recipe')">Nueva receta</app-button>
-    }
-  </div>
   @if (auth.canEdit()) {
-    <button class="floating-add-button" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
+    <button class="floating-add-button always-visible add-action" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
   }
 
-  <div class="recipe-search" role="search" aria-label="Buscar recetas">
+  <form class="recipe-search" role="search" aria-label="Buscar recetas" (submit)="$event.preventDefault(); searchRecipes()">
     <div class="search-heading">
       <h2>Busca recetas</h2>
       <div class="search-modes" role="group" aria-label="Buscar por">
@@ -17,25 +11,30 @@
         <button type="button" [attr.aria-pressed]="searchBy() === 'ingredients'" (click)="setSearchBy('ingredients')">Ingredientes</button>
       </div>
     </div>
-    @if (searchBy() === 'name') {
-      <app-search-filter placeholder="Busca por nombre de receta…" ariaLabel="Buscar recetas por nombre" [formControl]="search" />
-      <p>Escribe al menos dos letras.</p>
-      @if (entryIngredientIds().length) { <button class="search-context" type="button" (click)="setSearchBy('ingredients')">{{ entryIngredientIds().length }} ingredientes seleccionados</button> }
-    } @else {
-      <app-ingredient-filter [selectedIds]="entryIngredientIds()" (selectedIdsChange)="searchIngredients($event)" />
-      @if (search.value.trim().length >= 2) { <button class="search-context" type="button" (click)="setSearchBy('name')">Nombre: {{ search.value.trim() }}</button> }
-    }
-  </div>
+    <div class="recipe-search-controls">
+      <div class="recipe-search-fields">
+        @if (searchBy() === 'name') {
+          <app-search-filter placeholder="Busca por nombre de receta…" ariaLabel="Buscar recetas por nombre" [formControl]="search" />
+          @if (entryIngredientIds().length) { <button class="search-context" type="button" (click)="setSearchBy('ingredients')">{{ entryIngredientIds().length }} ingredientes seleccionados</button> }
+        } @else {
+          <app-ingredient-filter [selectedIds]="entryIngredientIds()" (selectedIdsChange)="searchIngredients($event)" />
+          @if (search.value.trim().length >= 2) { <button class="search-context" type="button" (click)="setSearchBy('name')">Nombre: {{ search.value.trim() }}</button> }
+        }
+      </div>
+      <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
+    </div>
+    @if (entrySearchError()) { <p class="entry-search-error" role="alert">Introduce un nombre o selecciona algún filtro para buscar recetas.</p> }
+  </form>
   <div class="search-divider"><span>o filtra por categoría</span></div>
   <form class="specific-search" (submit)="$event.preventDefault(); searchRecipes()" aria-label="Búsqueda específica">
     <fieldset class="category-selection">
       <legend>Categoría</legend>
       <div class="recipe-categories">
       @for (category of categories; track category.type) {
-        <button class="category-card" type="button" [attr.aria-pressed]="draftCategory() === category.type" (click)="selectCategory(category.type)">
+        <button class="category-card" type="button" [attr.aria-pressed]="draftCategories().includes(category.type)" (click)="selectCategory(category.type)">
           <span class="category-illustration" aria-hidden="true"><app-meal-icon [mealType]="category.type" /></span>
           <span class="category-name">{{ category.label }}</span>
-          @if (draftCategory() === category.type) { <app-icon class="category-check" name="check" /> }
+          @if (draftCategories().includes(category.type)) { <app-icon class="category-check" name="check" /> }
         </button>
       }
       </div>
@@ -53,15 +52,13 @@
           <div class="additional-filters-content">
             <app-difficulty-slider [value]="draftDifficulty()" (valueChange)="draftDifficulty.set($event)" />
             <app-time-filter [value]="draftTime()" (valueChange)="draftTime.set($event)" />
-            @if (entrySearchError()) { <p class="entry-search-error" role="alert">Escribe un nombre o selecciona una categoría, una dificultad, un tiempo o algún ingrediente.</p> }
-            <button class="entry-search-button" type="submit"><app-icon name="search" />Buscar</button>
+            <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
           </div>
         </div>
       </div>
     </div>
   </form>
 
-  @if (showResults()) {
   @if (auth.canEdit()) {
     <div class="recipe-stats" [attr.aria-busy]="loading.isLoading('recipe-stats')">
       @if (stats$ | async; as stats) {
@@ -80,6 +77,7 @@
     @if (loading.isLoading('recipe-stats')) { <p class="loading-status" role="status">Cargando los contadores de recetas…</p> }
     @if (statsError()) { <p role="alert">No se pudieron cargar los contadores. <button type="button" (click)="retryStats()">Reintentar</button></p> }
   }
+  @if (showResults()) {
   <div #recipeResultsHeading class="recipe-list-header">
     <div class="recipe-results-heading">
       <h2>{{ categoryLabel() }}</h2>

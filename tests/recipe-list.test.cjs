@@ -53,6 +53,22 @@ test('ingredient filter state is isolated from callers and selection order does 
   first.subscription.unsubscribe();
 });
 
+test('category selections are isolated, ignore order and duplicates, and reset pagination when changed', async () => {
+  const { list, state, connect, settled } = setup();
+  const categories = ['Plato', 'Postre'];
+  list.setFilters({ ...list.filters, mealType: categories });
+  categories.push('Entrante'); list.filters.mealType.push('Desayuno');
+  assert.deepEqual(Array.from(list.filters.mealType), ['Plato', 'Postre']);
+  const first = connect(); await settled(); list.loadMore(); await settled();
+  const count = state.calls.length;
+  list.setFilters({ ...list.filters, mealType: ['Postre', 'Plato', 'Postre'] }); await settled();
+  assert.equal(state.calls.length, count);
+  list.setFilters({ ...list.filters, mealType: ['Plato'] }); await settled();
+  assert.equal(state.calls.length, count + 1); assert.equal(state.calls.at(-1).offset, 0);
+  assert.equal(first.last().items.length, 20);
+  first.subscription.unsubscribe();
+});
+
 function setup() {
   const state = { calls: [], errors: [], count: 75, fail: false, hold: null, maxResponse: 1000, now: 0 };
   const changes = new BehaviorSubject(0);

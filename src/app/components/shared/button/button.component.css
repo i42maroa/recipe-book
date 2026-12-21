@@ -36,7 +36,3 @@
   background: var(--color-border);
   color: var(--color-secondary);
 }
-.add-recipe {
-  min-width: 137px;
-  margin-bottom: 3px;
-}

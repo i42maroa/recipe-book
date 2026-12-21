@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const { loadService } = require('./helpers/load-service.cjs');
 const measures = loadService('src/app/utils/ingredient-measures.utils.ts', {});
 const scroll = loadService('src/app/utils/dialog-scroll.utils.ts', {});
+const roles = loadService('src/app/utils/recipe-ingredients.utils.ts', {});
 const plain = value => JSON.parse(JSON.stringify(value));
 const rows = [
   { originalId: 'milk', ingredient: { id: 'oats', name: 'Bebida de avena', category: 'Liquidos' }, amount: { kind: 'specific', unit: 'ml', value: 150 } },
@@ -22,6 +23,7 @@ function fixture(initialSelection = null) {
     '@angular/core': { Component: () => value => value, inject: token => injections[token], DestroyRef: 'DestroyRef', signal, input,
       computed: read => read, output: () => ({ emit() {} }), viewChild, afterNextRender: callback => state.renders.push(callback) },
     '../../utils/ingredient-measures.utils': measures, '../../utils/dialog-scroll.utils': scroll,
+    '../../utils/recipe-ingredients.utils': roles,
   });
   const dialog = new RecipeShoppingDialogComponent(); dialog.rows.set(structuredClone(rows)); dialog.initialSelection.set(initialSelection);
   dialog.confirmed.emit = value => state.confirmed.push(plain(value)); dialog.closed.emit = () => { state.closed++; };
@@ -43,6 +45,25 @@ test('save retries preserve the submitted subset and block changes while saving 
   dialog.busy.set(true); dialog.toggle('milk', false); dialog.confirm(); dialog.close();
   assert.equal(state.confirmed.length, 1); assert.equal(state.closed, 0); assert.equal(dialog.selectedCount(), 1);
   dialog.busy.set(false); dialog.close(); assert.equal(state.closed, 1);
+});
+
+test('shopping choices group by recipe role while preserving replacements, quantities and selection', () => {
+  const { dialog, state } = fixture();
+  dialog.rows.set([
+    { ...rows[2], role: 'optional' },
+    { ...rows[0], role: 'secondary' },
+    rows[1],
+  ]);
+  assert.deepEqual(plain(dialog.groups().map(group => [group.label, group.rows.map(row => row.originalId)])), [
+    ['Principales', ['oats']], ['Secundarios', ['milk']], ['Opcionales', ['tomato']],
+  ]);
+  assert.equal(dialog.groups()[1].rows[0].ingredient.id, 'oats');
+  assert.equal(dialog.amountLabel(dialog.groups()[1].rows[0]), '150 ml');
+  dialog.toggle('milk', false); dialog.confirm();
+  assert.deepEqual(state.confirmed, [['tomato', 'oats']]);
+  assert.equal(dialog.selectedCount(), 2);
+  dialog.rows.set([{ ...rows[2], role: 'optional' }]);
+  assert.deepEqual(plain(dialog.groups().map(group => group.label)), ['Opcionales']);
 });
 
 test('native modal lifecycle locks scrolling and restores the trigger focus when destroyed', () => {
