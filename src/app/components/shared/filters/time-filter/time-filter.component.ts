@@ -10,6 +10,7 @@ import { RecipeTimeFilter, RECIPE_TIME_FILTER_LABELS } from '../../../../utils/r
 export class TimeFilterComponent {
   readonly value = input<RecipeTimeFilter>('');
   readonly valueChange = output<RecipeTimeFilter>();
+  readonly noMaximumLabel = RECIPE_TIME_FILTER_LABELS[''];
   readonly options = [
     { value: 'under-15', marker: '15', label: RECIPE_TIME_FILTER_LABELS['under-15'], angle: 90 },
     { value: 'under-30', marker: '30', label: RECIPE_TIME_FILTER_LABELS['under-30'], angle: 180 },

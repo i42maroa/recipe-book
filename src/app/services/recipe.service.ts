@@ -10,7 +10,7 @@ import { RecipePhotoChanges, RecipePhotoService } from './recipe-photo.service';
 import { CacheService } from './cache.service';
 import { environment } from '../../environments/environment';
 import { MIN_SEARCH_LENGTH } from '../utils/search.utils';
-import type { RecipeTimeFilter } from '../utils/recipe-filters.utils';
+import { RecipeTimeFilter, RECIPE_TIME_FILTER_MAX_MINUTES } from '../utils/recipe-filters.utils';
 import { RecipeCardRow, RecipeRow } from '../models/database.model';
 import { mapIngredientAmounts } from '../utils/ingredient-amount.utils';
 import { mapRecipeIngredientRoles } from '../utils/recipe-ingredients.utils';
@@ -136,7 +136,8 @@ export class RecipeService {
       ? client.rpc('search_recipes_filtered', { p_ingredient_ids: ingredientIds, p_sort: filters.sort,
         p_search: filters.search.trim().length >= MIN_SEARCH_LENGTH ? filters.search.trim() : '',
         p_status: !this.auth.canEdit() ? 'published' : filters.pending === 'all' ? null : filters.pending === 'pending' ? 'testing' : filters.pending === 'done' ? 'published' : 'draft',
-        p_meal_type: mealTypes.length === 1 ? mealTypes[0] : null, p_difficulty: filters.difficulty || null, p_time: filters.time ?? '',
+        // Deployed RPCs use strict time ranges; apply the inclusive limit below before counting and pagination.
+        p_meal_type: mealTypes.length === 1 ? mealTypes[0] : null, p_difficulty: filters.difficulty || null, p_time: '',
       }, countOptions).returns<RecipeCardRow[]>()
         .select(selection)
       : client.from('recipes').select(selection, countOptions);
@@ -150,10 +151,7 @@ export class RecipeService {
     if (mealTypes.length === 1) query = query.contains('meal_types', mealTypes);
     else if (mealTypes.length > 1) query = query.overlaps('meal_types', mealTypes);
     if (filters.difficulty) query = query.eq('difficulty', filters.difficulty);
-    if (filters.time === 'under-15') query = query.lt('minutes', 15);
-    else if (filters.time === 'under-30') query = query.lt('minutes', 30);
-    else if (filters.time === 'under-45') query = query.lt('minutes', 45);
-    else if (filters.time === 'over-60') query = query.gt('minutes', 60);
+    if (filters.time) query = query.lte('minutes', RECIPE_TIME_FILTER_MAX_MINUTES[filters.time]);
     if (!ingredientIds.length) {
       switch (filters.sort) {
         case 'name': query = query.order('name'); break;

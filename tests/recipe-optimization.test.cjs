@@ -212,24 +212,24 @@ test('multiple categories match any selection before counting and pagination, in
   }
 });
 
-test('clock filters exclude unknown durations, enforce strict boundaries and filter counts before pagination with or without ingredients', async () => {
+test('clock filters include the selected maximum, exclude unknown durations and filter counts before pagination with or without ingredients', async () => {
   const { RecipeService } = loadService('src/app/services/recipe.service.ts', {}, {}, {
     '../utils/recipe-schema.utils': loadService('src/app/utils/recipe-schema.utils.ts', {}),
+    '../utils/recipe-filters.utils': loadService('src/app/utils/recipe-filters.utils.ts', {}),
     '../../environments/environment': { environment: { supabaseUrl: 'test' } },
   });
   const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61];
   for (const ingredientIds of [[], ['tomato']]) {
-    for (const [time, expected] of [['', durations], ['under-15', [14]], ['under-30', [14, 15, 29]], ['under-45', [14, 15, 29, 30, 44]], ['over-60', [61]]]) {
+    for (const [time, expected] of [['', durations], ['under-15', [14, 15]], ['under-30', [14, 15, 29, 30]], ['under-45', [14, 15, 29, 30, 44, 45]], ['over-60', [14, 15, 29, 30, 44, 45, 46, 60]]]) {
       const calls = [];
       let matches = durations, offset = 0, end = 1;
       const builder = {
         select() { return this; }, returns() { return this; }, order() { return this; },
-        lt(field, value) { assert.equal(field, 'minutes'); calls.push('filter'); matches = matches.filter(minutes => minutes !== null && minutes < value); return this; },
-        gt(field, value) { assert.equal(field, 'minutes'); calls.push('filter'); matches = matches.filter(minutes => minutes !== null && minutes > value); return this; },
+        lte(field, value) { assert.equal(field, 'minutes'); calls.push('filter'); matches = matches.filter(minutes => minutes !== null && minutes <= value); return this; },
         range(from, to) { calls.push('range'); offset = from; end = to; return this; },
         then(resolve) { resolve({ data: matches.slice(offset, end + 1).map(minutes => ({ id: String(minutes), minutes })), count: matches.length, error: null }); },
       };
-      const client = { from: () => { assert.equal(ingredientIds.length, 0); return builder; }, rpc: () => { assert.equal(ingredientIds.length, 1); return builder; } };
+      const client = { from: () => { assert.equal(ingredientIds.length, 0); return builder; }, rpc: (_name, args) => { assert.equal(ingredientIds.length, 1); assert.equal(args.p_time, ''); return builder; } };
       const service = new RecipeService({ configured: true, requireClient: () => client }, {}, {});
       const batch = await service.getBatch({ ...filters, time, ingredientIds }, 0, 2);
       assert.deepEqual(Array.from(batch.items, card => card.minutes), expected.slice(0, 2));

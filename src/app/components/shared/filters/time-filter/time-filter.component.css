@@ -2,9 +2,10 @@
 .time-filter { min-width: 0; margin: 0; padding: 18px 22px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
 legend { padding: 0 6px; color: var(--color-primary-dark); font-size: 13px; font-weight: 600; }
 .time-preview { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; }
-.clock-face { position: relative; flex: 0 0 180px; width: 180px; height: 180px; border-radius: 50%; background: var(--color-surface); }
-svg { width: 100%; height: 100%; stroke: var(--color-border); stroke-width: 2; }
-.clock-stop { position: absolute; z-index: 1; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 50%; background: var(--color-surface); color: var(--color-text-secondary); font: 600 14px var(--font-sans); cursor: pointer; }
+.clock-face { position: relative; flex: 0 0 180px; width: 180px; height: 180px; border-radius: 50%; background: var(--color-surface); --time-angle: 0deg; }
+.clock-face::before { position: absolute; inset: 5px; border-radius: 50%; background: conic-gradient(var(--color-success-soft) 0deg var(--time-angle), transparent var(--time-angle) 360deg); pointer-events: none; content: ''; }
+svg { position: relative; width: 100%; height: 100%; stroke: var(--color-border); stroke-width: 2; }
+.clock-stop { position: absolute; z-index: 1; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--color-text-secondary); font: 600 14px var(--font-sans); cursor: pointer; }
 .clock-stop[data-time='under-15'] { top: 68px; right: 0; }
 .clock-stop[data-time='under-30'] { bottom: 0; left: 68px; }
 .clock-stop[data-time='under-45'] { top: 68px; left: 0; }

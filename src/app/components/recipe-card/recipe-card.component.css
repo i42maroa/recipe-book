@@ -113,6 +113,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.recipe-card-classification-meta {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.recipe-card-servings {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-text-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
 .cuisine-tag {
   display: inline-flex;
   align-items: center;
@@ -146,10 +162,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
-}
-.recipe-ingredient-count {
-  color: var(--color-text-muted);
-  font-size: 10px;
 }
 .personal-marks { display: flex; flex-wrap: wrap; gap: 6px; }
 .personal-mark { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 10px; font-size: 10px; line-height: 14px; }
@@ -196,6 +208,6 @@
 }
 
 .recipe-card-meta app-icon { width: 12px; height: 12px; }
-.recipe-card-meta app-icon[name="person"] { width: 11px; height: 11px; }
+.recipe-card-servings app-icon { width: 11px; height: 11px; }
 .rating-icon { width: 13px; height: 13px; vertical-align: -2px; }
 
