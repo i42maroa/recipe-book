@@ -31,7 +31,10 @@
         @for (tool of recipe().tools ?? []; track tool) { <span class="cuisine-tag" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
         @if (recipe().fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
       </span>
-      @if (!showPhoto() && recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
+      <span class="recipe-card-classification-meta">
+        @if (!showPhoto() && recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
+        @if (recipe().servings) { <span class="recipe-card-servings" [attr.aria-label]="recipe().servings + ' comensales'"><app-icon class="meta-icon" name="person" />{{ recipe().servings }}</span> }
+      </span>
     </span>
     <span class="recipe-title">{{ recipe().name }}</span>
     @if (favorite() || pending()) {
@@ -40,7 +43,6 @@
         @if (pending()) { <span class="personal-mark pending-mark"><app-icon name="pending" />Pendiente de hacer</span> }
       </span>
     }
-    <span class="recipe-ingredient-count">{{ recipe().ingredientCount }} {{ recipe().ingredientCount === 1 ? 'ingrediente' : 'ingredientes' }}</span>
     @if (matchedIngredients().length) {
       <span class="matched-ingredients" role="group" aria-label="Ingredientes que coinciden con el filtro">
         @for (ingredient of matchedIngredients(); track ingredient.id) {
@@ -51,7 +53,6 @@
     <span class="recipe-card-bottom-row">
       <span class="recipe-card-meta">
         @if (recipe().minutes) { <span><app-icon class="meta-icon" name="clock" />{{ recipe().minutes }} min</span> }
-        @if (recipe().servings) { <span><app-icon class="meta-icon" name="person" />{{ recipe().servings }}</span> }
       </span>
       @if (recipe().rating) { <span class="rating"><app-icon class="rating-icon" name="star" /> {{ recipe().rating }} / 10</span> }
     </span>

@@ -6,11 +6,19 @@ import { ValueSource, controlValues, isCompleteSearch, recipeSearch } from './se
 export type RecipeTimeFilter = '' | 'under-15' | 'under-30' | 'under-45' | 'over-60';
 
 export const RECIPE_TIME_FILTER_LABELS: Record<RecipeTimeFilter, string> = {
-  '': 'Cualquier hora',
-  'under-15': 'Menos de 15 min',
-  'under-30': 'Menos de 30 min',
-  'under-45': 'Menos de 45 min',
-  'over-60': 'Más de 1 hora',
+  '': 'Sin tiempo máximo',
+  'under-15': 'Hasta 15 min',
+  'under-30': 'Hasta 30 min',
+  'under-45': 'Hasta 45 min',
+  'over-60': 'Hasta 1 hora',
+};
+
+// Preserve the existing URL values while treating every clock choice as an inclusive maximum.
+export const RECIPE_TIME_FILTER_MAX_MINUTES: Record<Exclude<RecipeTimeFilter, ''>, number> = {
+  'under-15': 15,
+  'under-30': 30,
+  'under-45': 45,
+  'over-60': 60,
 };
 
 export function parseRecipeTimeFilter(value: string | null): RecipeTimeFilter {

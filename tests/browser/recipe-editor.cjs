@@ -193,8 +193,8 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     console.log('PASS independent photo upload, publication, badge position and member visibility');
     for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
-      await waitFor("!!document.querySelector('.personal-rating button:not(:disabled)')");
-      await evaluate("document.querySelector('.personal-rating button').focus(); document.querySelector('.personal-rating button').click()");
+      await waitFor("!!document.querySelector('.recipe-ratings .rating-action:not(:disabled)')");
+      await evaluate("document.querySelector('.recipe-ratings .rating-action').focus(); document.querySelector('.recipe-ratings .rating-action').click()");
       await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]')");
       assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog dialog').matches(':modal')"), true);
       assert.equal(await evaluate("document.body.style.overflow"), 'hidden');
@@ -207,11 +207,12 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       await screenshot('rating-dialog-' + label);
       await evaluate("document.querySelector('app-recipe-rating-dialog .cancel-rating').click()");
       await waitFor("!document.querySelector('app-recipe-rating-dialog')");
+      assert.equal(await evaluate("!!document.querySelector('app-recipe-community dialog[open]')"), false);
       assert.equal(await evaluate("document.body.style.overflow"), '');
-      assert.equal(await evaluate("document.activeElement === document.querySelector('.personal-rating button')"), true);
+      assert.equal(await evaluate("document.activeElement === document.querySelector('.recipe-ratings .rating-action')"), true);
       assert.equal(personalRating, null); assert.equal(ratingSaves, 0);
     }
-    await evaluate("document.querySelector('.personal-rating button').click()");
+    await evaluate("document.querySelector('.recipe-ratings .rating-action').click()");
     await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]')");
     assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog .rating-value').textContent.trim()"), '0 / 10');
     await evaluate("document.querySelector('app-recipe-rating-dialog [data-score=\"9\"]').click()");
@@ -219,6 +220,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await evaluate("document.querySelector('app-recipe-rating-dialog .save-rating').click()");
     await waitFor("!!document.querySelector('app-recipe-rating-dialog [role=alert]') && !document.querySelector('app-recipe-rating-dialog .save-rating').disabled");
     assert.equal(personalRating, null);
+    assert.equal(await evaluate("!!document.querySelector('app-recipe-community dialog[open]')"), false);
     assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog .rating-value').textContent.trim()"), '9 / 10');
     let releaseRating; holdRating = new Promise(resolve => { releaseRating = resolve; });
     await evaluate("document.querySelector('app-recipe-rating-dialog .save-rating').click()");
@@ -226,9 +228,18 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await evaluate("document.querySelector('app-recipe-rating-dialog dialog').dispatchEvent(new Event('cancel', { cancelable: true }))");
     assert.equal(await evaluate("!!document.querySelector('app-recipe-rating-dialog dialog[open]')"), true);
     releaseRating(); holdRating = null;
-    await waitFor("!document.querySelector('app-recipe-rating-dialog') && !document.querySelector('.personal-rating button').disabled");
+    await waitFor("!document.querySelector('app-recipe-rating-dialog') && !document.querySelector('.recipe-ratings .rating-action').disabled");
     assert.equal(personalRating, 9); assert.equal(ratingSaves, 2);
-    await evaluate("document.querySelector('.personal-rating button').click()");
+    await waitFor("!!document.querySelector('app-recipe-community dialog[open]')");
+    assert.equal(await evaluate("document.querySelectorAll('dialog:modal').length"), 1);
+    assert.equal(await evaluate("document.body.style.overflow"), 'hidden');
+    assert.equal(await evaluate("document.activeElement === document.querySelector('#annotation-text')"), true);
+    assert.equal(await evaluate("document.querySelector('#annotation-text').value"), '');
+    await screenshot('annotation-after-rating');
+    await evaluate("document.querySelector('app-recipe-community .close-dialog').click()");
+    await waitFor("!document.querySelector('app-recipe-community dialog[open]')");
+    assert.equal(await evaluate("document.body.style.overflow"), '');
+    await evaluate("document.querySelector('.recipe-ratings .rating-action').click()");
     await waitFor("document.querySelector('app-recipe-rating-dialog .rating-value')?.textContent.trim() === '9 / 10'");
     await evaluate("document.querySelector('app-recipe-rating-dialog [data-score=\"4\"]').click(); document.querySelector('app-recipe-rating-dialog .cancel-rating').click()");
     await waitFor("!document.querySelector('app-recipe-rating-dialog')");
