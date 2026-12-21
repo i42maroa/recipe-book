@@ -12,7 +12,7 @@
   } @else if (searching()) {
     <div class="ingredient-results" aria-label="Ingredientes disponibles">
       @for (ingredient of results(); track ingredient.id) {
-        <button class="ingredient-option" type="button" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="add(ingredient.id)">{{ ingredient.name }} <app-icon name="plus" /></button>
+        <button class="ingredient-option add-action" type="button" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="add(ingredient.id)">{{ ingredient.name }} <app-icon name="plus" /></button>
       } @empty {
         <p role="status">No hay ingredientes disponibles que coincidan.</p>
       }
@@ -24,7 +24,7 @@
       <div class="new-ingredient-controls">
         <app-select-filter label="Categoría del nuevo ingrediente" placeholder="Elige una categoría" ariaLabel="Categoría del nuevo ingrediente" [options]="newCategoryOptions" [formControl]="newCategory" />
         <app-ingredient-measures [form]="newMeasures" [category]="newCategory.value" />
-        <button class="create-ingredient" type="button" [disabled]="disabled() || addingIngredient() || newCategory.invalid || newMeasures.invalid" (click)="createIngredient()"><app-icon name="plus" />{{ addingIngredient() ? 'Creando…' : 'Crear y añadir ingrediente' }}</button>
+        <button class="create-ingredient add-action" type="button" [disabled]="disabled() || addingIngredient() || newCategory.invalid || newMeasures.invalid" (click)="createIngredient()"><app-icon name="plus" />{{ addingIngredient() ? 'Creando…' : 'Crear y añadir ingrediente' }}</button>
       </div>
     </div>
   }

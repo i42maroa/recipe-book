@@ -1,9 +1,6 @@
 <section class="recipes-page">
   @if (auth.canEdit()) {
-    <div class="page-heading">
-      <app-button customClass="add-recipe" (clicked)="forms.openForm('recipe')">Nueva receta</app-button>
-    </div>
-    <button class="floating-add-button" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
+    <button class="floating-add-button always-visible add-action" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
   }
 
   <form class="recipe-search" role="search" aria-label="Buscar recetas" (submit)="$event.preventDefault(); searchRecipes()">
@@ -24,7 +21,7 @@
           @if (search.value.trim().length >= 2) { <button class="search-context" type="button" (click)="setSearchBy('name')">Nombre: {{ search.value.trim() }}</button> }
         }
       </div>
-      <button class="entry-search-button" type="submit"><app-icon name="search" />Buscar</button>
+      <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
     </div>
     @if (entrySearchError()) { <p class="entry-search-error" role="alert">Introduce un nombre o selecciona algún filtro para buscar recetas.</p> }
   </form>
@@ -55,7 +52,7 @@
           <div class="additional-filters-content">
             <app-difficulty-slider [value]="draftDifficulty()" (valueChange)="draftDifficulty.set($event)" />
             <app-time-filter [value]="draftTime()" (valueChange)="draftTime.set($event)" />
-            <button class="entry-search-button" type="submit"><app-icon name="search" />Buscar</button>
+            <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
           </div>
         </div>
       </div>

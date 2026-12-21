@@ -24,7 +24,12 @@ const row = () => ({ id: rid, name: recipe.name, minutes: recipe.minutes, servin
   status: recipe.status, pending: recipe.status !== 'published', updated_at: recipe.version, created_at: recipe.version,
   meal_types: recipe.mealTypes, difficulty: recipe.difficulty, fitness: recipe.fitness, tools: recipe.tools ?? [],
   source_url: recipe.sourceUrl, annotations: recipe.annotations ?? '', rating: null, rating_count: 0,
-  recipe_ingredients: recipe.ingredientIds.map(ingredient_id => ({ ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: 'none' })),
+  recipe_ingredients: recipe.ingredientIds.map(ingredient_id => {
+    const amount = recipe.ingredientAmounts?.[ingredient_id];
+    return { ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: amount?.kind ?? 'none',
+      amount_value: amount?.value ?? null, amount_unit: amount?.unit ?? null,
+      amount_base_unit: amount?.baseUnit ?? null, amount_unit_quantity: amount?.unitQuantity ?? null };
+  }),
   recipe_steps: recipe.steps.map((description, position) => ({ description, position: position + 1 })),
   recipe_cuisine_types: [], recipe_photos: recipe.photos ?? [], recipe_ingredient_alternatives: [],
 });
@@ -179,6 +184,10 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     console.log('PASS independent photo upload, publication, badge position and member visibility');
     recipe.ingredientIds.push(riceId, parsleyId);
     recipe.ingredientRoles[riceId] = 'main'; recipe.ingredientRoles[parsleyId] = 'optional';
+    recipe.ingredientAmounts = {
+      [riceId]: { kind: 'specific', unit: 'g', value: 200 },
+      [iid]: { kind: 'specific', unit: 'pieza', value: 3 },
+    };
     await evaluate("Object.keys(localStorage).filter(key => key.startsWith('laurel:cache:recipe-detail:')).forEach(key => localStorage.removeItem(key))");
     await send('Page.navigate', { url: origin + '/recipes/' + rid });
     await waitFor("document.querySelectorAll('.ingredient-role-group').length === 3 && !!document.querySelector('.shopping-container:not(:disabled)')");
@@ -196,7 +205,22 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!document.querySelector('app-recipe-shopping-dialog')");
     const stored = await evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('laurel:shopping:v1:'))))");
     assert.deepEqual(stored.map(item => item.name).sort(), ['Arroz', 'Tomate']);
+    assert.deepEqual(stored.find(item => item.id === riceId).amounts, [{ kind: 'specific', unit: 'g', value: 200 }]);
+    assert.deepEqual(stored.find(item => item.id === iid).amounts, [{ kind: 'specific', unit: 'pieza', value: 3 }]);
     console.log('PASS shopping modal shows all three recipe roles and adds only checked ingredients');
+    await send('Page.navigate', { url: origin + '/shopping' });
+    await waitFor("document.querySelectorAll('.shopping-row').length === 2");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.shopping-row')].map(row => [row.querySelector('strong').textContent.trim(), row.querySelector('.quantity-button').textContent.trim(), row.querySelectorAll('.stepper-button').length]).sort((a, b) => a[0].localeCompare(b[0]))"), [['Arroz', '200 g', 0], ['Tomate', '3 uds.', 2]]);
+    await screenshot('shopping-quantities-mobile');
+    await evaluate("[...document.querySelectorAll('.shopping-row')].find(row => row.textContent.includes('Arroz')).querySelector('.quantity-button').click()");
+    await waitFor("!!document.querySelector('app-shopping-amount-dialog input[type=number]')");
+    assert.equal(await evaluate("document.querySelector('app-shopping-amount-dialog input[type=number]').value"), '200');
+    await input('app-shopping-amount-dialog input[type=number]', '250');
+    await click('Aplicar cantidad');
+    await waitFor("!document.querySelector('app-shopping-amount-dialog') && [...document.querySelectorAll('.quantity-button')].some(button => button.textContent.trim() === '250 g')");
+    await send('Page.navigate', { url: origin + '/shopping' });
+    await waitFor("[...document.querySelectorAll('.quantity-button')].some(button => button.textContent.trim() === '250 g')");
+    console.log('PASS recipe quantities retain grams and units, only units have steppers, and measured amounts remain editable');
     assert.deepEqual(exceptions, []);
     fs.writeFileSync('.angular/recipe-editor-browser.json', JSON.stringify({ passed: true, calls, exceptions }, null, 2));
   } finally { ws?.close(); chrome?.kill(); await new Promise(resolve => server.close(resolve)); }

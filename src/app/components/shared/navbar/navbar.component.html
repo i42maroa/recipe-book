@@ -29,7 +29,7 @@
       <nav class="detail-nav" aria-label="Acciones del perfil">
         <p class="detail-name" [title]="community.profile()?.displayName || 'Mi perfil'">{{ community.profile()?.displayName || 'Mi perfil' }}</p>
         <div class="detail-edit-actions" role="group" aria-label="Gestión del perfil">
-          <a class="nav-item edit-action" routerLink="/profile/edit" routerLinkActive="active"><app-icon class="nav-icon" name="edit" /> Editar perfil</a>
+          <a class="nav-item" routerLink="/profile/edit" routerLinkActive="active"><app-icon class="nav-icon" name="edit" /> Editar perfil</a>
           @if (auth.canEdit()) { <a class="nav-item" routerLink="/profile/users" routerLinkActive="active"><app-icon class="nav-icon" name="person" /> Usuarios</a> }
         </div>
       </nav>
@@ -45,12 +45,12 @@
               <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'pending')"><app-icon class="nav-icon" name="pending" /> {{ community.preference(current.item.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer' }}</button>
             }
               @if (!recipeActions.hasAnnotation()) {
-                <button class="nav-item edit-action" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> Añadir anotación</button>
+                <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> Añadir anotación</button>
               }
           }
           @if (auth.canEdit()) {
           <div class="detail-edit-actions" role="group" aria-label="Edición">
-            <button class="nav-item edit-action" type="button" [disabled]="deleting() || recipeActions.busy()" (click)="edit(current)"><app-icon class="nav-icon" name="edit" /> Editar</button>
+            <button class="nav-item" type="button" [disabled]="deleting() || recipeActions.busy()" (click)="edit(current)"><app-icon class="nav-icon" name="edit" /> Editar</button>
             <button class="nav-item delete-action" type="button" [disabled]="deleting() || recipeActions.busy()" (click)="remove(current)"><app-icon class="nav-icon" name="trash" /> {{ deleting() ? 'Eliminando…' : 'Eliminar' }}</button>
           </div>
           }

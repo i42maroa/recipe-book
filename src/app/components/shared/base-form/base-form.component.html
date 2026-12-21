@@ -48,7 +48,7 @@
           <h3>{{ categoryLabel(group.category) }}</h3>
           <div class="ingredient-category-options">
             @for (ingredient of group.ingredients; track ingredient.id) {
-              <button type="button" class="ingredient-search-result" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="addRecipeIngredient(ingredient.id)"><span>{{ ingredient.name }}</span><app-icon name="plus" /></button>
+              <button type="button" class="ingredient-search-result add-action" [attr.aria-label]="'Añadir ' + ingredient.name" (click)="addRecipeIngredient(ingredient.id)"><span>{{ ingredient.name }}</span><app-icon name="plus" /></button>
             }
           </div>
         </section>
@@ -58,7 +58,7 @@
           <label class="field-label"><span class="field-label-title">Nombre del ingrediente</span><input [formControl]="newIngredientName" (keydown.enter)="$event.preventDefault(); createRecipeIngredient()"></label>
           <app-select-filter label="Categoría" placeholder="Elige una categoría" ariaLabel="Categoría del nuevo ingrediente" [options]="newIngredientCategoryOptions" [formControl]="newIngredientCategory"></app-select-filter>
           <app-ingredient-measures [form]="newIngredientMeasures" [category]="newIngredientCategory.value" />
-          <app-button type="button" [disabled]="addingIngredient() || newIngredientName.invalid || newIngredientCategory.invalid || newIngredientMeasures.invalid" (clicked)="createRecipeIngredient()">{{ addingIngredient() ? 'Añadiendo…' : 'Añadir' }}</app-button>
+          <app-button customClass="add-action" type="button" [disabled]="addingIngredient() || newIngredientName.invalid || newIngredientCategory.invalid || newIngredientMeasures.invalid" (clicked)="createRecipeIngredient()">{{ addingIngredient() ? 'Añadiendo…' : 'Añadir' }}</app-button>
         </div>
       }
     </div>
@@ -126,7 +126,7 @@
 
   <footer class="form-actions recipe-form-actions">
     <app-button variant="ghost" type="button" (clicked)="requestCancel()">Cancelar</app-button>
-    <app-button customClass="form-submit" type="submit">{{ savingRecipe ? 'Guardando…' : recipeToEdit ? 'Guardar cambios' : 'Crear borrador' }}</app-button>
+    <app-button [customClass]="recipeToEdit ? 'form-submit' : 'form-submit add-action'" type="submit">{{ savingRecipe ? 'Guardando…' : recipeToEdit ? 'Guardar cambios' : 'Crear borrador' }}</app-button>
   </footer>
 </fieldset>
 </form>
@@ -151,7 +151,7 @@
                         <h3>{{ categoryLabel(group.category) }}</h3>
                         <div class="ingredient-category-options">
                           @for (component of group.ingredients; track component.id) {
-                            <button type="button" class="ingredient-search-result" [attr.aria-label]="'Añadir ' + component.name" (click)="addCompositionIngredient(component.id)"><span>{{ component.name }}</span><app-icon name="plus" /></button>
+                            <button type="button" class="ingredient-search-result add-action" [attr.aria-label]="'Añadir ' + component.name" (click)="addCompositionIngredient(component.id)"><span>{{ component.name }}</span><app-icon name="plus" /></button>
                           }
                         </div>
                       </section>
@@ -161,7 +161,7 @@
                         <label class="field-label"><span class="field-label-title">Nombre del ingrediente</span><input [formControl]="newCompositionName" (keydown.enter)="$event.preventDefault(); createCompositionIngredient()"></label>
                         <app-select-filter label="Categoría" placeholder="Elige una categoría" ariaLabel="Categoría del nuevo componente" [options]="newIngredientCategoryOptions" [formControl]="newCompositionCategory"></app-select-filter>
                         <app-ingredient-measures [form]="newCompositionMeasures" [category]="newCompositionCategory.value" />
-                        <app-button type="button" [disabled]="addingIngredient() || newCompositionName.invalid || newCompositionCategory.invalid || newCompositionMeasures.invalid" (clicked)="createCompositionIngredient()">{{ addingIngredient() ? 'Añadiendo…' : 'Añadir' }}</app-button>
+                        <app-button customClass="add-action" type="button" [disabled]="addingIngredient() || newCompositionName.invalid || newCompositionCategory.invalid || newCompositionMeasures.invalid" (clicked)="createCompositionIngredient()">{{ addingIngredient() ? 'Añadiendo…' : 'Añadir' }}</app-button>
                       </div>
                     }
                   </div>
@@ -181,7 +181,7 @@
                   </div>
                 </fieldset>
               }
-              <footer class="form-actions"><app-button variant="ghost" (clicked)="requestCancel()">Cancelar</app-button><app-button customClass="form-submit" type="submit">{{ savingIngredient() ? 'Guardando…' : (ingredientToEdit ? 'Guardar ingrediente' : 'Añadir ingrediente') }} <app-icon name="arrow-right" /></app-button></footer>
+              <footer class="form-actions"><app-button variant="ghost" (clicked)="requestCancel()">Cancelar</app-button><app-button [customClass]="ingredientToEdit ? 'form-submit' : 'form-submit add-action'" type="submit">{{ savingIngredient() ? 'Guardando…' : (ingredientToEdit ? 'Guardar ingrediente' : 'Añadir ingrediente') }} <app-icon name="arrow-right" /></app-button></footer>
             </fieldset>
 </form>
           }

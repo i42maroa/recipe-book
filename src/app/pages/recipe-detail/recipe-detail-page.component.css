@@ -170,7 +170,7 @@
 .ingredient-actions .alternatives-label { flex: initial; }
 .ingredient-actions .alternatives-label strong { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .shopping-container { box-sizing: border-box; min-height: 72px; border: 1px solid var(--color-primary); border-radius: 10px; background: var(--color-success-soft); color: var(--color-primary-dark); font: inherit; text-align: left; cursor: pointer; }
-.shopping-symbol { background: #dce8d8; }
+.shopping-symbol { background: rgb(255 255 255 / 18%); }
 .shopping-container:hover:not(:disabled) { background: #e2eddf; }
 .shopping-container:disabled { opacity: .6; cursor: default; }
 .shopping-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }

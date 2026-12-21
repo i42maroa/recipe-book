@@ -27,7 +27,7 @@
     <p class="selection-summary" role="status">{{ selectedCount() }} de {{ rows().length }} ingredientes seleccionados</p>
     <div class="dialog-actions">
       <button type="button" [disabled]="busy()" (click)="close()">Cancelar</button>
-      <button class="primary" type="button" [disabled]="busy() || !selectedCount()" (click)="confirm()"><app-icon name="shopping" />{{ busy() ? 'Añadiendo…' : savePending() ? 'Reintentar guardado' : 'Añadir ingredientes' }}</button>
+      <button class="primary add-action" type="button" [disabled]="busy() || !selectedCount()" (click)="confirm()"><app-icon name="shopping" />{{ busy() ? 'Añadiendo…' : savePending() ? 'Reintentar guardado' : 'Añadir ingredientes' }}</button>
     </div>
   </footer>
 </dialog>

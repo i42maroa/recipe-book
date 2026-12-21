@@ -27,7 +27,7 @@
     <div [class]="'recipe-detail-hero ' + photoClass(recipe)" [class.has-photo]="!!currentPhoto(recipe)">
       @if (auth.canEdit()) {
         <span class="recipe-status-badge" aria-label="Estado de la receta">{{ recipe.status === 'draft' ? 'Creada · Borrador' : recipe.pending ? 'Por probar' : 'Publicada' }}</span>
-        <app-button class="edit-photos-button" customClass="edit-action" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'photos')"><app-icon name="edit" />{{ recipe.photos?.length ? 'Editar fotos' : 'Añadir fotos' }}</app-button>
+        <app-button class="edit-photos-button" [customClass]="recipe.photos?.length ? 'edit-action' : 'add-action'" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'photos')"><app-icon name="edit" />{{ recipe.photos?.length ? 'Editar fotos' : 'Añadir fotos' }}</app-button>
       }
       @if (recipe.status === 'published') {
         <div class="recipe-personal-marks">
@@ -130,7 +130,7 @@
             </button>
             }
             @if (recipe.status !== 'draft') {
-            <button class="shopping-container" type="button" aria-haspopup="dialog" [attr.aria-expanded]="shoppingDialogOpen()" [disabled]="addingToShopping() || shopping.loading() || shopping.saving()" [attr.aria-busy]="addingToShopping()" (click)="openShoppingDialog(recipe)">
+            <button class="shopping-container add-action" type="button" aria-haspopup="dialog" [attr.aria-expanded]="shoppingDialogOpen()" [disabled]="addingToShopping() || shopping.loading() || shopping.saving()" [attr.aria-busy]="addingToShopping()" (click)="openShoppingDialog(recipe)">
               <span class="shopping-symbol" aria-hidden="true"><app-icon name="shopping" /></span>
               <span class="alternatives-label"><strong>{{ addingToShopping() ? 'Añadiendo…' : shoppingSavePending() ? 'Reintentar guardado' : 'Añadir ingredientes al carrito' }}</strong></span>
             </button>
@@ -138,7 +138,7 @@
           </div>
           }
           }
-          @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button customClass="edit-action" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'ingredients')"><app-icon name="edit" />{{ recipe.ingredientIds.length ? 'Editar ingredientes' : 'Añadir ingredientes' }}</app-button></div> }
+          @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button [customClass]="recipe.ingredientIds.length ? 'edit-action' : 'add-action'" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'ingredients')"><app-icon name="edit" />{{ recipe.ingredientIds.length ? 'Editar ingredientes' : 'Añadir ingredientes' }}</app-button></div> }
         </section>
 
         @if (auth.canEdit() || steps.length || recipe.minutes !== null) {
@@ -153,7 +153,7 @@
             }
           </ol>
           @if (auth.canEdit() && !steps.length) { <p class="recipe-section-empty">Todavía no has añadido pasos de preparación.</p> }
-          @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button customClass="edit-action" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'preparation')"><app-icon name="edit" />{{ steps.length ? 'Editar preparación' : 'Añadir preparación' }}</app-button></div> }
+          @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button [customClass]="steps.length ? 'edit-action' : 'add-action'" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'preparation')"><app-icon name="edit" />{{ steps.length ? 'Editar preparación' : 'Añadir preparación' }}</app-button></div> }
         </section>
         }
       </div>

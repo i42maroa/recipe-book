@@ -2,11 +2,11 @@
   <div class="ingredients-heading">
     <h1>Ingredientes</h1>
     @if (auth.canEdit()) {
-      <app-button customClass="add-ingredient" (clicked)="forms.openForm('ingredient')">Añadir ingrediente</app-button>
+      <app-button customClass="add-ingredient add-action" (clicked)="forms.openForm('ingredient')">Añadir ingrediente</app-button>
     }
   </div>
   @if (auth.canEdit()) {
-    <button class="floating-add-button" type="button" aria-label="Añadir ingrediente" title="Añadir ingrediente" (click)="forms.openForm('ingredient')"><app-icon name="plus" /></button>
+    <button class="floating-add-button add-action" type="button" aria-label="Añadir ingrediente" title="Añadir ingrediente" (click)="forms.openForm('ingredient')"><app-icon name="plus" /></button>
   }
   <app-filter-container class="ingredient-tools" gap="10px">
     <app-search-filter placeholder="Busca un ingrediente…" ariaLabel="Buscar ingredientes" [formControl]="search"></app-search-filter>
