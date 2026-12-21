@@ -1,6 +1,7 @@
 import { CuisineType, MealType, RecipeDifficulty, RecipeIngredientAmount } from './recipe.model';
 
 export type BaseFormType = 'recipe' | 'ingredient';
+export type RecipeFormSection = 'details' | 'ingredients' | 'preparation' | 'photos';
 
 export interface RecipeFormValue {
   name: string;

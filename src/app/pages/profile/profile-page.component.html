@@ -15,7 +15,7 @@
           @if (isAdmin()) { <span class="profile-admin"><span aria-hidden="true"></span>Admin</span> }
         </div>
       </div>
-      @if (!visiting()) { <a class="profile-edit" routerLink="/profile/edit"><app-icon name="edit" />Editar perfil</a> }
+      @if (!visiting()) { <a class="profile-edit edit-action" routerLink="/profile/edit"><app-icon name="edit" />Editar perfil</a> }
     </div>
   </header>
 

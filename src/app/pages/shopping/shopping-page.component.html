@@ -47,10 +47,10 @@
                           <button class="quantity-button decrement-unit" type="button" [disabled]="locked() || (amount.value ?? 0) <= 1" [attr.aria-label]="'Restar una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" title="Restar una unidad" (click)="decrementUnit(item, $index)">−1</button>
                           <button class="quantity-button unit-quantity" type="button" [disabled]="locked()" [attr.aria-label]="'Añadir una unidad de ' + item.name + '. Cantidad actual: ' + amountLabel(amount)" [title]="'Añadir una unidad · ' + amountLabel(amount)" (click)="incrementUnit(item, $index)">{{ unitLabel(amount.value) }}</button>
                         </div>
-                      } @else { <button class="quantity-button" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ amountLabel(amount) }}</button> }
+                      } @else { <button class="quantity-button edit-action" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ amountLabel(amount) }}</button> }
                     }
                   </div>
-                } @else { <button class="quantity-button" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ quantityLabel(item) }}</button> }
+                } @else { <button class="quantity-button edit-action" type="button" [disabled]="locked()" [attr.aria-label]="'Editar cantidad de ' + item.name" (click)="editQuantity(item)">{{ quantityLabel(item) }}</button> }
                 <button class="remove-ingredient" type="button" [disabled]="locked()" [attr.aria-label]="'Eliminar ' + item.name + ' de la lista'" (click)="remove(item.id)"><app-icon name="close" /></button>
               </li>
             }

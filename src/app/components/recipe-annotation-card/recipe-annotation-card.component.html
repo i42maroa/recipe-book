@@ -3,7 +3,7 @@
     @if (recipeName()) { <h3 class="annotation-recipe-name">{{ recipeName() }}</h3> }
     <div class="annotation-body">
       <p>{{ annotation().body }}</p>
-      @if (editable()) { <button class="annotation-edit" type="button" aria-label="Editar anotación" title="Editar anotación" aria-haspopup="dialog" [disabled]="editDisabled()" (click)="editRequested.emit()"><app-icon name="edit" /></button> }
+      @if (editable()) { <button class="annotation-edit edit-action" type="button" aria-label="Editar anotación" title="Editar anotación" aria-haspopup="dialog" [disabled]="editDisabled()" (click)="editRequested.emit()"><app-icon name="edit" /></button> }
     </div>
     <ng-content />
   </div>

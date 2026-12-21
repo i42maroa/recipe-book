@@ -1,29 +1,21 @@
     <div class="modal-scrim" (click)="formType === 'ingredient' && requestCancel()">
-      <section class="form-modal" [class.recipe-modal]="formType === 'recipe'" (click)="$event.stopPropagation()" aria-modal="true" role="dialog" [attr.aria-label]="formType === 'recipe' ? (recipeToEdit ? 'Modificar receta' : 'Nueva receta') : (ingredientToEdit ? 'Modificar ingrediente' : 'Nuevo ingrediente')">
-        <header class="form-modal-header"><div><span class="eyebrow">{{ formType === 'recipe' ? (recipeToEdit ? 'EDITAR RECETA' : 'AÑADIR AL RECETARIO') : (ingredientToEdit ? 'EDITAR INGREDIENTE' : 'CATÁLOGO DE INGREDIENTES') }}</span><h2>{{ formType === 'recipe' ? (recipeToEdit ? 'Modificar receta' : 'Nueva receta') : (ingredientToEdit ? 'Modificar ingrediente' : 'Nuevo ingrediente') }}</h2></div><button class="icon-button" type="button" aria-label="Cerrar" [disabled]="busy()" (click)="requestCancel()"><app-icon name="close" /></button></header>
-        @if (ingredientService.loading.isLoading('ingredients')) {
+      <section class="form-modal" [class.recipe-modal]="formType === 'recipe'" (click)="$event.stopPropagation()" aria-modal="true" role="dialog" [attr.aria-label]="formType === 'recipe' ? recipeTitle : (ingredientToEdit ? 'Modificar ingrediente' : 'Nuevo ingrediente')">
+        <header class="form-modal-header"><div><span class="eyebrow">{{ formType === 'recipe' ? (recipeToEdit ? 'EDITAR RECETA' : 'AÑADIR AL RECETARIO') : (ingredientToEdit ? 'EDITAR INGREDIENTE' : 'CATÁLOGO DE INGREDIENTES') }}</span><h2>{{ formType === 'recipe' ? recipeTitle : (ingredientToEdit ? 'Modificar ingrediente' : 'Nuevo ingrediente') }}</h2></div><button class="icon-button" type="button" aria-label="Cerrar" [disabled]="busy()" (click)="requestCancel()"><app-icon name="close" /></button></header>
+        @if (needsIngredients && ingredientService.loading.isLoading('ingredients')) {
           <p class="form-status" role="status">Cargando ingredientes…</p>
-        } @else if (ingredientService.error()) {
+        } @else if (needsIngredients && ingredientService.error()) {
           <p class="form-status" role="alert">No se pudieron cargar los ingredientes. <button type="button" (click)="retryIngredients()">Reintentar</button></p>
         }
         @if (busy()) { <p class="form-status" role="status">Guardando cambios…</p> }
         @switch (formType) {
           @case ('recipe') {
             <form [formGroup]="recipeForm" (ngSubmit)="saveRecipe()" class="form-body recipe-wizard">
-<fieldset class="form-fields" [disabled]="busy() || !ingredientService.loaded() || ingredientService.error() || ingredientService.loading.isLoading('ingredients')" [attr.aria-busy]="busy()">
-  <nav class="form-tabs" role="tablist" aria-label="Secciones de la receta">
-    @for (tab of recipeTabLabels; track tab; let index = $index) {
-      <button type="button" role="tab" [attr.aria-selected]="activeRecipeTab === index" [class.active]="activeRecipeTab === index" [class.completed]="activeRecipeTab > index" (click)="setRecipeTab(index)">
-        <span>{{ index + 1 }}</span>{{ tab }}
-      </button>
-    }
-  </nav>
+<fieldset class="form-fields" [disabled]="busy() || (needsIngredients && (!ingredientService.loaded() || ingredientService.error() || ingredientService.loading.isLoading('ingredients')))" [attr.aria-busy]="busy()">
 
   @if (activeRecipeTab === 0) {
-    <section class="recipe-tab-panel" role="tabpanel" aria-label="Datos de la receta">
+    <section class="recipe-tab-panel" role="region" aria-label="Datos de la receta">
   <div class="recipe-name-state-row">
     <label class="field-label"><span class="field-label-title">Nombre de la receta <b>*</b></span><input formControlName="name"></label>
-    <fieldset class="field-set recipe-state-field"><legend>Estado de la receta <b>*</b></legend><div class="chip-options state-options"><label class="check-chip"><input type="radio" formControlName="pending" value="draft"><span>Creada · Borrador</span></label><label class="check-chip"><input type="radio" formControlName="pending" value="testing"><span>Por probar</span></label><label class="check-chip"><input type="radio" formControlName="pending" value="published"><span>Hecha · Publicar</span></label></div><p>Solo las recetas hechas se muestran a los usuarios. Para publicar necesitas una foto final.</p></fieldset>
   </div>
   @if (recipeForm.controls.name.touched && recipeForm.controls.name.invalid) { <small class="error-text">Escribe el nombre de la receta.</small> }
   <div class="field-row recipe-type-row">
@@ -42,7 +34,7 @@
   }
 
   @if (activeRecipeTab === 1) {
-    <section class="recipe-tab-panel" role="tabpanel" aria-label="Ingredientes">
+    <section class="recipe-tab-panel" role="region" aria-label="Ingredientes">
   <fieldset class="field-set"><legend>Busca y selecciona ingredientes <b>*</b></legend>
     <app-filter-container class="ingredient-filters" layout="search-select" gap="7px">
       <label class="ingredient-search"><span class="input-floating-label">Buscar</span><app-icon class="search-icon" name="search" /><input [formControl]="ingredientSearch" placeholder="Buscar por nombre"></label>
@@ -95,7 +87,7 @@
   }
 
   @if (activeRecipeTab === 2) {
-    <section class="recipe-tab-panel" role="tabpanel" aria-label="Pasos de preparación">
+    <section class="recipe-tab-panel" role="region" aria-label="Pasos de preparación">
   @if (recipeService.toolsAvailable()) {
     <fieldset class="field-set"><legend>Herramientas necesarias <span>(puedes elegir varias)</span></legend><div class="chip-options">@for (tool of tools; track tool) { <label class="check-chip"><input type="checkbox" [checked]="hasTool(tool)" (change)="toggleTool(tool)"><span><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span></label> }</div></fieldset>
   }
@@ -104,7 +96,7 @@
   }
 
   @if (activeRecipeTab === 3) {
-    <section class="recipe-tab-panel recipe-photos-panel" role="tabpanel" aria-label="Fotos de la receta">
+    <section class="recipe-tab-panel recipe-photos-panel" role="region" aria-label="Fotos de la receta">
       <fieldset class="field-set">
         <legend>Fotos de la receta <span>({{ recipePhotoCount }} de 3)</span></legend>
         <p class="photo-upload-help">Añade hasta 3 imágenes. La primera será la imagen principal.</p>
@@ -133,7 +125,7 @@
 
   <footer class="form-actions recipe-form-actions">
     <app-button variant="ghost" type="button" (clicked)="requestCancel()">Cancelar</app-button>
-    <app-button customClass="form-submit" type="submit">{{ savingRecipe ? 'Guardando…' : 'Guardar receta' }}</app-button>
+    <app-button customClass="form-submit" type="submit">{{ savingRecipe ? 'Guardando…' : recipeToEdit ? 'Guardar cambios' : 'Crear borrador' }}</app-button>
   </footer>
 </fieldset>
 </form>

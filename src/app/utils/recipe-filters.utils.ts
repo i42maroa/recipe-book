@@ -27,7 +27,8 @@ interface RecipeFilterControls {
 
 /** One canonical key for equality and cache lookups, independent of tag order. */
 export function recipeFilterKey(filters: RecipeFilters): string {
-  return JSON.stringify([filters.search.trim(), filters.pending, filters.sort, filters.mealType, filters.difficulty,
+  const mealTypes = [...new Set(Array.isArray(filters.mealType) ? filters.mealType : filters.mealType ? [filters.mealType] : [])].sort();
+  return JSON.stringify([filters.search.trim(), filters.pending, filters.sort, mealTypes, filters.difficulty,
     [...new Set(filters.ingredientIds ?? [])].sort(), filters.time ?? '']);
 }
 

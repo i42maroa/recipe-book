@@ -36,12 +36,15 @@ export class RecipeListService {
   searchInput = '';
   scrollPosition: [number, number] = [0, 0];
 
-  get filters(): RecipeFilters { return { ...this.filtersSubject.value, ingredientIds: [...(this.filtersSubject.value.ingredientIds ?? [])] }; }
+  get filters(): RecipeFilters {
+    const filters = this.filtersSubject.value;
+    return { ...filters, mealType: Array.isArray(filters.mealType) ? [...filters.mealType] : filters.mealType, ingredientIds: [...(filters.ingredientIds ?? [])] };
+  }
 
   setFilters(filters: RecipeFilters): void {
     if (this.sameFilters(this.filtersSubject.value, filters)) return;
     this.scrollPosition = [0, 0];
-    this.filtersSubject.next({ ...filters, ingredientIds: [...(filters.ingredientIds ?? [])] });
+    this.filtersSubject.next({ ...filters, mealType: Array.isArray(filters.mealType) ? [...filters.mealType] : filters.mealType, ingredientIds: [...(filters.ingredientIds ?? [])] });
   }
 
   loadMore(): void { this.requests.next(); }

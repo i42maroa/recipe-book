@@ -28,7 +28,7 @@
 .recipe-modal .recipe-wizard {
   flex: 1;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
 }
 .recipe-modal .recipe-tab-panel {
@@ -204,7 +204,7 @@
 }
 .recipe-name-state-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 18px;
 }

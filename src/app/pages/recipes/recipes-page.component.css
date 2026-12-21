@@ -16,18 +16,7 @@
 }
 .page-heading {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-}
-.page-heading h1 {
-  margin: 11px 0 8px;
-  font: 500 clamp(29px, 3vw, 39px)/1.18 var(--font-serif);
-  letter-spacing: -.7px;
-}
-.page-heading h1 em {
-  color: var(--color-primary);
-  font-weight: 500;
+  justify-content: flex-end;
 }
 .recipe-stats {
   display: grid;
@@ -124,6 +113,9 @@
 .category-illustration { display: grid; width: 76px; height: 76px; flex-shrink: 0; place-items: center; border-radius: 50%; background: var(--color-success-soft); }
 .category-illustration app-meal-icon { width: 62px; height: 62px; }
 .recipe-search { min-width: 0; margin-top: 28px; }
+.recipe-search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.recipe-search-fields { min-width: 0; }
+.recipe-search .entry-search-error { color: var(--color-danger); }
 .search-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
 .search-heading h2 { margin: 0; color: var(--color-primary-dark); font: 500 22px var(--font-serif); }
 .recipe-search p { margin: 8px 0 0; color: var(--color-text-secondary); font-size: 12px; }
@@ -188,6 +180,7 @@
   }
 }
 @media (max-width: 760px) {
+  .recipe-search-controls { grid-template-columns: minmax(0, 1fr); }
   .specific-search { padding: 16px; gap: 20px; }
   .recipe-categories { gap: 10px; }
   .category-card { gap: 10px; padding: 14px 8px; border-radius: 10px; }
@@ -197,12 +190,6 @@
   .entry-search-button { justify-self: stretch; }
   .recipes-page {
     padding: 30px 17px 25px;
-  }
-  .page-heading {
-    align-items: flex-start;
-  }
-  .page-heading h1 {
-    font-size: 30px;
   }
   .recipe-stats {
     gap: 7px;
@@ -230,16 +217,10 @@
   }
 }
 @media (max-width: 1024px) {
-  .page-heading > app-button { display: none; }
+  .page-heading { display: none; }
   .recipes-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 460px) {
-  .page-heading {
-    gap: 8px;
-  }
-  .page-heading h1 {
-    font-size: 26px;
-  }
   .recipe-stats small { font-size: 9px; }
   .stat-icon {
     display: none;

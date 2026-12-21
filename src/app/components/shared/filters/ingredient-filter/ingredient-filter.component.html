@@ -36,7 +36,7 @@
       }
     </div>
     @if (purpose() === 'recipe-filter') { <p>Con al menos uno de estos ingredientes. Primero, las recetas con más coincidencias.</p> }
-  } @else {
+  } @else if (purpose() !== 'recipe-filter') {
     <p>{{ selectedCategory() ? 'Selecciona un ingrediente de esta categoría o busca por nombre.' : 'Escribe al menos 2 caracteres y selecciona los ingredientes.' }}</p>
   }
 </div>
