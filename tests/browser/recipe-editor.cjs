@@ -17,13 +17,14 @@ const parsleyId = 'aaaaaaaa-1111-4111-8111-111111111113';
 const rid = 'bbbbbbbb-1111-4111-8111-111111111111';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
 let recipe, version = 0, editor = true, toCook = false, chrome, ws, send, evaluate;
+let personalRating = null, ratingSaves = 0, failRating = false, holdRating = null;
 const calls = [], exceptions = [];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const stamp = () => new Date(Date.UTC(2026, 11, 21, 12, 0, ++version)).toISOString();
 const row = () => ({ id: rid, name: recipe.name, minutes: recipe.minutes, servings: recipe.servings,
   status: recipe.status, pending: recipe.status !== 'published', updated_at: recipe.version, created_at: recipe.version,
   meal_types: recipe.mealTypes, difficulty: recipe.difficulty, fitness: recipe.fitness, tools: recipe.tools ?? [],
-  source_url: recipe.sourceUrl, annotations: recipe.annotations ?? '', rating: null, rating_count: 0,
+  source_url: recipe.sourceUrl, annotations: recipe.annotations ?? '', rating: personalRating, rating_count: personalRating === null ? 0 : 1,
   recipe_ingredients: recipe.ingredientIds.map(ingredient_id => {
     const amount = recipe.ingredientAmounts?.[ingredient_id];
     return { ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: amount?.kind ?? 'none',
@@ -60,9 +61,16 @@ async function mock({ request, requestId }) {
     recipe.status = body.p_status; recipe.version = stamp(); data = null;
   } else if (url.pathname.endsWith('/sync_recipe_photos')) {
     recipe.photos = body.p_photos.map((photo, index) => ({ ...photo, id: photo.id ?? 'cccccccc-1111-4111-8111-' + String(index + 1).padStart(12, '0') })); data = null;
-  } else if (url.pathname.endsWith('/set_recipe_preferences')) { toCook = body.p_changes.to_cook ?? toCook; data = null;
+  } else if (url.pathname.endsWith('/set_recipe_preferences')) {
+    toCook = body.p_changes.to_cook ?? toCook; data = null;
+    if (Object.hasOwn(body.p_changes, 'rating')) {
+      ratingSaves++;
+      if (holdRating) await holdRating;
+      if (failRating) { status = 500; data = { code: 'XX000', message: 'No se pudo guardar la valoración de prueba.' }; failRating = false; }
+      else personalRating = body.p_changes.rating;
+    }
   } else if (url.pathname === '/rest/v1/recipes') { data = recipe ? [row()] : []; total = data.length; }
-  else if (url.pathname === '/rest/v1/recipe_preferences') data = recipe ? [{ recipe_id: rid, favorite: false, to_cook: toCook, rating: null }] : [];
+  else if (url.pathname === '/rest/v1/recipe_preferences') data = recipe ? [{ recipe_id: rid, favorite: false, to_cook: toCook, rating: personalRating }] : [];
   else if (url.pathname === '/rest/v1/ingredients') {
     data = [
       { id: iid, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: null },
@@ -172,7 +180,8 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     assert.equal(recipe.status, 'published');
     await waitFor("[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Añadir a pendientes' && !button.disabled)");
     await click('Añadir a pendientes'); await waitFor("!!document.querySelector('.recipe-personal-marks .personal-pending-badge')");
-    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); badge.left >= hero.left && badge.left - hero.left < 20 && badge.top - hero.top < 20; }"));
+    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const difficulty = document.querySelector('.recipe-detail-hero .difficulty-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); difficulty.left - hero.left === 16 && difficulty.top - hero.top === 16 && badge.left === difficulty.left && badge.top > difficulty.bottom; }"));
+    assert.equal(await evaluate("document.querySelectorAll('.has-recipe .difficulty-badge').length"), 0);
     assert.ok(await evaluate("{ const favorite = document.querySelector('.favorite-toggle').getBoundingClientRect(); const pending = document.querySelector('.personal-pending-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); hero.right - favorite.right < 20 && hero.right - pending.right < 20 && pending.top >= favorite.bottom; }"));
     assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
     await screenshot('published-mobile');
@@ -182,6 +191,68 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!!document.querySelector('.has-recipe h1') && !document.querySelector('.recipe-status-badge')");
     assert.equal(await evaluate("document.querySelectorAll('.edit-photos-button, .recipe-status-button, .recipe-section-actions').length"), 0);
     console.log('PASS independent photo upload, publication, badge position and member visibility');
+    for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      await waitFor("!!document.querySelector('.personal-rating button:not(:disabled)')");
+      await evaluate("document.querySelector('.personal-rating button').focus(); document.querySelector('.personal-rating button').click()");
+      await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]')");
+      assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog dialog').matches(':modal')"), true);
+      assert.equal(await evaluate("document.body.style.overflow"), 'hidden');
+      assert.equal(await evaluate("document.querySelectorAll('app-recipe-rating-dialog .rating-star').length"), 10);
+      assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog .save-rating').disabled"), true);
+      assert.ok(await evaluate("{ const cancel = document.querySelector('app-recipe-rating-dialog .cancel-rating').getBoundingClientRect(); const save = document.querySelector('app-recipe-rating-dialog .save-rating').getBoundingClientRect(); cancel.top === save.top && save.left > cancel.right; }"));
+      assert.ok(await evaluate("document.querySelector('app-recipe-rating-dialog dialog').scrollWidth <= document.querySelector('app-recipe-rating-dialog dialog').clientWidth"));
+      await evaluate("document.querySelector('app-recipe-rating-dialog [data-score=\"7\"]').click()");
+      await waitFor("document.querySelector('app-recipe-rating-dialog .rating-value')?.textContent.trim() === '7 / 10'");
+      await screenshot('rating-dialog-' + label);
+      await evaluate("document.querySelector('app-recipe-rating-dialog .cancel-rating').click()");
+      await waitFor("!document.querySelector('app-recipe-rating-dialog')");
+      assert.equal(await evaluate("document.body.style.overflow"), '');
+      assert.equal(await evaluate("document.activeElement === document.querySelector('.personal-rating button')"), true);
+      assert.equal(personalRating, null); assert.equal(ratingSaves, 0);
+    }
+    await evaluate("document.querySelector('.personal-rating button').click()");
+    await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]')");
+    assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog .rating-value').textContent.trim()"), '0 / 10');
+    await evaluate("document.querySelector('app-recipe-rating-dialog [data-score=\"9\"]').click()");
+    failRating = true;
+    await evaluate("document.querySelector('app-recipe-rating-dialog .save-rating').click()");
+    await waitFor("!!document.querySelector('app-recipe-rating-dialog [role=alert]') && !document.querySelector('app-recipe-rating-dialog .save-rating').disabled");
+    assert.equal(personalRating, null);
+    assert.equal(await evaluate("document.querySelector('app-recipe-rating-dialog .rating-value').textContent.trim()"), '9 / 10');
+    let releaseRating; holdRating = new Promise(resolve => { releaseRating = resolve; });
+    await evaluate("document.querySelector('app-recipe-rating-dialog .save-rating').click()");
+    await waitFor("document.querySelector('app-recipe-rating-dialog .cancel-rating')?.disabled");
+    await evaluate("document.querySelector('app-recipe-rating-dialog dialog').dispatchEvent(new Event('cancel', { cancelable: true }))");
+    assert.equal(await evaluate("!!document.querySelector('app-recipe-rating-dialog dialog[open]')"), true);
+    releaseRating(); holdRating = null;
+    await waitFor("!document.querySelector('app-recipe-rating-dialog') && !document.querySelector('.personal-rating button').disabled");
+    assert.equal(personalRating, 9); assert.equal(ratingSaves, 2);
+    await evaluate("document.querySelector('.personal-rating button').click()");
+    await waitFor("document.querySelector('app-recipe-rating-dialog .rating-value')?.textContent.trim() === '9 / 10'");
+    await evaluate("document.querySelector('app-recipe-rating-dialog [data-score=\"4\"]').click(); document.querySelector('app-recipe-rating-dialog .cancel-rating').click()");
+    await waitFor("!document.querySelector('app-recipe-rating-dialog')");
+    assert.equal(personalRating, 9); assert.equal(ratingSaves, 2);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await click('Puntuar');
+    await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]') && document.querySelector('app-recipe-rating-dialog .rating-value')?.textContent.trim() === '9 / 10'");
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await waitFor("!document.querySelector('app-recipe-rating-dialog')");
+    console.log('PASS rating modal layout, cancel, focus, save/retry, busy guards and navbar entry');
+    for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      await waitFor("!!document.querySelector('.ingredients-heading .shopping-container:not(:disabled)')");
+      assert.deepEqual(await evaluate("{ const button = document.querySelector('.ingredients-heading .shopping-container'); const rect = button.getBoundingClientRect(); [document.querySelectorAll('.shopping-container').length, rect.width, rect.height, !!button.querySelector('app-icon[name=shopping]'), button.textContent.trim()]; }"), [1, 36, 36, true, '']);
+      assert.ok(await evaluate("{ const button = document.querySelector('.shopping-container').getBoundingClientRect(); const title = document.querySelector('.ingredients-heading h2').getBoundingClientRect(); const servings = document.querySelector('.ingredient-servings').getBoundingClientRect(); button.left > servings.right && Math.abs(button.top + button.height / 2 - title.top - title.height / 2) < 1; }"));
+      await evaluate("document.querySelector('.ingredients-heading').scrollIntoView({ block: 'center' })");
+      await screenshot('cart-heading-' + label);
+      await evaluate("document.querySelector('.shopping-container').click()");
+      await waitFor("!!document.querySelector('app-recipe-shopping-dialog dialog[open]')");
+      await evaluate("document.querySelector('app-recipe-shopping-dialog .close').click()");
+      await waitFor("!document.querySelector('app-recipe-shopping-dialog')");
+    }
+    console.log('PASS cart icon stays beside servings and opens the shopping ingredient selector at all widths');
     recipe.ingredientIds.push(riceId, parsleyId);
     recipe.ingredientRoles[riceId] = 'main'; recipe.ingredientRoles[parsleyId] = 'optional';
     recipe.ingredientAmounts = {

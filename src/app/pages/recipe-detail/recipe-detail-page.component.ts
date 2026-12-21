@@ -5,7 +5,7 @@ import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 import { environment } from '../../../environments/environment';
 import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
 import { AsyncPipe } from '@angular/common';
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -32,11 +32,12 @@ import { RecipeAlternativeSelection, RecipeAlternativeSelections, recipeIngredie
 import { RecipeAlternativesDialogComponent } from '../../components/recipe-alternatives-dialog/recipe-alternatives-dialog.component';
 import { RecipeShoppingDialogComponent } from '../../components/recipe-shopping-dialog/recipe-shopping-dialog.component';
 import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
+import { RecipeRatingDialogComponent } from '../../components/recipe-rating-dialog/recipe-rating-dialog.component';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective, RecipeRatingDialogComponent],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
@@ -59,17 +60,15 @@ export class RecipeDetailPageComponent {
   private shoppingRevision = 0;
   readonly isRating = signal(false);
   readonly savingRating = signal(false);
+  readonly ratingError = signal('');
   readonly ratingControl = new FormControl(0, { nonNullable: true });
-  readonly ratingOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   readonly preferencesReady = signal(false);
   readonly preferencesLoading = signal(false);
   readonly preferenceError = signal('');
   readonly community = inject(CommunityService);
   private preferenceScope = '';
   private preferenceRevision = 0;
-  private readonly ratingForm = viewChild<ElementRef<HTMLElement>>('ratingForm');
   private readonly annotations = viewChild(RecipeCommunityComponent);
-  private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
   readonly alternativesOpen = signal(false);
@@ -128,7 +127,7 @@ export class RecipeDetailPageComponent {
     effect(() => {
       const view = this.view();
       this.actions.recipeId.set(view && !view.loading && !view.error ? view.recipe?.id ?? null : null);
-      this.actions.busy.set(this.forms.saving() || this.savingStatus() || this.savingRating() || this.community.busy() || this.shoppingDialogOpen() || this.addingToShopping() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
+      this.actions.busy.set(this.forms.saving() || this.savingStatus() || this.isRating() || this.savingRating() || this.community.busy() || this.shoppingDialogOpen() || this.addingToShopping() || !!this.annotations()?.dialogOpen() || !!this.annotations()?.busy());
       this.actions.preferencesReady.set(this.preferencesReady());
       this.actions.annotationReady.set(this.annotations()?.ownReady() ?? false);
       this.actions.hasAnnotation.set(!!this.annotations()?.ownComment());
@@ -302,31 +301,32 @@ export class RecipeDetailPageComponent {
       this.login.open({ returnUrl });
       return;
     }
-    if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.savingRating() || this.community.busy()) return;
+    if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.isRating() || this.savingRating() || this.community.busy()) return;
     this.ratingControl.setValue(this.community.preference(recipe.id).rating ?? 0);
+    this.ratingError.set('');
     this.isRating.set(true);
-    afterNextRender(() => {
-      const form = this.ratingForm()?.nativeElement;
-      form?.focus({ preventScroll: true }); form?.scrollIntoView({ block: 'center' });
-    }, { injector: this.injector });
   }
 
-  setRating(value: number): void { if (!this.savingRating()) this.ratingControl.setValue(value); }
+  setRating(value: number): void { if (!this.savingRating()) { this.ratingControl.setValue(value); this.ratingError.set(''); } }
 
   async saveRating(recipe: Recipe): Promise<void> {
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.savingRating() || this.community.busy()) return;
     const rating = this.ratingControl.value;
-    if (!Number.isInteger(rating) || rating < 1 || rating > 10) { this.notifications.error('Selecciona de una a diez estrellas.'); return; }
+    if (!Number.isInteger(rating) || rating < 1 || rating > 10) { this.ratingError.set('Selecciona de una a diez estrellas.'); return; }
     const owner = this.auth.user()?.id, revision = this.preferenceRevision;
-    this.savingRating.set(true);
+    this.ratingError.set(''); this.savingRating.set(true);
+    let saved = false;
     try {
       await this.community.setPreference(recipe.id, { rating });
       if (!this.activeInteraction(owner, recipe.id, revision)) return;
+      saved = true;
       this.isRating.set(false); this.notifications.success('Valoración guardada.');
+    } catch (error) { if (this.activeInteraction(owner, recipe.id, revision)) this.ratingError.set((error as { message?: string })?.message || 'No se pudo guardar la valoración.'); }
+    finally { if (this.activeInteraction(owner, recipe.id, revision)) this.savingRating.set(false); }
+    if (saved && this.activeInteraction(owner, recipe.id, revision)) {
       try { await this.recipeService.refresh(recipe.id); }
       catch { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error('La puntuación está guardada, pero no se pudo actualizar la media. Recarga la receta.'); }
-    } catch (error) { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error((error as { message?: string })?.message || 'No se pudo guardar la valoración.'); }
-    finally { if (this.activeInteraction(owner, recipe.id, revision)) this.savingRating.set(false); }
+    }
   }
 
   async shareRecipe(recipe: Recipe): Promise<void> {
