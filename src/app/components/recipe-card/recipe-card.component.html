@@ -7,6 +7,7 @@
   }
   @if (showPhoto()) {
   <span [class]="'recipe-photo ' + photoClass()" [class.has-photo]="!!currentPhoto()">
+    @if (recipe().difficulty) { <span [class]="'photo-difficulty difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)" [attr.aria-label]="'Dificultad: ' + recipe().difficulty">{{ recipe().difficulty }}</span> }
     @if (currentPhoto(); as photo) {
       <img [appRecipePhoto]="photo" [photoThumbnail]="true" [attr.loading]="priority() ? 'eager' : 'lazy'" [attr.fetchpriority]="priority() ? 'high' : 'auto'" decoding="async" width="640" height="400" class="recipe-photo-image" [src]="photo.url" [alt]="photo.altText?.trim() || 'Foto de ' + recipe().name">
       @if ((recipe().photos?.length ?? 0) > 1) {
@@ -30,7 +31,7 @@
         @for (tool of recipe().tools ?? []; track tool) { <span class="cuisine-tag" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
         @if (recipe().fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
       </span>
-      @if (recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
+      @if (!showPhoto() && recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
     </span>
     <span class="recipe-title">{{ recipe().name }}</span>
     @if (favorite() || pending()) {

@@ -1,0 +1,18 @@
+<dialog #dialog aria-labelledby="recipe-rating-title" aria-describedby="recipe-rating-description" [attr.aria-busy]="busy()" (cancel)="$event.preventDefault(); close()">
+  <header>
+    <div><h2 id="recipe-rating-title">Puntuar receta</h2><p class="recipe-name">{{ recipeName() }}</p></div>
+    <button class="close-dialog" type="button" aria-label="Cerrar puntuación" [disabled]="busy()" (click)="close()"><app-icon name="close" /></button>
+  </header>
+  <p id="recipe-rating-description">Selecciona tu puntuación de 1 a 10 estrellas.</p>
+  <div class="rating-picker" role="group" aria-label="Puntuación de la receta">
+    @for (score of options; track score) {
+      <button class="rating-star" type="button" [attr.data-score]="score" [disabled]="busy()" [class.active]="value() >= score" [attr.aria-label]="score + ' de 10 estrellas'" [attr.aria-pressed]="value() === score" (click)="select(score)">★</button>
+    }
+  </div>
+  <p class="rating-value" role="status">{{ value() || 0 }} / 10</p>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  <footer>
+    <button class="cancel-rating" type="button" [disabled]="busy()" (click)="close()">Cancelar</button>
+    <button class="primary save-rating" type="button" [disabled]="busy() || !valid()" (click)="confirm()">{{ busy() ? 'Guardando…' : 'Guardar' }}</button>
+  </footer>
+</dialog>

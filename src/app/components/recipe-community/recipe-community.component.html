@@ -1,6 +1,9 @@
 <section class="annotations" aria-labelledby="recipe-comments-title">
   <header class="annotations-header">
     <h2 id="recipe-comments-title">Anotaciones de la comunidad</h2>
+    @if (auth.user() && !ownComment()) {
+      <button class="annotation-action add-action" type="button" aria-label="Añadir anotación" title="Añadir anotación" aria-haspopup="dialog" [disabled]="!ownReady() || busy() || dialogOpen()" (click)="open()"><app-icon name="plus" /></button>
+    }
   </header>
   @if (error()) { <p class="error" role="alert">{{ error() }} <button type="button" (click)="loadComments()">Reintentar</button></p> }
   @if (ownError()) { <p class="error" role="alert">{{ ownError() }} <button type="button" (click)="loadOwnComment()">Reintentar</button></p> }
@@ -10,9 +13,6 @@
   @if (loading()) { <p role="status">Cargando anotaciones…</p> }
   @if (!loading() && !error() && !displayedComments().length) { <p>Todavía no hay anotaciones para esta receta.</p> }
   @if (more()) { <button type="button" [disabled]="loading() || busy()" (click)="loadComments(true)">Ver más anotaciones</button> }
-  @if (auth.user() && !ownComment()) {
-    <div class="annotations-actions"><button class="annotation-action add-action" type="button" aria-haspopup="dialog" [disabled]="!ownReady() || busy() || dialogOpen()" (click)="open()"><span class="annotation-action-icon" aria-hidden="true"><app-icon name="plus" /></span>Añadir anotación</button></div>
-  }
 </section>
 
 <dialog #annotationDialog aria-labelledby="annotation-dialog-title" (cancel)="close($event)">
