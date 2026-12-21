@@ -13,7 +13,10 @@ button app-icon { width: 18px; height: 18px; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 button:disabled { opacity: .55; cursor: default; }
 .close { width: 44px; flex-shrink: 0; padding: 12px; }
-.ingredient-choices { display: grid; min-height: 0; gap: 10px; margin: 0; padding: 0 24px 20px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.ingredient-groups { display: grid; min-height: 0; gap: 22px; padding: 0 24px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.ingredient-group h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--color-primary-dark); font-size: 14px; font-weight: 600; }
+.ingredient-group h3 span { display: inline-flex; min-width: 22px; height: 22px; align-items: center; justify-content: center; padding: 0 5px; border-radius: 12px; background: var(--color-success-soft); color: var(--color-primary); font-size: 11px; }
+.ingredient-choices { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .ingredient-choice { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px; padding: 14px; border: 1px solid var(--color-border); border-radius: 10px; cursor: pointer; }
 .ingredient-choice.is-selected { border-color: #d3e2ce; background: var(--color-success-soft); }
 .ingredient-choice:not(.is-locked):hover { border-color: var(--color-secondary); }
@@ -32,7 +35,7 @@ footer { flex-shrink: 0; padding: 18px 24px 24px; border-top: 1px solid var(--co
   header { gap: 10px; padding: 18px 18px 0; }
   h2 { font-size: 22px; }
   .description { margin: 16px 18px; }
-  .ingredient-choices { padding: 0 18px 18px; }
+  .ingredient-groups { padding: 0 18px 18px; }
   .ingredient-choice { grid-template-columns: 18px minmax(0, 1fr); gap: 5px 10px; padding: 12px; }
   input { grid-row: 1 / 3; }
   .ingredient-amount { grid-column: 2; max-width: none; text-align: left; }

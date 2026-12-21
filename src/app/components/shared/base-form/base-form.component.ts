@@ -62,6 +62,7 @@ export class BaseFormComponent implements OnInit {
   readonly minSearchLength = MIN_SEARCH_LENGTH;
   private readonly selectedIngredientIdsSubject = new BehaviorSubject<string[]>([]);
   readonly ingredientSearch = this.fb.nonNullable.control('');
+  readonly newIngredientRole = this.fb.nonNullable.control<RecipeIngredientRole>('main');
   readonly ingredientCategoryFilter = this.fb.nonNullable.control<IngredientCategory | ''>('');
   readonly newIngredientName = this.fb.nonNullable.control('', [Validators.required, Validators.pattern(/\S/)]);
   readonly newIngredientCategory = this.fb.nonNullable.control<IngredientCategory | ''>('', Validators.required);
@@ -396,7 +397,7 @@ export class BaseFormComponent implements OnInit {
     if (wasSelected) { this.setIngredientAmount(id, null); this.recipeAmountControls.delete(id); }
     const roles = { ...this.recipeForm.controls.ingredientRoles.value };
     if (wasSelected) { delete roles[id]; this.recipeRoleControls.delete(id); }
-    else roles[id] = 'main';
+    else roles[id] = this.newIngredientRole.value;
     this.recipeForm.controls.ingredientRoles.setValue(roles);
     if (wasSelected) this.setAlternatives(id, []);
     this.recipeForm.controls.ingredientIds.markAsTouched();

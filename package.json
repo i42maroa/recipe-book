@@ -13,7 +13,7 @@
     "test:assets": "node --test tests/site-assets.test.cjs",
     "test:schema": "node --test --test-concurrency=2 tests/current-schema.test.cjs tests/current-logic-sql.test.cjs tests/legacy-recipe-annotations-sql.test.cjs tests/schema-baseline.test.cjs tests/remove-inventory-sql.test.cjs tests/remove-planning-sql.test.cjs",
     "test:photos:sql": "node --test tests/recipe-photo-transactions.test.cjs",
-    "test:shopping": "node --test tests/shopping-list.test.cjs tests/shopping-quantities.test.cjs",
+    "test:shopping": "node --test tests/shopping-list.test.cjs tests/shopping-quantities.test.cjs tests/shopping-page.test.cjs",
     "test:shopping:sql": "node --test tests/shopping-list-sql.test.cjs",
     "test:measures": "node --test tests/ingredient-measures.test.cjs tests/ingredient-measures-sql.test.cjs",
     "test:recipe-roles": "node --test tests/recipe-ingredient-roles.test.cjs tests/recipe-ingredient-roles-sql.test.cjs",
@@ -21,7 +21,8 @@
     "test:session": "node --test tests/cache.test.cjs tests/auth.test.cjs",
     "test:optimization": "node --test tests/recipe-optimization.test.cjs tests/recipe-card.test.cjs tests/recipe-list.test.cjs tests/loading.test.cjs tests/photo-upload.test.cjs tests/photo-cache.test.cjs tests/recipe-photo-recovery.test.cjs tests/search.test.cjs tests/ingredients.test.cjs tests/collection.test.cjs tests/community.test.cjs tests/cache.test.cjs tests/shopping-list.test.cjs tests/recipe-preview.test.cjs tests/performance-sql.test.cjs",
     "benchmark:performance": "node scripts/benchmark-performance.cjs",
-    "test:browser:recovery": "node tests/browser/recipe-recovery.cjs"
+    "test:browser:recovery": "node tests/browser/recipe-recovery.cjs",
+    "test:browser:shopping": "node tests/browser/shopping-list.cjs"
   },
   "dependencies": {
     "@angular/common": "^22.0.0",

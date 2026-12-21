@@ -201,7 +201,8 @@ export class RecipeDetailPageComponent {
     if (recipe.ingredientIds.some(id => !ingredients.some(ingredient => ingredient.id === id))) {
       this.notifications.error('Faltan ingredientes por cargar. Recarga la receta e inténtalo de nuevo.'); return;
     }
-    const rows = structuredClone(this.ingredientGroupsFor(recipe, ingredients).flatMap(group => group.ingredients));
+    const rows = structuredClone(this.ingredientGroupsFor(recipe, ingredients)
+      .flatMap(group => group.ingredients.map(row => ({ ...row, role: group.role }))));
     this.shoppingPreview.set({ recipeId: recipe.id, ownerId: owner, recipeName: recipe.name, servings: recipe.servings, rows });
     this.shoppingSelectedIds.set(rows.map(row => row.originalId)); this.shoppingDialogError.set('');
     this.shoppingDialogOpen.set(true);

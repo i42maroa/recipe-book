@@ -108,6 +108,22 @@ test('new ingredients default to principal, importance changes reorder the edito
   subscription.unsubscribe();
 });
 
+test('adding ingredients uses the chosen role while preserving existing roles and quantities', () => {
+  const { component, state } = setup({ id: 'recipe', name: 'Receta', status: 'draft', pending: true,
+    ingredientIds: ['tomato'], ingredientRoles: { tomato: 'secondary' },
+    ingredientAmounts: { tomato: { kind: 'specific', value: 100, unit: 'g' } }, steps: [], photos: [] }, 'ingredients');
+  component.newIngredientRole.setValue('optional'); component.addRecipeIngredient('salt');
+  component.newIngredientRole.setValue('main'); component.addRecipeIngredient('rice');
+  component.newIngredientRole.setValue('secondary'); component.addRecipeIngredient('sauce');
+  assert.equal(component.ingredientRoleControl('salt').value, 'optional');
+  assert.equal(component.ingredientRoleControl('rice').value, 'main');
+  assert.equal(component.ingredientRoleControl('sauce').value, 'secondary');
+  assert.equal(component.ingredientRoleControl('tomato').value, 'secondary');
+  assert.equal(component.ingredientAmount('tomato').value, 100);
+  component.saveRecipe();
+  assert.deepEqual(plain(state.outputs[0].ingredientRoles), { tomato: 'secondary', salt: 'optional', rice: 'main', sauce: 'secondary' });
+});
+
 test('editing preserves saved importance and quantities, while removing and readding starts as principal', () => {
   const { component } = setup({ id: 'recipe', name: 'Receta', ingredientIds: ['tomato', 'salt'],
     ingredientRoles: { tomato: 'secondary', salt: 'optional' }, ingredientAmounts: { tomato: { kind: 'specific', value: 100, unit: 'g' } },

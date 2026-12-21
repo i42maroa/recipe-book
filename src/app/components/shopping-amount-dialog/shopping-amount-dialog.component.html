@@ -4,5 +4,5 @@
   @for (control of amounts(); track control) {
     <div class="amount-row"><app-ingredient-amount [ingredient]="ingredient()" [formControl]="control" /></div>
   }
-  <footer><button type="button" (click)="closed.emit()">Cancelar</button><button class="primary" type="button" [disabled]="!valid()" (click)="confirm()">Aplicar cantidad</button></footer>
+  <footer><button class="delete-product" type="button" [disabled]="busy()" [attr.aria-label]="'Eliminar ' + item().name + ' de la lista'" (click)="removed.emit()"><app-icon name="trash" />Eliminar ingrediente</button><button type="button" (click)="closed.emit()">Cancelar</button><button class="primary" type="button" [disabled]="busy() || !valid()" (click)="confirm()">Aplicar cantidad</button></footer>
 </dialog>

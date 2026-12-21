@@ -131,26 +131,37 @@ test('unit decrements persist the real quantity and preserve equivalents, notes 
   assert.equal(unit.value, 3); assert.equal(service.dirty(), false);
   assert.equal(state.saved.items[0].amounts[1].unitQuantity, 150);
   await service.load(true); assert.equal(service.items()[0].amounts[1].value, 1);
-  const before = plain(service.items()); service.decrementUnit(tomato.id, 1);
-  assert.deepEqual(plain(service.items()), before);
+  service.decrementUnit(tomato.id, 1);
+  assert.deepEqual(plain(service.items()), [{ ...measured, amounts: [measured.amounts[0]] }, rice]);
 });
 
 test('unit decrements cannot create zero or negative quantities and respect measure, owner and operation locks', async () => {
   const { service, state } = setup(); service.decrementUnit(tomato.id, 0); await service.load();
-  service.add([tomato]); service.decrementUnit(tomato.id, 0); assert.equal(quantities.shoppingQuantityLabel(service.items()[0]), '1 unidad');
+  service.add([tomato]); service.decrementUnit(tomato.id, 0); assert.deepEqual(plain(service.items()), []);
   service.replace([{ ...tomato, amounts: [{ kind: 'specific', unit: 'pieza', value: 1.5 }], unquantified: 0 },
     { ...rice, amounts: [{ kind: 'specific', unit: 'g', value: 250 }], unquantified: 0 }]);
   service.decrementUnit(tomato.id, 0); assert.equal(service.items()[0].amounts[0].value, 0.5);
-  const before = plain(service.items());
   service.decrementUnit(tomato.id, 0); service.decrementUnit(rice.id, 0); service.decrementUnit(tomato.id, 1); service.decrementUnit('missing', 0);
-  assert.deepEqual(plain(service.items()), before);
+  assert.deepEqual(plain(service.items()), [{ ...rice, amounts: [{ kind: 'specific', unit: 'g', value: 250 }], unquantified: 0 }]);
+  service.add([tomato]);
   service.setAmounts(tomato.id, [{ kind: 'specific', unit: 'pieza', value: 3 }]);
   for (const flag of [service.loading, service.saving]) {
-    flag.set(true); service.decrementUnit(tomato.id, 0); flag.set(false); assert.equal(service.items()[0].amounts[0].value, 3);
+    flag.set(true); service.decrementUnit(tomato.id, 0); flag.set(false); assert.equal(service.items().find(item => item.id === tomato.id).amounts[0].value, 3);
   }
   service.setAmounts(tomato.id, [{ kind: 'specific', unit: 'pieza', value: Number.MAX_VALUE }]);
   assert.throws(() => service.decrementUnit(tomato.id, 0), /rango/);
   state.owner = 'owner-b'; service.decrementUnit(tomato.id, 0); assert.deepEqual(plain(service.items()), []);
+});
+
+test('all supported shopping measures delete the final product at zero and persist the removal', async () => {
+  const { service, state } = setup(); await service.load();
+  for (const amount of [{ kind: 'specific', unit: 'pieza', value: 1 }, { kind: 'specific', unit: 'g', value: 1 },
+    { kind: 'specific', unit: 'ml', value: 0.5 }, { kind: 'spoon' }, { kind: 'glass' }]) {
+    service.replace([{ ...tomato, amounts: [amount], unquantified: 0 }]);
+    service.decrementAmount(tomato.id, 0);
+    assert.deepEqual(plain(service.items()), []); assert.deepEqual(state.saved.items, []);
+    await service.load(true); assert.deepEqual(plain(service.items()), []);
+  }
 });
 
 test('failed decrement saves preserve the reduced draft and can be retried without subtracting twice', async () => {

@@ -12,6 +12,8 @@ const chromePath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/App
 if (!chromePath) throw Error('Set CHROME_PATH to run the recipe editor browser test.');
 const uid = '11111111-1111-4111-8111-111111111111';
 const iid = 'aaaaaaaa-1111-4111-8111-111111111111';
+const riceId = 'aaaaaaaa-1111-4111-8111-111111111112';
+const parsleyId = 'aaaaaaaa-1111-4111-8111-111111111113';
 const rid = 'bbbbbbbb-1111-4111-8111-111111111111';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
 let recipe, version = 0, editor = true, toCook = false, chrome, ws, send, evaluate;
@@ -22,7 +24,7 @@ const row = () => ({ id: rid, name: recipe.name, minutes: recipe.minutes, servin
   status: recipe.status, pending: recipe.status !== 'published', updated_at: recipe.version, created_at: recipe.version,
   meal_types: recipe.mealTypes, difficulty: recipe.difficulty, fitness: recipe.fitness, tools: recipe.tools ?? [],
   source_url: recipe.sourceUrl, annotations: recipe.annotations ?? '', rating: null, rating_count: 0,
-  recipe_ingredients: recipe.ingredientIds.map(ingredient_id => ({ ingredient_id, role: 'main', amount_kind: 'none' })),
+  recipe_ingredients: recipe.ingredientIds.map(ingredient_id => ({ ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: 'none' })),
   recipe_steps: recipe.steps.map((description, position) => ({ description, position: position + 1 })),
   recipe_cuisine_types: [], recipe_photos: recipe.photos ?? [], recipe_ingredient_alternatives: [],
 });
@@ -56,7 +58,13 @@ async function mock({ request, requestId }) {
   } else if (url.pathname.endsWith('/set_recipe_preferences')) { toCook = body.p_changes.to_cook ?? toCook; data = null;
   } else if (url.pathname === '/rest/v1/recipes') { data = recipe ? [row()] : []; total = data.length; }
   else if (url.pathname === '/rest/v1/recipe_preferences') data = recipe ? [{ recipe_id: rid, favorite: false, to_cook: toCook, rating: null }] : [];
-  else if (url.pathname === '/rest/v1/ingredients') { data = [{ id: iid, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: null }]; total = 1; }
+  else if (url.pathname === '/rest/v1/ingredients') {
+    data = [
+      { id: iid, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: null },
+      { id: riceId, name: 'Arroz', category: 'Cereal', base_unit: 'g', unit_quantity: null },
+      { id: parsleyId, name: 'Perejil', category: 'Verdura', base_unit: 'g', unit_quantity: null },
+    ]; total = data.length;
+  }
   else if (url.pathname === '/rest/v1/profiles') data = [{ id: uid, display_name: 'QA', username: 'qa_editor' }];
   else if (url.pathname === '/auth/v1/user') data = { id: uid, email: 'qa@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {} };
   else if (url.pathname === '/storage/v1/object/sign/recipe-photos' && request.method === 'POST') {
@@ -124,8 +132,19 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     assert.equal(recipe.status, 'draft');
     console.log('PASS create incomplete draft and reject missing ingredients/preparation');
     await click('Añadir ingredientes'); await waitFor("!!document.querySelector('app-base-form .ingredient-search input')");
+    await waitFor("!!document.querySelector('.ingredient-role-options input:not(:disabled)')");
+    await evaluate("[...document.querySelectorAll('.ingredient-role-options label')].find(label => label.textContent.trim() === 'Opcionales').querySelector('input').click()");
     await input('app-base-form .ingredient-search input', 'tomate'); await waitFor("!!document.querySelector('.ingredient-search-result')");
-    await evaluate("document.querySelector('.ingredient-search-result').click()"); await save();
+    await evaluate("document.querySelector('.ingredient-search-result').click()");
+    await waitFor("document.querySelector('.selected-ingredient-role-group h3')?.textContent === 'Opcionales'");
+    await save();
+    assert.equal(recipe.ingredientRoles[iid], 'optional');
+    await waitFor("document.querySelector('.ingredient-role-group h3')?.textContent === 'Opcionales'");
+    await click('Editar ingredientes'); await waitFor("!!document.querySelector('app-base-form .ingredient-role select')");
+    await evaluate("{ const select = document.querySelector('.ingredient-role select'); select.value = 'secondary'; select.dispatchEvent(new Event('change', { bubbles: true })); }");
+    await save();
+    assert.equal(recipe.ingredientRoles[iid], 'secondary');
+    await waitFor("document.querySelector('.ingredient-role-group h3')?.textContent === 'Secundarios'");
     assert.equal(recipe.ingredientIds.length, 1); assert.equal(recipe.steps.length, 0);
     assert.equal(await evaluate("document.querySelectorAll('.shopping-container').length"), 0);
     assert.ok(await evaluate("document.querySelector('.recipe-ingredients .recipe-section-actions').getBoundingClientRect().top >= document.querySelector('.ingredient-role-groups').getBoundingClientRect().bottom"));
@@ -158,6 +177,26 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!!document.querySelector('.has-recipe h1') && !document.querySelector('.recipe-status-badge')");
     assert.equal(await evaluate("document.querySelectorAll('.edit-photos-button, .recipe-status-button, .recipe-section-actions').length"), 0);
     console.log('PASS independent photo upload, publication, badge position and member visibility');
+    recipe.ingredientIds.push(riceId, parsleyId);
+    recipe.ingredientRoles[riceId] = 'main'; recipe.ingredientRoles[parsleyId] = 'optional';
+    await evaluate("Object.keys(localStorage).filter(key => key.startsWith('laurel:cache:recipe-detail:')).forEach(key => localStorage.removeItem(key))");
+    await send('Page.navigate', { url: origin + '/recipes/' + rid });
+    await waitFor("document.querySelectorAll('.ingredient-role-group').length === 3 && !!document.querySelector('.shopping-container:not(:disabled)')");
+    await evaluate("document.querySelector('.shopping-container').click()");
+    await waitFor("document.querySelectorAll('app-recipe-shopping-dialog .ingredient-group').length === 3");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('app-recipe-shopping-dialog h3')].map(heading => heading.firstChild.textContent.trim())"), ['Principales', 'Secundarios', 'Opcionales']);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('app-recipe-shopping-dialog .ingredient-name')].map(name => name.textContent.trim())"), ['Arroz', 'Tomate', 'Perejil']);
+    await evaluate("document.querySelector('#shopping-group-optional').parentElement.querySelector('input').click()");
+    await waitFor("document.querySelector('app-recipe-shopping-dialog .selection-summary')?.textContent.includes('2 de 3')");
+    await screenshot('shopping-groups-desktop');
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    await screenshot('shopping-groups-mobile');
+    await evaluate("document.querySelector('app-recipe-shopping-dialog .primary').click()");
+    await waitFor("!document.querySelector('app-recipe-shopping-dialog')");
+    const stored = await evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('laurel:shopping:v1:'))))");
+    assert.deepEqual(stored.map(item => item.name).sort(), ['Arroz', 'Tomate']);
+    console.log('PASS shopping modal shows all three recipe roles and adds only checked ingredients');
     assert.deepEqual(exceptions, []);
     fs.writeFileSync('.angular/recipe-editor-browser.json', JSON.stringify({ passed: true, calls, exceptions }, null, 2));
   } finally { ws?.close(); chrome?.kill(); await new Promise(resolve => server.close(resolve)); }

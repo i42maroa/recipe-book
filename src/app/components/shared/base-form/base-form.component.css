@@ -246,6 +246,9 @@ input[type='number']::-webkit-outer-spin-button { margin: 0; -webkit-appearance:
   flex-wrap: wrap;
   gap: 9px;
 }
+.ingredient-role-options .check-chip > span { min-height: 36px; padding: 0 14px; font-size: 11px; }
+.ingredient-role-options .check-chip:has(input:checked) > span { border-color: var(--color-primary); background: var(--color-primary); color: #fff; }
+.ingredient-role-options .check-chip:focus-within > span { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .rating-picker { display: flex; align-items: center; gap: 3px; }
 .rating-star { padding: 2px; border: 0; background: transparent; color: var(--color-border); font-size: 23px; line-height: 1; cursor: pointer; }
 .rating-star.active { color: var(--color-warning); }

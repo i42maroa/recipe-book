@@ -35,6 +35,7 @@
 
   @if (activeRecipeTab === 1) {
     <section class="recipe-tab-panel" role="region" aria-label="Ingredientes">
+  <fieldset class="field-set ingredient-role-picker"><legend>Añadir ingredientes como</legend><div class="chip-options ingredient-role-options">@for (option of ingredientRoleOptions; track option.value) { <label class="check-chip"><input type="radio" name="newIngredientRole" [value]="option.value" [checked]="newIngredientRole.value === option.value" (change)="newIngredientRole.setValue(option.value)"><span>{{ option.groupLabel }}</span></label> }</div></fieldset>
   <fieldset class="field-set"><legend>Busca y selecciona ingredientes <b>*</b></legend>
     <app-filter-container class="ingredient-filters" layout="search-select" gap="7px">
       <label class="ingredient-search"><span class="input-floating-label">Buscar</span><app-icon class="search-icon" name="search" /><input [formControl]="ingredientSearch" placeholder="Buscar por nombre"></label>
@@ -74,7 +75,7 @@
         <div class="selected-ingredient recipe-selected-ingredient">
           <button type="button" class="remove-selected-ingredient" [attr.aria-label]="'Quitar ' + ingredient.name" (click)="removeRecipeIngredient(ingredient.id)"><app-icon name="close" /></button>
           <div class="selected-ingredient-heading"><strong>{{ ingredient.name }}</strong><small>{{ categoryLabel(ingredient.category) }}</small></div>
-          <label class="field-label ingredient-role"><span class="field-label-title">Importancia</span><select [formControl]="ingredientRoleControl(ingredient.id)" [attr.aria-label]="'Importancia de ' + ingredient.name">@for (option of ingredientRoleOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select></label>
+          <label class="field-label ingredient-role"><span class="field-label-title">Tipo de ingrediente</span><select [formControl]="ingredientRoleControl(ingredient.id)" [attr.aria-label]="'Tipo de ingrediente de ' + ingredient.name">@for (option of ingredientRoleOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select></label>
           <app-ingredient-amount [ingredient]="ingredient" [formControl]="ingredientAmountControl(ingredient.id)" />
           @if (recipeService.alternativesAvailable()) { <app-ingredient-alternatives-editor [ingredientId]="ingredient.id" [alternatives]="recipeForm.controls.ingredientAlternatives.value[ingredient.id] ?? []" [disabled]="busy()" (changed)="setAlternatives(ingredient.id, $event)" /> }
           </div>

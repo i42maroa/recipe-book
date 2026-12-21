@@ -35,7 +35,10 @@ test('opening the preview changes no shopping data and confirming uses its froze
   const { page, state } = fixture(); page.openShoppingDialog(state.recipe);
   assert.equal(page.shoppingDialogOpen(), true); assert.deepEqual(state.calls, []);
   assert.deepEqual(plain(page.shoppingSelectedIds()), ['milk', 'oats']);
+  assert.deepEqual(plain(page.shoppingPreview().rows.map(row => [row.originalId, row.role])), [['milk', 'main'], ['oats', 'optional']]);
   page.alternativeSelections.set({});
+  state.recipe.ingredientRoles.oats = 'secondary';
+  assert.equal(page.shoppingPreview().rows[1].role, 'optional');
   await page.addIngredientsToShopping(state.recipe, ['milk', 'oats']);
   assert.deepEqual(state.calls.map(call => call.type), ['load', 'add']);
   assert.deepEqual(state.calls[1].rows.map(row => [row.originalId, row.ingredient.id, row.amount.value]), [['milk', 'oats', 150], ['oats', 'oats', 50]]);

@@ -11,4 +11,8 @@ button:disabled { opacity: .55; cursor: default; }
 button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 24px; }
 .primary { background: var(--color-primary); color: var(--color-surface); border-color: var(--color-primary); }
+.delete-product { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; border-color: var(--color-danger-soft); background: var(--color-danger-soft); color: var(--color-danger); }
+.delete-product app-icon { width: 16px; height: 16px; }
+.delete-product:hover:not(:disabled) { border-color: var(--color-danger); }
 @media (max-width: 480px) { dialog { padding: 18px; } .amount-row { flex-wrap: wrap; } }
+@media (max-width: 480px) { .delete-product { width: 100%; justify-content: center; margin-right: 0; } }
