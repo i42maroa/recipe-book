@@ -218,9 +218,9 @@ test('clock filters include the selected maximum, exclude unknown durations and 
     '../utils/recipe-filters.utils': loadService('src/app/utils/recipe-filters.utils.ts', {}),
     '../../environments/environment': { environment: { supabaseUrl: 'test' } },
   });
-  const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61];
+  const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61, 120, 121];
   for (const ingredientIds of [[], ['tomato']]) {
-    for (const [time, expected] of [['', durations], ['under-15', [14, 15]], ['under-30', [14, 15, 29, 30]], ['under-45', [14, 15, 29, 30, 44, 45]], ['over-60', [14, 15, 29, 30, 44, 45, 46, 60]]]) {
+    for (const [time, expected] of [['', durations], ['under-15', [14, 15]], ['under-30', [14, 15, 29, 30]], ['under-45', [14, 15, 29, 30, 44, 45]], ['over-60', [14, 15, 29, 30, 44, 45, 46, 60]], ['under-120', [14, 15, 29, 30, 44, 45, 46, 60, 61, 120]]]) {
       const calls = [];
       let matches = durations, offset = 0, end = 1;
       const builder = {

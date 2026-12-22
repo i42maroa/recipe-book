@@ -1,7 +1,7 @@
 import { RecipeCommunityComponent } from '../../components/recipe-community/recipe-community.component';
 import { AuthService } from '../../services/auth.service';
 import { LoginDialogService } from '../../services/login-dialog.service';
-import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
+import { recipeIngredientAmountDisplay } from '../../utils/ingredient-measures.utils';
 import { environment } from '../../../environments/environment';
 import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
 import { AsyncPipe, DOCUMENT } from '@angular/common';
@@ -448,8 +448,8 @@ export class RecipeDetailPageComponent {
     });
   }
 
-  amountLabel(amount: RecipeIngredientAmount | null, ingredient: Ingredient): string | null {
-    return ingredientAmountLabel(amount, true, ingredient);
+  amountDisplay(amount: RecipeIngredientAmount | null, ingredient: Ingredient) {
+    return recipeIngredientAmountDisplay(amount, ingredient);
   }
 
   durationLabel(minutes: number | null): string {

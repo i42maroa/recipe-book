@@ -61,3 +61,17 @@ test('measure form requires a base and a positive content only when units are en
   form.controls.unitsEnabled.setValue(false); assert.equal(form.valid,true);
   assert.equal(helpers.measuresFormValue(form).unitQuantity,null);
 });
+
+test('recipe detail separates measured totals and unit counts using the stored equivalence', () => {
+  const display = (amount, ingredient) => JSON.parse(JSON.stringify(measures.recipeIngredientAmountDisplay(amount, ingredient)));
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:6,baseUnit:'g',unitQuantity:20}, {...tomato,unitQuantity:50}), {quantity:'120 g',units:'6 ud.'});
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:2}, milk), {quantity:'2000 ml',units:'2 ud.'});
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:0.5,baseUnit:'g',unitQuantity:25}), {quantity:'12,5 g',units:'0,5 ud.'});
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:1}), {quantity:'1 ud.',units:null});
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:6}, {...tomato,unitQuantity:0}), {quantity:'6 ud.',units:null});
+  assert.deepEqual(display({kind:'specific',unit:'pieza',value:6,unitQuantity:Infinity}), {quantity:'6 ud.',units:null});
+  assert.deepEqual(display({kind:'specific',unit:'g',value:75}, tomato), {quantity:'75 g',units:null});
+  assert.deepEqual(display({kind:'specific',unit:'ml',value:250}, milk), {quantity:'250 ml',units:null});
+  assert.equal(display({kind:'specific',unit:'pieza',value:0}, tomato), null);
+  assert.equal(display(null,tomato),null);
+});

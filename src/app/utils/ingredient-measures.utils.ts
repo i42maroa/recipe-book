@@ -59,6 +59,20 @@ export function ingredientAmountLabel(amount: RecipeIngredientAmount | null | un
     ? ` (${quantityLabel(amount.value * conversion)} ${base})` : '');
 }
 
+/** Recipe detail puts the measured total above its count of individual units. */
+export function recipeIngredientAmountDisplay(amount: RecipeIngredientAmount | null | undefined, ingredient?: Ingredient): { quantity: string; units: string | null } | null {
+  if (amount?.kind === 'specific' && amount.unit === 'pieza' && positiveQuantity(amount.value)) {
+    const units = `${quantityLabel(amount.value)} ud.`;
+    const conversion = amount.unitQuantity ?? ingredient?.unitQuantity;
+    const total = positiveQuantity(conversion) ? amount.value * conversion : null;
+    return positiveQuantity(total)
+      ? { quantity: `${quantityLabel(total)} ${amount.baseUnit ?? ingredientBaseUnit(ingredient)}`, units }
+      : { quantity: units, units: null };
+  }
+  const quantity = ingredientAmountLabel(amount, true, ingredient);
+  return quantity ? { quantity, units: null } : null;
+}
+
 /** Preserve the original amount when editing unrelated fields of a legacy record. */
 export function allowedIngredientAmount(amount: RecipeIngredientAmount | null, ingredient: Ingredient | undefined,
   original?: RecipeIngredientAmount | null): boolean {

@@ -3,61 +3,52 @@
     <button class="floating-add-button always-visible add-action" type="button" aria-label="Añadir receta" title="Añadir receta" (click)="forms.openForm('recipe')"><app-icon name="plus" /></button>
   }
 
-  <form class="recipe-search" role="search" aria-label="Buscar recetas" (submit)="$event.preventDefault(); searchRecipes()">
-    <div class="search-heading">
-      <h2>Busca recetas</h2>
+  <section class="recipe-discovery" aria-labelledby="recipe-discovery-title">
+    <h2 id="recipe-discovery-title">¿Qué cocinamos hoy?</h2>
+    <form class="recipe-search" role="search" aria-label="Buscar recetas" (submit)="$event.preventDefault(); searchRecipes()">
       <div class="search-modes" role="group" aria-label="Buscar por">
-        <button type="button" [attr.aria-pressed]="searchBy() === 'name'" (click)="setSearchBy('name')">Nombre</button>
+        <button type="button" [attr.aria-pressed]="searchBy() === 'name'" (click)="setSearchBy('name')">Receta</button>
         <button type="button" [attr.aria-pressed]="searchBy() === 'ingredients'" (click)="setSearchBy('ingredients')">Ingredientes</button>
       </div>
-    </div>
-    <div class="recipe-search-controls">
-      <div class="recipe-search-fields">
-        @if (searchBy() === 'name') {
-          <app-search-filter placeholder="Busca por nombre de receta…" ariaLabel="Buscar recetas por nombre" [formControl]="search" />
-          @if (entryIngredientIds().length) { <button class="search-context" type="button" (click)="setSearchBy('ingredients')">{{ entryIngredientIds().length }} ingredientes seleccionados</button> }
-        } @else {
-          <app-ingredient-filter [selectedIds]="entryIngredientIds()" (selectedIdsChange)="searchIngredients($event)" />
-          @if (search.value.trim().length >= 2) { <button class="search-context" type="button" (click)="setSearchBy('name')">Nombre: {{ search.value.trim() }}</button> }
-        }
+      <div class="recipe-search-controls">
+        <div class="recipe-search-fields">
+          @if (searchBy() === 'name') {
+            <app-search-filter [compact]="true" placeholder="Busca una receta…" ariaLabel="Buscar recetas por nombre" [formControl]="search" />
+          } @else {
+            <app-ingredient-filter [compactSearch]="true" [selectedIds]="entryIngredientIds()" (selectedIdsChange)="searchIngredients($event)" />
+          }
+        </div>
+        <button class="entry-search-button search-action" type="submit" aria-label="Buscar recetas" title="Buscar recetas"><app-icon name="search" /></button>
       </div>
-      <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
-    </div>
-    @if (entrySearchError()) { <p class="entry-search-error" role="alert">Introduce un nombre o selecciona algún filtro para buscar recetas.</p> }
-  </form>
-  <div class="search-divider"><span>o filtra por categoría</span></div>
-  <form class="specific-search" (submit)="$event.preventDefault(); searchRecipes()" aria-label="Búsqueda específica">
-    <fieldset class="category-selection">
-      <legend>Categoría</legend>
-      <div class="recipe-categories">
+      @if (searchBy() === 'name' && entryIngredientIds().length) { <button class="search-context" type="button" (click)="setSearchBy('ingredients')">{{ entryIngredientIds().length }} ingredientes seleccionados</button> }
+      @if (searchBy() === 'ingredients' && search.value.trim().length >= 2) { <button class="search-context" type="button" (click)="setSearchBy('name')">Nombre: {{ search.value.trim() }}</button> }
+      @if (entrySearchError()) { <p class="entry-search-error" role="alert">Introduce un nombre o selecciona algún filtro para buscar recetas.</p> }
+    </form>
+    <div class="recipe-categories" role="group" aria-label="Categoría de receta">
+      <button class="category-card all-categories" type="button" [attr.aria-pressed]="!draftCategories().length" (click)="selectAllCategories()"><span class="category-illustration"><app-icon name="recipes" /></span><span class="category-name">Todas</span></button>
       @for (category of categories; track category.type) {
         <button class="category-card" type="button" [attr.aria-pressed]="draftCategories().includes(category.type)" (click)="selectCategory(category.type)">
           <span class="category-illustration" aria-hidden="true"><app-meal-icon [mealType]="category.type" /></span>
-          <span class="category-name">{{ category.label }}</span>
-          @if (draftCategories().includes(category.type)) { <app-icon class="category-check" name="check" /> }
+          <span class="category-name">@if (category.type === 'Plato') { <span class="desktop-category-label">Platos principales</span><span class="mobile-category-label">Principales</span> } @else { {{ category.label }} }</span>
         </button>
       }
-      </div>
-    </fieldset>
-    <div class="more-filters">
-      <div class="more-filters-heading">
-      <button class="more-filters-toggle" type="button" aria-controls="additional-recipe-filters" [attr.aria-expanded]="moreFiltersOpen()" (click)="toggleMoreFilters()">
-        Más filtros
-        @if (draftDifficulty() || draftTime()) { <span class="active-filter-count">{{ (draftDifficulty() ? 1 : 0) + (draftTime() ? 1 : 0) }}</span> }
-        <app-icon name="chevron-down" />
-      </button>
-      </div>
-      <div #additionalFilters class="additional-filters" id="additional-recipe-filters" [class.is-open]="moreFiltersOpen()" [attr.aria-hidden]="!moreFiltersOpen()" [inert]="!moreFiltersOpen()" (transitionend)="onFiltersTransitionEnd($event)">
-        <div class="additional-filters-clip">
-          <div class="additional-filters-content">
-            <app-difficulty-slider [value]="draftDifficulty()" (valueChange)="draftDifficulty.set($event)" />
-            <app-time-filter [value]="draftTime()" (valueChange)="draftTime.set($event)" />
-            <button class="entry-search-button search-action" type="submit"><app-icon name="search" />Buscar</button>
-          </div>
-        </div>
-      </div>
     </div>
-  </form>
+    <div class="recipe-filter-toolbar">
+      <div class="desktop-quick-filters">
+        <select aria-label="Tiempo máximo" [value]="draftTime()" (change)="selectTime($any($event.target).value)">
+          <option value="">Cualquier tiempo</option>
+          @for (option of timeOptions; track option.value) { <option [value]="option.value">{{ timeFilterLabels[option.value] }}</option> }
+          @if (draftTime() === 'under-45') { <option value="under-45">Hasta 45 min</option> }
+        </select>
+        <select aria-label="Dificultad" [value]="draftDifficulty()" (change)="selectDifficulty($any($event.target).value)">
+          <option value="">Dificultad</option>
+          @for (option of difficulties; track option) { <option [value]="option">{{ option }}</option> }
+        </select>
+      </div>
+      <app-recipe-filter-panel class="mobile-filters" [time]="draftTime()" [difficulty]="draftDifficulty()" (applied)="applyBrowseFilters($event)" />
+      <select class="mobile-sort recipe-sort-select" aria-label="Ordenar recetas" [formControl]="sortFilter">@for (option of sortOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select>
+    </div>
+  </section>
 
   @if (auth.canEdit()) {
     <div class="recipe-stats" [attr.aria-busy]="loading.isLoading('recipe-stats')">
@@ -95,7 +86,7 @@
         }
       }
     </div>
-    <app-select-filter class="recipe-sort" label="Orden" filterType="order" [compact]="true" [options]="sortOptions" [formControl]="sortFilter" />
+    <select class="desktop-sort recipe-sort-select" aria-label="Ordenar recetas" [formControl]="sortFilter">@for (option of sortOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select>
   </div>
 
   @if (preferenceError()) { <p role="alert">{{ preferenceError() }} <button type="button" (click)="loadPreferences()">Reintentar</button></p> }

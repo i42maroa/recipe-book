@@ -32,7 +32,7 @@ const row = () => ({ id: rid, name: recipe.name, minutes: recipe.minutes, servin
       amount_base_unit: amount?.baseUnit ?? null, amount_unit_quantity: amount?.unitQuantity ?? null };
   }),
   recipe_steps: recipe.steps.map((description, position) => ({ description, position: position + 1 })),
-  recipe_cuisine_types: [], recipe_photos: recipe.photos ?? [], recipe_ingredient_alternatives: [],
+  recipe_cuisine_types: [], recipe_photos: recipe.photos ?? [], recipe_ingredient_alternatives: recipe.alternativeRows ?? [],
 });
 const server = http.createServer((request, response) => {
   const requested = path.resolve(root, '.' + decodeURIComponent(new URL(request.url, 'http://local').pathname));
@@ -141,7 +141,8 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     const sessionScript = await send('Page.addScriptToEvaluateOnNewDocument', { source: 'if(location.origin===' + JSON.stringify(origin) + ')localStorage.setItem(' + JSON.stringify('laurel:cache:sb-' + host.split('.')[0] + '-auth-token') + ',' + JSON.stringify(entry) + ');' });
     const sourceUrl='https://www.youtube.com/watch?v=fixture-video';
     const steps=['Preparar los gambones. Pelar y reservar los cuerpos.', 'Elaborar el caldo. Cocer y colar.', 'Preparar el sofrito con las verduras.', 'Cocinar las lentejas hasta que esten tiernas.', 'Marinar los gambones.', 'Terminar el plato y servir.'];
-    recipe={name:'Lentejas con gambones',version:stamp(),status:'published',pending:false,minutes:120,servings:2,mealTypes:['Plato'],tools:[],difficulty:'Media',fitness:false,sourceUrl,annotations:'',photos:[{id:'eeeeeeee-1111-4111-8111-111111111111',storage_path:rid+'/photo.webp',position:1,alt_text:'Foto de la receta'}],ingredientIds:[iid,riceId,parsleyId],ingredientRoles:{[iid]:'main',[riceId]:'secondary',[parsleyId]:'optional'},ingredientAmounts:{[iid]:{kind:'specific',unit:'pieza',value:2},[riceId]:{kind:'specific',unit:'g',value:200}},steps};
+    recipe={name:'Lentejas con gambones',version:stamp(),status:'published',pending:false,minutes:120,servings:2,mealTypes:['Plato'],tools:[],difficulty:'Media',fitness:false,sourceUrl,annotations:'',photos:[{id:'eeeeeeee-1111-4111-8111-111111111111',storage_path:rid+'/photo.webp',position:1,alt_text:'Foto de la receta'}],ingredientIds:[iid,riceId,parsleyId],ingredientRoles:{[iid]:'main',[riceId]:'secondary',[parsleyId]:'optional'},ingredientAmounts:{[iid]:{kind:'specific',unit:'pieza',value:6,baseUnit:'g',unitQuantity:20},[riceId]:{kind:'specific',unit:'g',value:200}},steps};
+    recipe.alternativeRows=[{ingredient_id:iid,alternative_ingredient_id:riceId,position:1,amount_kind:'specific',amount_value:75,amount_unit:'g'}];
     personalRating=7; editor=false;
     await send('Page.navigate',{url:origin+'/recipes/'+rid});
     await waitFor("!!document.querySelector('#recipe-tab-ingredients') && document.querySelectorAll('.detail-steps li').length===6");
@@ -151,10 +152,19 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       await waitFor('document.querySelector("#recipe-tab-'+tab+'").getAttribute("aria-selected")==="true"');
       for(const value of ['ingredients','preparation','opinions'])assert.equal(await visible('#recipe-panel-'+value),value===tab);
     };
+    const checkIngredients=async()=>{
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.detail-ingredients .ingredient-quantity')].map(quantity=>quantity.textContent.trim())"),['120 g','200 g']);
+      assert.equal(await evaluate("document.querySelectorAll('.detail-ingredients li > i').length"),0);
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.ingredient-units')].map(units=>units.textContent.trim())"),['6 ud.']);
+      assert.ok(await evaluate("{ const units=document.querySelector('.ingredient-units');const quantity=units.previousElementSibling;const u=units.getBoundingClientRect();const q=quantity.getBoundingClientRect();u.top>=q.bottom&&Math.abs(u.right-q.right)<1&&parseFloat(getComputedStyle(units).fontSize)<parseFloat(getComputedStyle(quantity).fontSize); }"));
+      assert.ok(await evaluate("[...document.querySelectorAll('.detail-ingredients li')].every(row=>{const link=row.querySelector('a').getBoundingClientRect();const quantity=row.querySelector('.ingredient-quantity');if(!quantity)return true;const bounds=row.getBoundingClientRect();const q=quantity.getBoundingClientRect();return Math.abs(link.left-bounds.left)<1&&Math.abs(q.right-bounds.right)<1&&getComputedStyle(quantity).fontWeight==='400'&&getComputedStyle(quantity).color===getComputedStyle(row.querySelector('a')).color;})"));
+      assert.ok(await evaluate("{const button=document.querySelector('.alternatives-container');const bounds=button.getBoundingClientRect();const icon=button.querySelector('.alternatives-symbol').getBoundingClientRect();const label=button.querySelector('.alternatives-label').getBoundingClientRect();const chevron=button.querySelector('app-icon[name=chevron-down]').getBoundingClientRect();button.textContent.trim()==='Ver sustituciones'&&bounds.height<=44&&Math.abs(icon.top+icon.height/2-chevron.top-chevron.height/2)<1&&label.left>icon.right&&chevron.left>=label.right&&getComputedStyle(button).backgroundColor==='rgb(237, 242, 236)';}"));
+    };
     for(const [width,height,label] of [[390,844,'mobile'],[320,700,'small-mobile'],[760,1000,'wide-mobile']]){
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
       await waitFor('document.querySelector("#recipe-panel-ingredients").getAttribute("role")==="tabpanel"');
       await select('ingredients');
+      await checkIngredients();
       assert.deepEqual(await evaluate("[...document.querySelectorAll('.recipe-mobile-tabs button')].map(button=>button.textContent.trim())"),['Ingredientes','Preparaci\u00f3n','Opiniones']);
       assert.equal(await visible('.mobile-recipe-facts'),true);
       assert.ok(await evaluate("document.querySelector('.mobile-recipe-facts').textContent.includes('2 h') && document.querySelector('.mobile-recipe-facts').textContent.includes('2 personas')"));
@@ -167,8 +177,22 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       assert.equal(await evaluate('location.href'),recipeLocation);
       await evaluate("document.querySelector('app-photo-lightbox .lightbox-close').click()");
       await waitFor("!document.querySelector('app-photo-lightbox')");
-      assert.equal(await visible('.recipe-photo-badges .difficulty-badge'),false);
-      assert.equal(await visible('.mobile-recipe-facts .difficulty-badge'),true);
+      if(width===390){
+        await evaluate("document.querySelector('.alternatives-container').focus();document.querySelector('.alternatives-container').click()");
+        await waitFor("!!document.querySelector('app-recipe-alternatives-dialog dialog[open] .exchange-row')");
+        await evaluate("document.querySelector('app-recipe-alternatives-dialog .exchange-row').click();document.querySelector('app-recipe-alternatives-dialog .primary').click()");
+        await waitFor("!document.querySelector('app-recipe-alternatives-dialog')&&!!document.querySelector('.detail-ingredients .is-substituted')");
+        assert.equal(await evaluate("document.querySelector('.detail-ingredients .is-substituted .ingredient-quantity').textContent.trim()"),'75 g');
+        assert.equal(await evaluate("document.querySelectorAll('.detail-ingredients .is-substituted .ingredient-units').length"),0);
+        await evaluate("document.querySelector('.alternatives-container').click()");
+        await waitFor("!!document.querySelector('app-recipe-alternatives-dialog dialog[open] .exchange-row')");
+        await evaluate("[...document.querySelectorAll('app-recipe-alternatives-dialog button')].find(button=>button.textContent.trim()==='Restablecer ingredientes').click();document.querySelector('app-recipe-alternatives-dialog .primary').click()");
+        await waitFor("!document.querySelector('app-recipe-alternatives-dialog')&&!document.querySelector('.detail-ingredients .is-substituted')");
+        await checkIngredients();
+      }
+      assert.equal(await visible('.recipe-photo-badges .difficulty-badge'),true);
+      assert.equal(await visible('.mobile-recipe-facts .difficulty-badge'),false);
+      assert.ok(await evaluate("{const badge=document.querySelector('.recipe-photo-badges .difficulty-badge');const rect=badge.getBoundingClientRect();const hero=document.querySelector('.recipe-detail-hero').getBoundingClientRect();rect.left-hero.left===16&&rect.top-hero.top===16&&rect.height===document.querySelector('.photo-actions').getBoundingClientRect().height&&getComputedStyle(badge).fontSize==='14px';}"));
       assert.ok(await evaluate("Math.abs(document.querySelector('.recipe-detail-hero').getBoundingClientRect().width/document.querySelector('.recipe-detail-hero').getBoundingClientRect().height-16/9)<0.01"));
       await evaluate('window.scrollTo(0,0)');
       await evaluate("document.querySelector('.collection-trigger').focus(); document.querySelector('.collection-trigger').click()");
@@ -228,6 +252,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!document.querySelector('#recipe-panel-ingredients').hasAttribute('role')");
     assert.equal(await visible('.recipe-mobile-tabs'),false);
     for(const selector of ['.recipe-ingredients','.recipe-preparation','.recipe-ratings','app-recipe-community'])assert.equal(await visible(selector),true);
+    await checkIngredients();
     assert.equal(await visible('.recipe-photo-badges .difficulty-badge'),true); assert.equal(await visible('.mobile-recipe-facts'),false);
     assert.equal(await evaluate("document.querySelectorAll('.source-link,.mobile-photo-source,a[href*=youtube]').length"),0);
     assert.equal(await visible('.recipe-detail-photo'),true);

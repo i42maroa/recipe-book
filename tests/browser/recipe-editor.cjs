@@ -218,8 +218,8 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!document.querySelector('#recipe-collections').matches(':popover-open')");
     assert.equal(await evaluate("document.activeElement === document.querySelector('.collection-trigger')"), true);
     console.log('PASS collection selection, independent flags, failed save/retry, repeated-click guards and Escape focus');
-    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const difficulty = document.querySelector('.mobile-recipe-facts .difficulty-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); badge.left - hero.left === 16 && badge.top - hero.top === 16 && difficulty.width > 0; }"));
-    assert.equal(await evaluate("document.querySelectorAll('.has-recipe .difficulty-badge').length"), 1);
+    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const difficulty = document.querySelector('.recipe-photo-badges .difficulty-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); badge.left - hero.left === 16 && difficulty.top - hero.top === 16 && badge.top === difficulty.bottom + 8 && difficulty.height === 40; }"));
+    assert.equal(await evaluate("document.querySelectorAll('.recipe-photo-badges .difficulty-badge').length"), 1);
     assert.ok(await evaluate("{ const actions = document.querySelector('.photo-actions').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); hero.right - actions.right === 10 && actions.top - hero.top === 10; }"));
     assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
     await screenshot('published-mobile');

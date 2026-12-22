@@ -14,6 +14,7 @@ export class SearchFilterComponent implements ControlValueAccessor {
   @Input() placeholder = 'Buscar…';
   @Input() ariaLabel = 'Buscar';
   @Input() shortcut = '';
+  @Input() compact = false;
   value = '';
   disabled = false;
   private readonly changeDetector = inject(ChangeDetectorRef);

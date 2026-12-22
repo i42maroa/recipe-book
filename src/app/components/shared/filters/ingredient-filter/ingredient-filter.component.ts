@@ -33,6 +33,7 @@ export class IngredientFilterComponent {
   readonly selectedIdsChange = output<string[]>();
   readonly purpose = input<'recipe-filter' | 'shopping' | 'alternative'>('recipe-filter');
   readonly showSelected = input(true);
+  readonly compactSearch = input(false);
   readonly disabled = input(false);
   readonly allowCreate = input(true);
   readonly addingIngredient = signal(false);

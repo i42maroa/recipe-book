@@ -1,0 +1,14 @@
+<button #trigger class="filters-trigger" type="button" aria-haspopup="dialog" aria-controls="recipe-filter-panel" [attr.aria-expanded]="open()" (click)="show()"><app-icon name="filters" />Filtros@if (count()) { <span class="filter-count">{{ count() }}</span> }</button>
+<dialog #panel id="recipe-filter-panel" class="filter-panel" aria-labelledby="recipe-filter-title" (cancel)="$event.preventDefault(); close()" (close)="onClosed()" (click)="onDialogClick($event)">
+  <form (submit)="$event.preventDefault(); apply()">
+    <header><h2 id="recipe-filter-title">Filtros</h2><button class="close-filters" type="button" aria-label="Cerrar filtros" (click)="close()"><app-icon name="close" /></button></header>
+    <fieldset><legend>Tiempo máximo</legend><div class="filter-options">
+      @for (option of timeOptions; track option.value) { <button type="button" [attr.data-time]="option.value" [attr.aria-pressed]="draftTime() === option.value" (click)="draftTime.set(draftTime() === option.value ? '' : option.value)">{{ option.label }}</button> }
+      @if (draftTime() === 'under-45') { <button type="button" data-time="under-45" aria-pressed="true" (click)="draftTime.set('')">45 min</button> }
+    </div></fieldset>
+    <fieldset><legend>Dificultad</legend><div class="filter-options">
+      @for (option of difficulties; track option) { <button type="button" [attr.data-difficulty]="option" [attr.aria-pressed]="draftDifficulty() === option" (click)="draftDifficulty.set(draftDifficulty() === option ? '' : option)">{{ option }}</button> }
+    </div></fieldset>
+    <footer><button class="clear-filters" type="button" (click)="clear()">Limpiar</button><button class="apply-filters" type="submit">Aplicar filtros ({{ draftCount() }})</button></footer>
+  </form>
+</dialog>

@@ -76,7 +76,6 @@
       <div class="mobile-recipe-facts">
         @if (recipe.minutes !== null) { <span [attr.aria-label]="'Tiempo de la receta: ' + durationLabel(recipe.minutes)"><app-icon name="clock" />{{ durationLabel(recipe.minutes) }}</span> }
         @if (recipe.servings) { <span><app-icon name="person" />{{ recipe.servings }} {{ recipe.servings === 1 ? 'persona' : 'personas' }}</span> }
-        @if (recipe.difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe.difficulty | difficultyTone)" [attr.aria-label]="'Dificultad: ' + recipe.difficulty">{{ recipe.difficulty }}</span> }
       </div>
       <button class="mobile-recipe-summary" type="button" aria-label="Ver valoraciones y opiniones" aria-controls="recipe-panel-opinions" (click)="selectDetailTab('opinions', true)">
         <app-icon name="star" />
@@ -131,7 +130,10 @@
             @for (group of ingredientGroups; track group.role) {
               <section class="ingredient-role-group"><h3>{{ group.label }}</h3><ul class="detail-ingredients">
                 @for (item of group.ingredients; track item.originalId) {
-                  <li [class.is-substituted]="item.substituted">@if (item.substituted) { <span class="substitution-marker" role="img" aria-label="Ingrediente cambiado"><app-icon name="swap" /></span> } @else { <i></i> }<span class="ingredient-name"><a [routerLink]="['/ingredients', item.ingredient.id]" [queryParams]="{ fromRecipeId: recipe.id }" queryParamsHandling="merge">{{ item.ingredient.name }}</a></span><span class="ingredient-detail-info">@if (amountLabel(item.amount, item.ingredient); as amount) { <small class="ingredient-quantity">{{ amount }}</small> }</span></li>
+                  <li [class.is-substituted]="item.substituted">
+                    <span class="ingredient-name">@if (item.substituted) { <span class="substitution-marker" role="img" aria-label="Ingrediente cambiado"><app-icon name="swap" /></span> }<a [routerLink]="['/ingredients', item.ingredient.id]" [queryParams]="{ fromRecipeId: recipe.id }" queryParamsHandling="merge">{{ item.ingredient.name }}</a></span>
+                    <span class="ingredient-detail-info">@if (amountDisplay(item.amount, item.ingredient); as amount) { <span class="ingredient-quantity">{{ amount.quantity }}</span>@if (amount.units) { <small class="ingredient-units">{{ amount.units }}</small> } }</span>
+                  </li>
                 }
               </ul></section>
             }
@@ -141,8 +143,8 @@
           <div class="ingredient-actions">
             <button class="alternatives-container" type="button" aria-haspopup="dialog" [attr.aria-expanded]="alternativesOpen()" (click)="alternativesOpen.set(true)">
               <span class="alternatives-symbol" aria-hidden="true"><app-icon name="swap" /></span>
-              <span class="alternatives-label"><strong>Ver alternativas</strong></span>
-              <app-icon name="arrow-right" />
+              <span class="alternatives-label">Ver sustituciones</span>
+              <app-icon name="chevron-down" />
             </button>
           </div>
           }
