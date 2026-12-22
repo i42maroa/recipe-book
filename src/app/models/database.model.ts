@@ -36,7 +36,7 @@ export interface RecipeRow {
   difficulty: RecipeDifficulty | null;
   recipe_ingredients: (AmountRow & { ingredient_id: string; role?: import('./recipe.model').RecipeIngredientRole })[];
   recipe_ingredient_alternatives?: (AmountRow & { ingredient_id: string; alternative_ingredient_id: string; position: number; ingredients?: { name: string } | null })[];
-  recipe_steps: { position: number; description: string }[];
+  recipe_steps: { position: number; description: string; title?: string; minutes?: number | null }[];
   recipe_cuisine_types: { cuisine_types: { name: CuisineType } | null }[];
   recipe_photos: { id: string; storage_path: string; thumbnail_storage_path?: string | null; position: number; alt_text: string | null }[];
 }

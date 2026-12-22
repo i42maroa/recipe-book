@@ -62,6 +62,22 @@ function setup(recipe, section = 'details') {
   return { component, state, index, ingredients };
 }
 
+test('step editing preserves legacy text, keeps metadata with reordered steps and validates new titles and minutes', () => {
+  const { component, state } = setup({ id: 'recipe', name: 'Sopa', status: 'draft', ingredientIds: [], steps: ['Cortar\nverduras'] }, 'preparation');
+  component.saveRecipe();
+  assert.deepEqual(plain(state.outputs[0].steps), ['Cortar\nverduras']);
+  assert.deepEqual(plain(state.outputs[0].stepDetails), [{ title: '', minutes: null }]);
+  component.addStep();
+  const added = component.recipeForm.controls.steps.at(1);
+  added.patchValue({ description: 'Cocer', minutes: 1.5 });
+  component.saveRecipe(); assert.equal(state.outputs.length, 1);
+  added.patchValue({ title: 'Cocinar', minutes: 15 });
+  component.moveStep(1, -1); component.saveRecipe();
+  assert.deepEqual(plain(state.outputs.at(-1).steps), ['Cocer', 'Cortar\nverduras']);
+  assert.deepEqual(plain(state.outputs.at(-1).stepDetails), [{ title: 'Cocinar', minutes: 15 }, { title: '', minutes: null }]);
+  component.removeStep(1); component.saveRecipe(); assert.equal(state.outputs.at(-1).steps.length, 1);
+});
+
 test('creating a draft only needs its details and does not depend on loading the ingredient catalogue', () => {
   const { component, state } = setup();
   component.ingredientService.loaded = () => false;

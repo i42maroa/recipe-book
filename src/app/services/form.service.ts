@@ -58,7 +58,7 @@ export class FormService {
       if (state.recipeToEdit) {
         const changes = state.recipeSection === 'ingredients'
           ? { ingredientIds: value.ingredientIds, ingredientAmounts: value.ingredientAmounts, ingredientRoles: value.ingredientRoles, ingredientAlternatives: value.ingredientAlternatives }
-          : state.recipeSection === 'preparation' ? { steps: value.steps, tools: value.tools } : details;
+          : state.recipeSection === 'preparation' ? { steps: value.steps, stepDetails: value.stepDetails, tools: value.tools } : details;
         if (state.recipeSection === 'photos') await this.recipes.updatePhotos(state.recipeToEdit, photoChanges);
         else {
           const id = await this.recipes.updateSection(state.recipeToEdit, changes);

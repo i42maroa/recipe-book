@@ -76,11 +76,11 @@
         @if (filters.difficulty || filters.time || filters.search || filters.ingredientIds?.length) {
           @let ingredientIndex = ingredientIndex$ | async;
           <ul class="applied-filters" aria-label="Filtros aplicados">
-            @if (filters.difficulty) { <li><span [class]="'applied-difficulty difficulty-badge difficulty-' + (filters.difficulty | difficultyTone)">{{ filters.difficulty }}</span></li> }
-            @if (filters.time) { <li><app-ingredient-tag [name]="timeFilterLabels[filters.time]" /></li> }
-            @if (filters.search) { <li><app-ingredient-tag [name]="'Nombre: ' + filters.search" /></li> }
+            @if (filters.difficulty) { <li><button type="button" [class]="'applied-difficulty difficulty-badge difficulty-' + (filters.difficulty | difficultyTone)" [attr.aria-label]="'Quitar dificultad: ' + filters.difficulty" (click)="removeAppliedFilter('difficulty')">{{ filters.difficulty }}<app-icon name="close" /></button></li> }
+            @if (filters.time) { <li><app-ingredient-tag [name]="timeFilterLabels[filters.time]" [removable]="true" (removed)="removeAppliedFilter('time')" /></li> }
+            @if (filters.search) { <li><app-ingredient-tag [name]="'Nombre: ' + filters.search" [removable]="true" (removed)="removeAppliedFilter('search')" /></li> }
             @for (id of filters.ingredientIds ?? []; track id) {
-              <li><app-ingredient-tag [name]="'Ingrediente: ' + (ingredientIndex?.byId?.get(id)?.name ?? 'Ingrediente')" /></li>
+              <li><app-ingredient-tag [name]="'Ingrediente: ' + (ingredientIndex?.byId?.get(id)?.name ?? 'Ingrediente')" [removable]="true" (removed)="removeAppliedFilter('ingredient', id)" /></li>
             }
           </ul>
         }

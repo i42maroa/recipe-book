@@ -1,7 +1,7 @@
 import { recipeToolIcon, cuisineFlag, ingredientCategoryLabel } from '../../../utils/recipe-display.utils';
 import { AsyncPipe } from '@angular/common';
 import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core';
-import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IngredientMeasuresComponent } from '../ingredient-measures/ingredient-measures.component';
 import { IngredientAmountComponent } from '../ingredient-amount/ingredient-amount.component';
 import { ingredientMeasuresForm, measuresFormValue } from '../../../utils/ingredient-measures-form.utils';
@@ -136,7 +136,7 @@ export class BaseFormComponent implements OnInit {
     ingredientRoles: this.fb.nonNullable.control<Record<string, RecipeIngredientRole>>({}),
     ingredientAlternatives: this.fb.nonNullable.control<Record<string, RecipeIngredientAlternative[]>>({}),
     ingredientAmounts: this.fb.nonNullable.control<Record<string, RecipeIngredientAmount>>({}), minutes: this.fb.control<number | null>(null), servings: this.fb.control<number | null>(2, [Validators.min(1)]),
-    steps: [''], pending: ['draft', Validators.required], mealTypes: this.fb.nonNullable.control<MealType[]>([]), cuisineTypes: this.fb.nonNullable.control<CuisineType[]>([]),
+    steps: new FormArray<ReturnType<BaseFormComponent['stepForm']>>([]), pending: ['draft', Validators.required], mealTypes: this.fb.nonNullable.control<MealType[]>([]), cuisineTypes: this.fb.nonNullable.control<CuisineType[]>([]),
     sourceUrl: [''], annotations: [''], fitness: [false], difficulty: this.fb.nonNullable.control<RecipeDifficulty>('Media')
   });
   readonly selectedIngredients$ = combineLatest([
@@ -203,16 +203,34 @@ export class BaseFormComponent implements OnInit {
     });
   }
 
+  private stepForm(description = '', details?: import('../../../models/recipe.model').RecipeStepDetails) {
+    return this.fb.group({
+      title: this.fb.nonNullable.control(details?.title ?? '', description ? [] : [Validators.required, Validators.pattern(/\S/)]),
+      description: this.fb.nonNullable.control(description, [Validators.required, Validators.pattern(/\S/)]),
+      minutes: this.fb.control<number | null>(details?.minutes ?? null, [Validators.min(1), Validators.pattern(/^\d+$/)]),
+    });
+  }
+
+  addStep(): void { this.recipeForm.controls.steps.push(this.stepForm()); }
+  removeStep(index: number): void { this.recipeForm.controls.steps.removeAt(index); }
+  moveStep(index: number, direction: number): void {
+    const steps = this.recipeForm.controls.steps, target = index + direction;
+    if (target < 0 || target >= steps.length) return;
+    const step = steps.at(index); steps.removeAt(index); steps.insert(target, step);
+  }
+
   ngOnInit(): void {
     this.activeRecipeTab = this.recipeToEdit ? { details: 0, ingredients: 1, preparation: 2, photos: 3 }[this.recipeSection] : 0;
     if (this.recipeToEdit) {
+      const { steps, ...recipeFields } = this.recipeToEdit;
+      this.recipeForm.controls.steps.clear();
+      steps.forEach((description, index) => this.recipeForm.controls.steps.push(this.stepForm(description, this.recipeToEdit?.stepDetails?.[index])));
       this.retainedRecipePhotos = [...(this.recipeToEdit.photos ?? [])].sort((a, b) => a.position - b.position);
       this.recipeForm.patchValue({
-        ...this.recipeToEdit,
+        ...recipeFields,
         ingredientAmounts: this.recipeToEdit.ingredientAmounts ?? {},
         ingredientAlternatives: structuredClone(this.recipeToEdit.ingredientAlternatives ?? {}),
         ingredientRoles: Object.fromEntries(this.recipeToEdit.ingredientIds.map(id => [id, recipeIngredientRole(this.recipeToEdit?.ingredientRoles, id)])),
-        steps: this.recipeToEdit.steps.join('\n'),
         pending: this.recipeToEdit.status ?? (this.recipeToEdit.pending ? 'testing' : 'published'),
         cuisineTypes: this.recipeToEdit.cuisineTypes ?? [],
         tools: [...(this.recipeToEdit.tools ?? [])],
@@ -489,7 +507,11 @@ export class BaseFormComponent implements OnInit {
     if (this.activeRecipeTab === 0 && !this.validateRecipeDetails()) return;
     if (this.activeRecipeTab === 1 && !this.validateRecipeIngredients()) return;
     const value = this.recipeForm.getRawValue();
-    if (this.activeRecipeTab === 2 && value.pending !== 'draft' && !value.steps.trim()) {
+    if (this.activeRecipeTab === 2 && this.recipeForm.controls.steps.invalid) {
+      this.recipeForm.controls.steps.markAllAsTouched();
+      this.notifications.error('Revisa el título, la descripción y los minutos de cada paso.'); return;
+    }
+    if (this.activeRecipeTab === 2 && value.pending !== 'draft' && !value.steps.some(step => step.description.trim())) {
       this.notifications.error('Añade al menos un paso de preparación.'); return;
     }
     if (this.activeRecipeTab === 3 && value.pending === 'published' && !this.recipePhotoCount && this.recipeToEdit?.photos?.length) {
@@ -499,7 +521,8 @@ export class BaseFormComponent implements OnInit {
     if (this.activeRecipeTab === 0 && value.servings !== null && (!Number.isInteger(value.servings) || value.servings < 1)) { this.notifications.error('Indica un número entero de comensales mayor que cero.'); return; }
     this.recipeSaved.emit({
       ...value,
-      steps: value.steps.split('\n').map((step) => step.trim()).filter(Boolean),
+      steps: value.steps.map(step => step.description.trim()),
+      stepDetails: value.steps.map(step => ({ title: step.title.trim(), minutes: step.minutes })),
       photos: this.retainedRecipePhotos,
       photoFiles: this.newRecipePhotos.map(({ file }) => file),
     });

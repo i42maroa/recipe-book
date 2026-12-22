@@ -47,11 +47,19 @@ type RecipeDetailTab = 'ingredients' | 'preparation' | 'opinions';
 export class RecipeDetailPageComponent {
   readonly mobileLayout = signal(false);
   readonly detailTab = signal<RecipeDetailTab>('ingredients');
-  readonly detailTabs: { value: RecipeDetailTab; label: string }[] = [
-    { value: 'ingredients', label: 'Ingredientes' },
-    { value: 'preparation', label: 'Preparación' },
-    { value: 'opinions', label: 'Opiniones' },
-  ];
+  private readonly tabPanels = viewChild<import('@angular/core').ElementRef<HTMLElement>>('tabPanels');
+  readonly tabProgress = signal(0);
+  readonly panelHeight = signal<number | null>(null);
+  private tabScrollTimer: ReturnType<typeof setTimeout> | undefined;
+  private tabScrollTarget: RecipeDetailTab | null = null;
+  get detailTabs(): { value: RecipeDetailTab; label: string }[] {
+    const tabs: { value: RecipeDetailTab; label: string }[] = [
+      { value: 'ingredients', label: 'Ingredientes' },
+      { value: 'preparation', label: 'Preparación' },
+      { value: 'opinions', label: 'Comunidad' },
+    ];
+    return this.view()?.recipe?.status === 'published' ? tabs : tabs.slice(0, 2);
+  }
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   readonly toolIcon = recipeToolIcon;
@@ -126,7 +134,15 @@ export class RecipeDetailPageComponent {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
   readonly view = toSignal(this.view$, { initialValue: null });
-  readonly preparationSteps = computed(() => this.view()?.recipe?.steps.filter(step => step.trim()) ?? []);
+  readonly preparationSteps = computed(() => {
+    const recipe = this.view()?.recipe;
+    return recipe?.steps.map((description, index) => ({ description, title: recipe.stepDetails?.[index]?.title ?? '', minutes: recipe.stepDetails?.[index]?.minutes ?? null })).filter(step => step.description.trim()) ?? [];
+  });
+
+  originalSource(url: string): string | null {
+    try { const parsed = new URL(url); return ['https:', 'http:'].includes(parsed.protocol) ? parsed.href : null; }
+    catch { return null; }
+  }
 
   constructor() {
     const destroyRef = this.destroy;
@@ -135,7 +151,29 @@ export class RecipeDetailPageComponent {
     const updateLayout = (event: MediaQueryListEvent) => this.mobileLayout.set(event.matches);
     mobile?.addEventListener('change', updateLayout);
     destroyRef.onDestroy(() => mobile?.removeEventListener('change', updateLayout));
+    effect(onCleanup => {
+      const container = this.tabPanels()?.nativeElement;
+      if (!container || !this.mobileLayout()) { this.panelHeight.set(null); return; }
+      const frame = this.document.defaultView?.requestAnimationFrame(() => this.alignTabPanels(false));
+      let width = container.clientWidth;
+      const observer = new ResizeObserver(() => {
+        if (width !== container.clientWidth) { width = container.clientWidth; this.alignTabPanels(false); }
+        else this.updatePanelHeight();
+      });
+      container.querySelectorAll('.mobile-detail-panel').forEach(panel => observer.observe(panel));
+      observer.observe(container);
+      onCleanup(() => {
+        observer.disconnect();
+        if (frame !== undefined) this.document.defaultView?.cancelAnimationFrame(frame);
+        clearTimeout(this.tabScrollTimer);
+      });
+    });
     effect(() => { if (!this.view()?.loading) this.statusError.set(''); });
+    effect(() => {
+      if (this.view()?.recipe?.status !== 'published' && this.detailTab() === 'opinions') {
+        untracked(() => this.selectDetailTab('ingredients'));
+      }
+    });
     let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
     effect(() => {
       const current = this.auth.canEdit() ? this.auth.user()?.id : undefined;
@@ -199,14 +237,59 @@ export class RecipeDetailPageComponent {
   retry(): void { this.retries.next(); }
 
   selectDetailTab(tab: RecipeDetailTab, scroll = false): void {
+    if (tab === 'opinions' && this.view()?.recipe?.status !== 'published') return;
     this.detailTab.set(tab);
+    if (this.mobileLayout()) this.alignTabPanels();
     if (!scroll || !this.mobileLayout()) return;
     const recipeId = this.view()?.recipe?.id;
     afterNextRender(() => {
       if (this.view()?.recipe?.id !== recipeId) return;
       const reducedMotion = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      this.document.getElementById(`recipe-panel-${tab}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+      (this.tabPanels()?.nativeElement ?? this.document.getElementById(`recipe-panel-${tab}`))?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
     }, { injector: this.injector });
+  }
+
+  private alignTabPanels(smooth = true): void {
+    const container = this.tabPanels()?.nativeElement;
+    if (!container || !this.mobileLayout()) return;
+    const index = this.detailTabs.findIndex(tab => tab.value === this.detailTab());
+    this.tabScrollTarget = Math.abs(container.scrollLeft - index * container.clientWidth) < 1 ? null : this.detailTab();
+    if (!this.tabScrollTarget) this.tabProgress.set(index);
+    const reduced = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    container.scrollTo({ left: index * container.clientWidth, behavior: smooth && !reduced ? 'smooth' : 'instant' });
+    this.updatePanelHeight();
+  }
+
+  onTabPanelsTouchStart(): void { this.tabScrollTarget = null; }
+
+  private updatePanelHeight(): void {
+    if (!this.mobileLayout()) return;
+    const panel = this.document.getElementById(`recipe-panel-${this.detailTab()}`);
+    if (panel) this.panelHeight.set(Math.ceil(panel.getBoundingClientRect().height));
+  }
+
+  onTabPanelsScroll(): void {
+    const container = this.tabPanels()?.nativeElement;
+    if (!this.mobileLayout() || !container?.clientWidth) return;
+    this.tabProgress.set(Math.max(0, Math.min(this.detailTabs.length - 1, container.scrollLeft / container.clientWidth)));
+    clearTimeout(this.tabScrollTimer);
+    this.tabScrollTimer = setTimeout(() => this.onTabPanelsScrollEnd(), 140);
+  }
+
+  onTabPanelsScrollEnd(): void {
+    clearTimeout(this.tabScrollTimer);
+    const container = this.tabPanels()?.nativeElement;
+    if (!this.mobileLayout() || !container?.clientWidth) return;
+    const index = Math.max(0, Math.min(this.detailTabs.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+    // Ignore interim scrollend events if a new navigation interrupted a scroll.
+    if (Math.abs(container.scrollLeft - index * container.clientWidth) > 1) return;
+    if (this.tabScrollTarget && this.tabScrollTarget !== this.detailTabs[index].value) return;
+    this.tabScrollTarget = null;
+    const changed = this.detailTab() !== this.detailTabs[index].value;
+    this.detailTab.set(this.detailTabs[index].value);
+    this.tabProgress.set(index);
+    this.updatePanelHeight();
+    if (changed && container.getBoundingClientRect().top < 106) container.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 
   onDetailTabKeydown(event: KeyboardEvent, index: number): void {
@@ -400,7 +483,7 @@ export class RecipeDetailPageComponent {
 
   private openCommunityAdvice(recipeId: string): void {
     const owner = this.auth.user()?.id;
-    if (!owner || !this.actionRecipe(recipeId, true)) return;
+    if (!owner || this.view()?.recipe?.status !== 'published' || !this.actionRecipe(recipeId, true)) return;
     this.selectDetailTab('opinions');
     afterNextRender(() => {
       if (this.auth.user()?.id === owner && this.actionRecipe(recipeId, true)) this.annotations()?.open();

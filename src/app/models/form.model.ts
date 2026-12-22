@@ -12,6 +12,7 @@ export interface RecipeFormValue {
   minutes: number | null;
   servings: number | null;
   steps: string[];
+  stepDetails?: import('./recipe.model').RecipeStepDetails[];
   pending: string;
   mealTypes: MealType[];
   cuisineTypes: CuisineType[];

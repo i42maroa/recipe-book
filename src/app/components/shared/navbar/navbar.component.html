@@ -17,6 +17,11 @@
       <a class="nav-item primary-destination" routerLink="/recipes" routerLinkActive="active" ariaCurrentWhenActive="page">
         <app-icon class="nav-icon" name="recipes" /> Recetas
       </a>
+      @if (auth.canEdit()) {
+        <a class="nav-item" routerLink="/ingredients" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <app-icon class="nav-icon" name="ingredients" /> Ingredientes
+        </a>
+      }
       <a class="nav-item primary-destination" routerLink="/collection" routerLinkActive="active" ariaCurrentWhenActive="page">
         <app-icon class="nav-icon" name="collection" /> Mi colección
       </a>
@@ -44,7 +49,7 @@
               <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'rating')"><app-icon class="nav-icon" name="star" /> Puntuar</button>
               <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.preferencesReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'pending')"><app-icon class="nav-icon" name="pending" /> {{ community.preference(current.item.id).to_cook ? 'Quitar de pendientes' : 'Marcar pendiente de hacer' }}</button>
             }
-              @if (!recipeActions.hasAnnotation()) {
+              @if (current.item.status === 'published' && !recipeActions.hasAnnotation()) {
                 <button class="nav-item" type="button" [disabled]="recipeActions.busy() || !recipeActions.annotationReady() || recipeActions.recipeId() !== current.item.id" (click)="interact(current.item, 'annotation')"><app-icon class="nav-icon" name="edit" /> Añadir anotación</button>
               }
           }

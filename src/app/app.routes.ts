@@ -20,7 +20,7 @@ export const routes: Routes = [
   { path: 'recipes/:id', loadComponent: () => import('./pages/recipe-detail/recipe-detail-page.component').then((m) => m.RecipeDetailPageComponent) },
   { path: 'ingredients/:id', loadComponent: () => import('./pages/ingredient-detail/ingredient-detail-page.component').then((m) => m.IngredientDetailPageComponent) },
   { path: 'recipes', pathMatch: 'full', loadComponent: () => import('./pages/recipes/recipes-page.component').then(m => m.RecipesPageComponent) },
-  { path: 'ingredients', loadComponent: () => import('./pages/ingredients/ingredients-page.component').then((m) => m.IngredientsPageComponent) },
+  { path: 'ingredients', canActivate: [editorGuard], loadComponent: () => import('./pages/ingredients/ingredients-page.component').then((m) => m.IngredientsPageComponent) },
   { path: '**', loadComponent: () => import('./pages/not-found/not-found-page.component').then((m) => m.NotFoundPageComponent) },
 ];
 
