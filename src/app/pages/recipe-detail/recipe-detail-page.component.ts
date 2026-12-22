@@ -52,11 +52,14 @@ export class RecipeDetailPageComponent {
   readonly panelHeight = signal<number | null>(null);
   private tabScrollTimer: ReturnType<typeof setTimeout> | undefined;
   private tabScrollTarget: RecipeDetailTab | null = null;
-  readonly detailTabs: { value: RecipeDetailTab; label: string }[] = [
-    { value: 'ingredients', label: 'Ingredientes' },
-    { value: 'preparation', label: 'Preparación' },
-    { value: 'opinions', label: 'Comunidad' },
-  ];
+  get detailTabs(): { value: RecipeDetailTab; label: string }[] {
+    const tabs: { value: RecipeDetailTab; label: string }[] = [
+      { value: 'ingredients', label: 'Ingredientes' },
+      { value: 'preparation', label: 'Preparación' },
+      { value: 'opinions', label: 'Comunidad' },
+    ];
+    return this.view()?.recipe?.status === 'published' ? tabs : tabs.slice(0, 2);
+  }
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   readonly toolIcon = recipeToolIcon;
@@ -166,6 +169,11 @@ export class RecipeDetailPageComponent {
       });
     });
     effect(() => { if (!this.view()?.loading) this.statusError.set(''); });
+    effect(() => {
+      if (this.view()?.recipe?.status !== 'published' && this.detailTab() === 'opinions') {
+        untracked(() => this.selectDetailTab('ingredients'));
+      }
+    });
     let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
     effect(() => {
       const current = this.auth.canEdit() ? this.auth.user()?.id : undefined;
@@ -229,6 +237,7 @@ export class RecipeDetailPageComponent {
   retry(): void { this.retries.next(); }
 
   selectDetailTab(tab: RecipeDetailTab, scroll = false): void {
+    if (tab === 'opinions' && this.view()?.recipe?.status !== 'published') return;
     this.detailTab.set(tab);
     if (this.mobileLayout()) this.alignTabPanels();
     if (!scroll || !this.mobileLayout()) return;
@@ -262,7 +271,7 @@ export class RecipeDetailPageComponent {
   onTabPanelsScroll(): void {
     const container = this.tabPanels()?.nativeElement;
     if (!this.mobileLayout() || !container?.clientWidth) return;
-    this.tabProgress.set(Math.max(0, Math.min(2, container.scrollLeft / container.clientWidth)));
+    this.tabProgress.set(Math.max(0, Math.min(this.detailTabs.length - 1, container.scrollLeft / container.clientWidth)));
     clearTimeout(this.tabScrollTimer);
     this.tabScrollTimer = setTimeout(() => this.onTabPanelsScrollEnd(), 140);
   }
@@ -474,7 +483,7 @@ export class RecipeDetailPageComponent {
 
   private openCommunityAdvice(recipeId: string): void {
     const owner = this.auth.user()?.id;
-    if (!owner || !this.actionRecipe(recipeId, true)) return;
+    if (!owner || this.view()?.recipe?.status !== 'published' || !this.actionRecipe(recipeId, true)) return;
     this.selectDetailTab('opinions');
     afterNextRender(() => {
       if (this.auth.user()?.id === owner && this.actionRecipe(recipeId, true)) this.annotations()?.open();

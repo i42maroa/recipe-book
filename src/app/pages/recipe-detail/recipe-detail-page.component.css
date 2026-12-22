@@ -174,8 +174,8 @@
 .alternatives-label { flex: 1; min-width: 0; }
 .alternatives-container > app-icon { flex-shrink: 0; width: 14px; height: 14px; }
 .alternatives-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.shopping-container { --action-color: var(--color-terracotta); --action-hover-color: var(--color-terracotta-dark); box-sizing: border-box; display: inline-flex; width: 36px; height: 36px; flex-shrink: 0; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 50%; cursor: pointer; }
-.shopping-container app-icon { width: 16px; height: 16px; }
+.shopping-container { --action-color: var(--color-terracotta); --action-hover-color: var(--color-terracotta-dark); box-sizing: border-box; display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1px solid transparent; border-radius: 10px; font: 500 13px/1.4 var(--font-sans); cursor: pointer; }
+.shopping-container app-icon { width: 18px; height: 18px; flex-shrink: 0; }
 .shopping-container:disabled { opacity: .6; cursor: default; }
 .shopping-container:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .ingredient-name { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; }
@@ -381,10 +381,10 @@
   .mobile-recipe-summary { display: inline-flex; min-height: 26px; align-items: center; justify-self: start; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--color-ochre-dark); font: 12px/1.5 var(--font-sans); text-align: left; cursor: pointer; }
   .mobile-recipe-summary app-icon { width: 14px; height: 14px; }
   .mobile-recipe-summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-  .recipe-mobile-tabs { position: sticky; z-index: 2; top: 60px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-inline: -12px; border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
+  .recipe-mobile-tabs { position: sticky; z-index: 2; top: 60px; display: grid; grid-template-columns: repeat(var(--recipe-tab-count, 3), minmax(0, 1fr)); margin-inline: -12px; border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
   .recipe-mobile-tabs button { min-width: 0; min-height: 46px; padding: 10px 4px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--color-text-secondary); font: 12px var(--font-sans); cursor: pointer; }
   .recipe-mobile-tabs button[aria-selected='true'] { color: var(--color-primary-dark); font-weight: 600; }
-  .recipe-tab-indicator { position: absolute; inset: auto auto -1px 0; display: block; width: calc(100% / 3); height: 2px; background: var(--color-primary); pointer-events: none; }
+  .recipe-tab-indicator { position: absolute; inset: auto auto -1px 0; display: block; width: calc(100% / var(--recipe-tab-count, 3)); height: 2px; background: var(--color-primary); pointer-events: none; }
   .recipe-mobile-tabs button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -4px; }
   .recipe-tab-panels { display: flex; align-items: flex-start; width: 100%; overflow: auto hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; scroll-margin-top: 122px; overflow-anchor: none; }
   .recipe-tab-panels::-webkit-scrollbar { display: none; }

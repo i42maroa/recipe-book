@@ -155,6 +155,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       for(const value of ['ingredients','preparation','opinions'])assert.equal(await visible('#recipe-panel-'+value),value===tab);
     };
     const checkIngredients=async()=>{
+      assert.ok(await evaluate("{ const button=document.querySelector('.shopping-container'); const panel=document.querySelector('.recipe-ingredients'); const rect=button.getBoundingClientRect(); button.textContent.trim()==='Añadir ingredientes a lista de la compra'&&!button.closest('.ingredients-heading')&&button.parentElement===panel.lastElementChild&&rect.top>=document.querySelector('.ingredient-role-groups').getBoundingClientRect().bottom&&rect.height>=44&&rect.right<=innerWidth; }"));
       assert.deepEqual(await evaluate("[...document.querySelectorAll('.detail-ingredients .ingredient-quantity')].map(quantity=>quantity.textContent.trim())"),['120 g','200 g']);
       assert.equal(await evaluate("document.querySelectorAll('.detail-ingredients li > i').length"),0);
       assert.deepEqual(await evaluate("[...document.querySelectorAll('.ingredient-units')].map(units=>units.textContent.trim())"),['6 ud.']);
@@ -319,6 +320,31 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]') && document.querySelector('#recipe-tab-opinions').getAttribute('aria-selected')==='true'");
     await evaluate("document.querySelector('app-recipe-rating-dialog .cancel-rating').click()"); await waitFor("!document.querySelector('app-recipe-rating-dialog')");
     assert.ok(!(await evaluate('location.search')).includes('rate='));
+    editor=true;
+    for (const status of ['draft','testing','published']) {
+      recipe.status=status; recipe.pending=status!=='published';
+      await evaluate("Object.keys(localStorage).filter(key=>key.includes('recipe-detail:')).forEach(key=>localStorage.removeItem(key))");
+      await send('Page.navigate',{url:origin+'/recipes/'+rid+(status==='published'?'':'?rate=1')});
+      await waitFor("!!document.querySelector('#recipe-tab-ingredients')&&document.querySelectorAll('.detail-steps li').length===6");
+      await waitFor('document.querySelector(".recipe-status-badge")?.textContent.trim()==='+JSON.stringify(status==='draft'?'Creada · Borrador':status==='testing'?'Por probar':'Publicada'));
+      const published=status==='published';
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.recipe-mobile-tabs button')].map(button=>button.textContent.trim())"),published?['Ingredientes','Preparación','Comunidad']:['Ingredientes','Preparación']);
+      assert.equal(await evaluate("!!document.querySelector('#recipe-panel-opinions')"),published);
+      assert.equal(await evaluate("!!document.querySelector('.mobile-recipe-summary')"),published);
+      assert.equal(await evaluate("!!document.querySelector('app-recipe-community')"),published);
+      if (!published) {
+        assert.equal(await evaluate("!!document.querySelector('app-recipe-rating-dialog')"),false);
+        await select('preparation'); await swipe(-120);
+        assert.equal(await visible('#recipe-panel-preparation'),true);
+        assert.ok(await evaluate("{ const tabs=document.querySelector('.recipe-mobile-tabs');const buttons=tabs.querySelectorAll('button');Math.abs(buttons[0].getBoundingClientRect().width-buttons[1].getBoundingClientRect().width)<1&&Math.abs(document.querySelector('.recipe-tab-indicator').getBoundingClientRect().width-tabs.clientWidth/2)<1; }"));
+        await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+        await waitFor("!document.querySelector('#recipe-panel-ingredients').hasAttribute('role')");
+        assert.equal(await evaluate("!!document.querySelector('app-recipe-community,.recipe-ratings')"),false);
+        await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      }
+    }
+    console.log('PASS drafts and testing recipes have two tabs, no community panel or rating shortcut, and cannot swipe into Community; published recipes restore it');
+    editor=false;
     await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:sessionScript.identifier});
     await evaluate('localStorage.clear()');
     await send('Page.navigate',{url:origin+'/recipes/'+rid});

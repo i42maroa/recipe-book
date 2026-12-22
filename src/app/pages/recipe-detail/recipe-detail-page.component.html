@@ -77,11 +77,13 @@
         @if (recipe.minutes !== null) { <span [attr.aria-label]="'Tiempo de la receta: ' + durationLabel(recipe.minutes)"><app-icon name="clock" />{{ durationLabel(recipe.minutes) }}</span> }
         @if (recipe.servings) { <span><app-icon name="person" />{{ recipe.servings }} {{ recipe.servings === 1 ? 'persona' : 'personas' }}</span> }
       </div>
+      @if (recipe.status === 'published') {
       <button class="mobile-recipe-summary" type="button" aria-label="Ver valoraciones y consejos de la comunidad" aria-controls="recipe-panel-opinions" (click)="selectDetailTab('opinions', true)">
         <app-icon name="star" />
         @if (!recipe.pending && recipe.rating !== null) { <span>{{ formatRating(recipe.rating) }}/10 · {{ recipe.ratingCount ?? 0 }} {{ recipe.ratingCount === 1 ? 'valoración' : 'valoraciones' }}</span> }
         @else { <span>Sin valoraciones</span> }
       </button>
+      }
       @if ((recipe.cuisineTypes?.length ?? 0) > 0 || (recipe.tools?.length ?? 0) > 0 || recipe.fitness) {
         <div class="recipe-detail-tags">
           @if ((recipe.cuisineTypes?.length ?? 0) > 0) {
@@ -102,7 +104,7 @@
         }
         @if (auth.canEdit() && statusError()) { <p class="recipe-status-error" role="alert">{{ statusError() }}</p> }
       </header>
-      <nav class="recipe-mobile-tabs" role="tablist" aria-label="Secciones de la receta">
+      <nav class="recipe-mobile-tabs" role="tablist" aria-label="Secciones de la receta" [style.--recipe-tab-count]="detailTabs.length">
         @for (tab of detailTabs; track tab.value; let index = $index) {
           <button type="button" role="tab" [id]="'recipe-tab-' + tab.value" [attr.aria-controls]="'recipe-panel-' + tab.value" [attr.aria-selected]="detailTab() === tab.value" [attr.tabindex]="detailTab() === tab.value ? 0 : -1" (click)="selectDetailTab(tab.value)" (keydown)="onDetailTabKeydown($event, index)">{{ tab.label }}</button>
         }
@@ -116,9 +118,6 @@
             <div class="ingredients-heading-actions">
               @if (recipe.servings) {
                 <span class="ingredient-servings" [attr.aria-label]="recipe.servings + ' comensales'"><app-icon name="person" /> {{ recipe.servings }}</span>
-              }
-              @if (recipe.ingredientIds.length && recipe.status !== 'draft') {
-                <button class="shopping-container add-action" type="button" [attr.aria-label]="shoppingSavePending() ? 'Reintentar guardado de ingredientes' : 'Añadir ingredientes al carrito'" [title]="shoppingSavePending() ? 'Reintentar guardado' : 'Añadir ingredientes al carrito'" aria-haspopup="dialog" [attr.aria-expanded]="shoppingDialogOpen()" [disabled]="addingToShopping() || shopping.loading() || shopping.saving() || ingredientService.loading.isLoading('ingredients') || !!ingredientService.error()" [attr.aria-busy]="addingToShopping()" (click)="openShoppingDialog(recipe)"><app-icon name="shopping" /></button>
               }
             </div>
           </div>
@@ -156,6 +155,11 @@
           }
           }
           @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button [customClass]="recipe.ingredientIds.length ? 'edit-action' : 'add-action'" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'ingredients')"><app-icon name="edit" />{{ recipe.ingredientIds.length ? 'Editar ingredientes' : 'Añadir ingredientes' }}</app-button></div> }
+          @if (recipe.ingredientIds.length && recipe.status !== 'draft') {
+            <div class="ingredient-actions">
+              <button class="shopping-container add-action" type="button" [attr.aria-label]="shoppingSavePending() ? 'Reintentar guardado de ingredientes en la lista de la compra' : null" aria-haspopup="dialog" [attr.aria-expanded]="shoppingDialogOpen()" [disabled]="addingToShopping() || shopping.loading() || shopping.saving() || ingredientService.loading.isLoading('ingredients') || !!ingredientService.error()" [attr.aria-busy]="addingToShopping()" (click)="openShoppingDialog(recipe)"><app-icon name="shopping" /><span>Añadir ingredientes a lista de la compra</span></button>
+            </div>
+          }
         </section>
 
         @if (auth.canEdit() || steps.length || recipe.minutes !== null || mobileLayout()) {
@@ -182,6 +186,7 @@
         }
       </div>
 
+      @if (recipe.status === 'published') {
       <div class="recipe-opinions mobile-detail-panel" id="recipe-panel-opinions" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-opinions' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [attr.inert]="mobileLayout() && detailTab() !== 'opinions' ? '' : null" [attr.aria-hidden]="mobileLayout() && detailTab() !== 'opinions' ? 'true' : null">
       <section class="recipe-ratings" aria-label="Valoraciones de la receta">
         @let personalRating = auth.user() && preferencesReady() ? community.preference(recipe.id).rating : null;
@@ -233,6 +238,7 @@
 
       @if (recipe.status === 'published' || auth.canEdit()) { <app-recipe-community [recipeId]="recipe.id" /> }
       </div>
+      }
       </div>
     </div>
   </article>

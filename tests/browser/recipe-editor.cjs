@@ -306,9 +306,9 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
       if (mobile) await evaluate("document.querySelector('#recipe-tab-ingredients').click()");
-      await waitFor("!!document.querySelector('.ingredients-heading .shopping-container:not(:disabled)')");
-      assert.deepEqual(await evaluate("{ const button = document.querySelector('.ingredients-heading .shopping-container'); const rect = button.getBoundingClientRect(); [document.querySelectorAll('.shopping-container').length, rect.width, rect.height, !!button.querySelector('app-icon[name=shopping]'), button.textContent.trim()]; }"), [1, 36, 36, true, '']);
-      assert.ok(await evaluate("{ const button = document.querySelector('.shopping-container').getBoundingClientRect(); const title = document.querySelector('.ingredients-heading h2').getBoundingClientRect(); const servings = document.querySelector('.ingredient-servings').getBoundingClientRect(); button.left > servings.right && Math.abs(button.top + button.height / 2 - title.top - title.height / 2) < 1; }"));
+      await waitFor("!!document.querySelector('.recipe-ingredients .shopping-container:not(:disabled)')");
+      assert.deepEqual(await evaluate("{ const button = document.querySelector('.shopping-container'); [document.querySelectorAll('.shopping-container').length, !!button.querySelector('app-icon[name=shopping]'), button.textContent.trim()]; }"), [1, true, 'Añadir ingredientes a lista de la compra']);
+      assert.ok(await evaluate("{ const button = document.querySelector('.shopping-container'); const rect = button.getBoundingClientRect(); const groups = document.querySelector('.ingredient-role-groups').getBoundingClientRect(); !button.closest('.ingredients-heading') && rect.top >= groups.bottom && rect.height >= 44 && button.parentElement === document.querySelector('.recipe-ingredients').lastElementChild; }"));
       await evaluate("document.querySelector('.ingredients-heading').scrollIntoView({ block: 'center' })");
       await screenshot('cart-heading-' + label);
       await evaluate("document.querySelector('.shopping-container').click()");
