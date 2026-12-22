@@ -17,6 +17,11 @@
       <a class="nav-item primary-destination" routerLink="/recipes" routerLinkActive="active" ariaCurrentWhenActive="page">
         <app-icon class="nav-icon" name="recipes" /> Recetas
       </a>
+      @if (auth.canEdit()) {
+        <a class="nav-item" routerLink="/ingredients" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <app-icon class="nav-icon" name="ingredients" /> Ingredientes
+        </a>
+      }
       <a class="nav-item primary-destination" routerLink="/collection" routerLinkActive="active" ariaCurrentWhenActive="page">
         <app-icon class="nav-icon" name="collection" /> Mi colección
       </a>

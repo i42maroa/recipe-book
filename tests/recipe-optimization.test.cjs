@@ -258,7 +258,7 @@ function setup() {
     return recipe ? { id: recipeId, name: recipe.name, minutes: recipe.minutes, servings: recipe.servings, pending: recipe.pending,
       status: recipe.status, updated_at: recipe.version ?? '2026-12-11T12:00:00.123456Z', rating_count: recipe.ratingCount, meal_types: recipe.mealTypes, rating: recipe.rating, source_url: recipe.sourceUrl, annotations: recipe.annotations,
       fitness: recipe.fitness, difficulty: null, tools: recipe.tools ?? [], recipe_ingredients: recipe.ingredientIds.map((ingredient_id) => ({ ingredient_id, role: recipe.ingredientRoles?.[ingredient_id] ?? 'main', amount_kind: 'none', amount_value: null, amount_unit: null })),
-      recipe_steps: recipe.steps.map((description, index) => ({ description, position: index + 1 })), recipe_cuisine_types: [], recipe_photos: clone(state.photos.get(recipeId) ?? []),
+      recipe_steps: recipe.steps.map((description, index) => ({ description, position: index + 1, ...recipe.stepDetails?.[index] })), recipe_cuisine_types: [], recipe_photos: clone(state.photos.get(recipeId) ?? []),
     } : null;
   }
   const client = {
@@ -296,7 +296,7 @@ function setup() {
           draft: rows.filter(recipe => status(recipe) === 'draft').length, done: rows.filter(recipe => status(recipe) === 'published').length,
         }], error: null };
       }
-      assert.equal(name, 'save_recipe_optimized');
+      assert.ok(['save_recipe_optimized', 'save_recipe_with_steps'].includes(name));
       if (state.failSave) return { error: state.failSave === true ? Error('Save rejected') : state.failSave };
       const savedId = args.p_id ?? 'new-recipe';
       const old = state.rows.get(savedId);
@@ -365,6 +365,20 @@ function setup() {
   const forms = new FormService(service, notifications);
   return { service, photoService, forms, cache, state, row, notifications, advance: (ms) => { now += ms; }, clear: () => { state.calls.length = 0; } };
 }
+
+test('preparation titles and durations persist through the dedicated save and later unrelated section edits', async () => {
+  const { service, forms, state } = setup();
+  const recipe = await service.loadRecipe(id);
+  forms.openForm('recipe', recipe, 'preparation');
+  const details = [{ title: 'Cocinar arroz', minutes: 15 }];
+  await forms.saveRecipe({ ...base, stepDetails: details, photoFiles: [] });
+  assert.ok(state.calls.includes('save_recipe_with_steps'));
+  assert.deepEqual(clone(service.getById(id).stepDetails), details);
+  await service.updateSection(service.getById(id), { name: 'Arroz nuevo' });
+  assert.deepEqual(clone(service.getById(id).stepDetails), details);
+  state.failSave = { code: 'PGRST202' };
+  await assert.rejects(service.updateSection(service.getById(id), { name: 'No guardar' }), /20261222000100_recipe_step_details/);
+});
 
 test('editing recipe details refreshes the snapshot and preserves the other sections', async () => {
   const { service, forms, state, clear } = setup();

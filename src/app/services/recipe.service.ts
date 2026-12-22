@@ -18,7 +18,7 @@ import { mapRecipeAlternatives } from '../utils/recipe-alternatives.utils';
 import { missingRecipeAlternatives, missingRecipeTools } from '../utils/recipe-schema.utils';
 
 const ALTERNATIVE_SELECT = 'recipe_ingredient_alternatives!recipe_ingredient_alternatives_recipe_id_fkey(ingredient_id,alternative_ingredient_id,position,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity,ingredients!recipe_ingredient_alternatives_alternative_ingredient_id_fkey(name))';
-const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(position,description), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,thumbnail_storage_path,position,alt_text)';
+const RECIPE_BASE_SELECT = '*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,role,amount_kind,amount_value,amount_unit,amount_base_unit,amount_unit_quantity), recipe_steps(*), recipe_cuisine_types(cuisine_types(name)), recipe_photos(id,storage_path,thumbnail_storage_path,position,alt_text)';
 const RECIPE_SELECT = `${RECIPE_BASE_SELECT},${ALTERNATIVE_SELECT}`;
 const RECIPE_CARD_BASE_SELECT = 'id,name,minutes,servings,pending,status,rating_count,meal_types,rating,fitness,difficulty,recipe_ingredients!recipe_ingredients_recipe_id_fkey(count),recipe_cuisine_types(cuisine_types(name)),recipe_photos(id,storage_path,thumbnail_storage_path,position,alt_text)';
 const RECIPE_CARD_INGREDIENT_SELECT = 'matched_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id,ingredients!recipe_ingredients_ingredient_id_fkey(name))';
@@ -357,6 +357,7 @@ export class RecipeService {
       ...this.mapSummary(row),
       sourceUrl: row.source_url ?? '', annotations: row.annotations ?? '',
       steps: [...(row.recipe_steps ?? [])].sort((a, b) => a.position - b.position).map((step) => step.description),
+      ...(row.recipe_steps?.some(step => step.title !== undefined) ? { stepDetails: [...row.recipe_steps].sort((a, b) => a.position - b.position).map(step => ({ title: step.title ?? '', minutes: step.minutes ?? null })) } : {}),
       ingredientIds: (row.recipe_ingredients ?? []).map((item) => item.ingredient_id),
       ingredientAmounts: mapIngredientAmounts(row.recipe_ingredients ?? [], (item) => item.ingredient_id),
       ingredientRoles: mapRecipeIngredientRoles(row.recipe_ingredients ?? []),
@@ -475,8 +476,11 @@ export class RecipeService {
       payload = withoutTools;
     }
     await this.auth.requireEditor();
-    const { data, error } = await this.supabase.requireClient().rpc('save_recipe_optimized', { p_id: id, p_recipe: payload });
-    if (error) throw error;
+    const { data, error } = await this.supabase.requireClient().rpc(payload.stepDetails ? 'save_recipe_with_steps' : 'save_recipe_optimized', { p_id: id, p_recipe: payload });
+    if (error) {
+      if (payload.stepDetails && error.code === 'PGRST202') throw new Error('Aplica la migración 20261222000100_recipe_step_details.sql para guardar los títulos y minutos de los pasos.');
+      throw error;
+    }
     const result = (data as { id: string; stats_changed: boolean; version?: string }[] | null)?.[0];
     if (!result) throw new Error('Supabase no devolvió la receta guardada.');
     const savedId = result.id;

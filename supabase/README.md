@@ -1,6 +1,6 @@
-﻿# Migraciones de Laurel
+# Migraciones de Laurel
 
-`migrations/` contiene cinco archivos activos:
+`migrations/` contiene seis archivos activos:
 
 | Archivo | Uso |
 | --- | --- |
@@ -9,10 +9,11 @@
 | [20261211010200_legacy_recipe_annotations.sql](migrations/20261211010200_legacy_recipe_annotations.sql) | Importa las notas antiguas como aportaciones de @marinerito, conserva originales y evita repetir la importación. |
 | [20261214000100_remove_planning.sql](migrations/20261214000100_remove_planning.sql) | Elimina comidas fechadas, planes archivados y sus RPCs. Conserva recetas, ingredientes, alternativas, perfiles e interacciones. |
 | [20261216000100_performance.sql](migrations/20261216000100_performance.sql) | Optimiza consultas, índices y guardados; añade colecciones paginadas y miniaturas privadas. Aplicar antes de desplegar este frontend. |
+| [20261222000100_recipe_step_details.sql](migrations/20261222000100_recipe_step_details.sql) | Añade título y minutos opcionales a cada paso. Conserva las descripciones existentes y ofrece guardado atómico de pasos y metadatos. Aplicar después de rendimiento y antes de usar el nuevo editor de preparación. |
 
 ## Base existente de este proyecto
 
-Las migraciones anteriores hasta `20261211000500_signup_usernames.sql` ya están aplicadas según la confirmación del usuario. Si aún faltan las revisiones anteriores, ejecuta `20261211010100_logic_fixes.sql` y `20261211010200_legacy_recipe_annotations.sql`, en ese orden. Después aplica **`20261214000100_remove_planning.sql`** si falta, y finalmente la optimización del 16 de diciembre. No repitas actualizaciones ya aplicadas ni ejecutes la instalación completa sobre esta base.
+Las migraciones anteriores hasta `20261211000500_signup_usernames.sql` ya están aplicadas según la confirmación del usuario. Si aún faltan las revisiones anteriores, ejecuta `20261211010100_logic_fixes.sql` y `20261211010200_legacy_recipe_annotations.sql`, en ese orden. Después aplica **`20261214000100_remove_planning.sql`** si falta, la optimización del 16 de diciembre y los detalles de pasos del 22 de diciembre. No repitas actualizaciones ya aplicadas ni ejecutes la instalación completa sobre esta base.
 
 Después de las actualizaciones anteriores, aplica `20261216000100_performance.sql` antes de desplegar. Requiere `pg_trgm` (la migración la instala si falta), conserva los archivos existentes y añade `recipe_photos.thumbnail_storage_path`, las RPCs de colección y búsqueda filtrada. Las miniaturas se generan solo para nuevas subidas compatibles. Las actualizaciones están preparadas y probadas localmente; no se ha conectado al servidor remoto.
 
@@ -26,7 +27,7 @@ La revisión ha preparado y probado el SQL localmente. No ha aplicado estas corr
 
 ## Proyecto nuevo
 
-Ejecuta los cinco archivos activos en orden. La instalación consolidada del día 11 excluye los objetos retirados; la migración del día 16 añade las optimizaciones y las miniaturas. Los archivos contienen definiciones de tablas, funciones, índices, restricciones, RLS, permisos, triggers y configuración del bucket `recipe-photos`; no incluyen datos privados. Auth, Storage y los roles de Supabase los proporciona la plataforma.
+Ejecuta los seis archivos activos en orden. La instalación consolidada del día 11 excluye los objetos retirados; la migración del día 16 añade las optimizaciones y las miniaturas. Los archivos contienen definiciones de tablas, funciones, índices, restricciones, RLS, permisos, triggers y configuración del bucket `recipe-photos`; no incluyen datos privados. Auth, Storage y los roles de Supabase los proporciona la plataforma.
 
 Configura después Auth, administradores y clientes OAuth según [SUPABASE.md](../SUPABASE.md) y [MCP.md](../MCP.md).
 
@@ -38,7 +39,7 @@ Aplica únicamente los cambios que falten y respeta su orden; después ejecuta `
 
 ## Supabase CLI
 
-Mover archivos locales no modifica `supabase_migrations.schema_migrations`. En una instalación nueva se ejecutan los cinco archivos activos. Para esta base existente, la vía directa es SQL Editor con las actualizaciones indicadas arriba.
+Mover archivos locales no modifica `supabase_migrations.schema_migrations`. En una instalación nueva se ejecutan los seis archivos activos. Para esta base existente, la vía directa es SQL Editor con las actualizaciones indicadas arriba.
 
 Antes de utilizar `db push` contra una base existente, compara `supabase migration list --remote` con el esquema real y el archivo histórico. La nueva instalación completa debe figurar como ya representada por el esquema existente, sin ejecutar su SQL. No borres entradas ni marques una actualización como aplicada sin verificarla. Esta revisión no ejecuta reparaciones del historial remoto.
 

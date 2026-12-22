@@ -126,7 +126,15 @@ export class RecipeDetailPageComponent {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
   readonly view = toSignal(this.view$, { initialValue: null });
-  readonly preparationSteps = computed(() => this.view()?.recipe?.steps.filter(step => step.trim()) ?? []);
+  readonly preparationSteps = computed(() => {
+    const recipe = this.view()?.recipe;
+    return recipe?.steps.map((description, index) => ({ description, title: recipe.stepDetails?.[index]?.title ?? '', minutes: recipe.stepDetails?.[index]?.minutes ?? null })).filter(step => step.description.trim()) ?? [];
+  });
+
+  originalSource(url: string): string | null {
+    try { const parsed = new URL(url); return ['https:', 'http:'].includes(parsed.protocol) ? parsed.href : null; }
+    catch { return null; }
+  }
 
   constructor() {
     const destroyRef = this.destroy;

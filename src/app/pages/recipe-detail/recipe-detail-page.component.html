@@ -128,11 +128,15 @@
           } @else {
           <div class="ingredient-role-groups">
             @for (group of ingredientGroups; track group.role) {
-              <section class="ingredient-role-group"><h3>{{ group.label }}</h3><ul class="detail-ingredients">
+              <section class="ingredient-role-group">
+                <header class="ingredient-role-heading">
+                  <h3>{{ group.label }}</h3>
+                </header>
+                <ul class="detail-ingredients">
                 @for (item of group.ingredients; track item.originalId) {
                   <li [class.is-substituted]="item.substituted">
                     <span class="ingredient-name">@if (item.substituted) { <span class="substitution-marker" role="img" aria-label="Ingrediente cambiado"><app-icon name="swap" /></span> }<a [routerLink]="['/ingredients', item.ingredient.id]" [queryParams]="{ fromRecipeId: recipe.id }" queryParamsHandling="merge">{{ item.ingredient.name }}</a></span>
-                    <span class="ingredient-detail-info">@if (amountDisplay(item.amount, item.ingredient); as amount) { <span class="ingredient-quantity">{{ amount.quantity }}</span>@if (amount.units) { <small class="ingredient-units">{{ amount.units }}</small> } }</span>
+                    <span class="ingredient-detail-info">@if (amountDisplay(item.amount, item.ingredient); as amount) { <span class="ingredient-quantity" [class.ingredient-quantity-grams]="amount.quantity.endsWith(' g')">{{ amount.quantity }}</span>@if (amount.units) { <small class="ingredient-units">{{ amount.units }}</small> } }</span>
                   </li>
                 }
               </ul></section>
@@ -160,10 +164,17 @@
           </div>
           <ol class="detail-steps">
             @for (step of steps; track $index) {
-              <li><span>{{ $index + 1 }}</span><p>{{ step }}</p></li>
+              <li><span>{{ $index + 1 }}</span><div class="preparation-step-content">
+                @if (step.title) { <h3>{{ step.title }}</h3> }
+                <p>{{ step.description }}</p>
+                @if (step.minutes) { <span class="step-duration"><app-icon name="clock" />{{ step.minutes }} min</span> }
+              </div></li>
             }
           </ol>
           @if (!steps.length) { <p class="recipe-section-empty">Todavía no hay pasos de preparación para esta receta.</p> }
+          @if (originalSource(recipe.sourceUrl); as source) {
+            <a class="original-recipe-link" [href]="source" target="_blank" rel="noopener noreferrer"><app-icon name="recipes" /><span>Receta original</span><app-icon name="arrow-up-right" /></a>
+          }
           @if (auth.canEdit()) { <div class="recipe-section-actions"><app-button [customClass]="steps.length ? 'edit-action' : 'add-action'" [disabled]="forms.saving() || savingStatus()" (clicked)="editRecipeSection(recipe, 'preparation')"><app-icon name="edit" />{{ steps.length ? 'Editar preparación' : 'Añadir preparación' }}</app-button></div> }
         </section>
         }

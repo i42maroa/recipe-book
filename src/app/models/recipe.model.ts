@@ -30,6 +30,7 @@ export type RecipeDifficulty = 'Fácil' | 'Media' | 'Difícil';
 export type RecipeStatus = 'draft' | 'testing' | 'published';
 export type RecipeIngredientRole = 'main' | 'secondary' | 'optional';
 export interface RecipeIngredientAlternative { ingredientId: string; amount: RecipeIngredientAmount | null }
+export interface RecipeStepDetails { title: string; minutes: number | null }
 
 export interface Recipe {
   id: string;
@@ -41,6 +42,7 @@ export interface Recipe {
   minutes: number | null;
   servings: number | null;
   steps: string[];
+  stepDetails?: RecipeStepDetails[];
   pending: boolean;
   status?: RecipeStatus;
   ratingCount?: number;

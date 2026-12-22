@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const { loadService } = require('./helpers/load-service.cjs');
 
 const { RecipeDetailPageComponent } = loadService('src/app/pages/recipe-detail/recipe-detail-page.component.ts', {}, {}, {
-  '@angular/core': { Component: () => value => value, untracked: read => read() },
+  '@angular/core': { Component: () => value => value, untracked: read => read(), afterNextRender: read => read() },
 });
 
 function signal(value) {
@@ -27,6 +27,7 @@ function setup() {
   const page = Object.assign(Object.create(RecipeDetailPageComponent.prototype), {
     auth: { user: () => state.owner ? { id: state.owner } : null, canEdit: () => false },
     destroy: { get destroyed() { return state.destroyed; } }, view: () => state.view,
+    detailTab: signal('ingredients'), mobileLayout: () => false,
     preferenceScope: 'owner:recipe', preferenceRevision: 1,
     preferencesReady: signal(true), isRating: signal(true), savingRating: signal(false), ratingError: signal(''),
     pendingAnnotation: signal(null), ratingDialog: () => state.ratingDialog, annotations: () => annotations,

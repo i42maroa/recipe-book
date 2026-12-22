@@ -92,7 +92,23 @@
   @if (recipeService.toolsAvailable()) {
     <fieldset class="field-set"><legend>Herramientas necesarias <span>(puedes elegir varias)</span></legend><div class="chip-options">@for (tool of tools; track tool) { <label class="check-chip"><input type="checkbox" [checked]="hasTool(tool)" (change)="toggleTool(tool)"><span><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span></label> }</div></fieldset>
   }
-  <label class="field-label"><span class="field-label-title">Preparación <small>(un paso por línea)</small></span><textarea formControlName="steps" rows="7"></textarea></label>
+  <div formArrayName="steps" class="preparation-editor">
+    @for (step of recipeForm.controls.steps.controls; track step; let index = $index) {
+      <fieldset class="field-set preparation-step-editor" [formGroupName]="index">
+        <legend>Paso {{ index + 1 }}</legend>
+        <label class="field-label"><span class="field-label-title">Título</span><input formControlName="title" placeholder="Ej. Preparar el sofrito"></label>
+        <label class="field-label"><span class="field-label-title">Descripción <b>*</b></span><textarea formControlName="description" rows="3" placeholder="Explica cómo realizar este paso"></textarea></label>
+        <label class="field-label"><span class="field-label-title">Tiempo <small>(opcional, en minutos)</small></span><input type="number" min="1" step="1" formControlName="minutes"></label>
+        @if (step.touched && step.invalid) { <small class="error-text">Completa el título y la descripción. Los minutos deben ser un entero positivo.</small> }
+        <div class="step-editor-actions">
+          <button type="button" [disabled]="index === 0" (click)="moveStep(index, -1)" [attr.aria-label]="'Subir paso ' + (index + 1)">Subir</button>
+          <button type="button" [disabled]="index === recipeForm.controls.steps.length - 1" (click)="moveStep(index, 1)" [attr.aria-label]="'Bajar paso ' + (index + 1)">Bajar</button>
+          <button type="button" class="delete-action" (click)="removeStep(index)" [attr.aria-label]="'Eliminar paso ' + (index + 1)">Eliminar</button>
+        </div>
+      </fieldset>
+    }
+    <app-button type="button" customClass="add-action" (clicked)="addStep()"><app-icon name="plus" />Añadir paso</app-button>
+  </div>
 </section>
   }
 
