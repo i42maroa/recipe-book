@@ -147,10 +147,11 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     personalRating=7; editor=false;
     await send('Page.navigate',{url:origin+'/recipes/'+rid});
     await waitFor("!!document.querySelector('#recipe-tab-ingredients') && document.querySelectorAll('.detail-steps li').length===6");
-    const visible=selector=>evaluate('!!document.querySelector('+JSON.stringify(selector)+')?.getClientRects().length');
+    const visible=selector=>evaluate('{const node=document.querySelector('+JSON.stringify(selector)+');!!node?.getClientRects().length&&!node.closest("[inert]");}');
     const select=async tab=>{
       await evaluate('document.querySelector("#recipe-tab-'+tab+'").click()');
       await waitFor('document.querySelector("#recipe-tab-'+tab+'").getAttribute("aria-selected")==="true"');
+      await waitFor('{const panels=document.querySelector(".recipe-tab-panels");Math.abs(panels.scrollLeft-'+['ingredients','preparation','opinions'].indexOf(tab)+'*panels.clientWidth)<1;}');
       for(const value of ['ingredients','preparation','opinions'])assert.equal(await visible('#recipe-panel-'+value),value===tab);
     };
     const checkIngredients=async()=>{
@@ -166,7 +167,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       await waitFor('document.querySelector("#recipe-panel-ingredients").getAttribute("role")==="tabpanel"');
       await select('ingredients');
       await checkIngredients();
-      assert.deepEqual(await evaluate("[...document.querySelectorAll('.recipe-mobile-tabs button')].map(button=>button.textContent.trim())"),['Ingredientes','Preparaci\u00f3n','Opiniones']);
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.recipe-mobile-tabs button')].map(button=>button.textContent.trim())"),['Ingredientes','Preparaci\u00f3n','Comunidad']);
       assert.equal(await visible('.mobile-recipe-facts'),true);
       assert.ok(await evaluate("document.querySelector('.mobile-recipe-facts').textContent.includes('2 h') && document.querySelector('.mobile-recipe-facts').textContent.includes('2 personas')"));
       assert.ok(await evaluate("document.querySelector('.mobile-recipe-summary').textContent.includes('7,5/10')"));
@@ -233,6 +234,40 @@ async function screenshot(name) { const result = await send('Page.captureScreens
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
       console.log('PASS '+label+': three mobile tabs, compact header, unchanged steps, ratings and community advice');
     }
+    const swipe = async (dx, dy=0, selector='.mobile-detail-panel:not([inert])') => {
+      await evaluate('document.querySelector('+JSON.stringify(selector)+').scrollIntoView({block:"start",behavior:"instant"})');
+      const start = await evaluate('{const bounds=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();({x:innerWidth/2'+(dx<0?'+50':'-50')+',y:Math.min(innerHeight-160,Math.max(150,bounds.top+55))});}');
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start.x,y:start.y,id:1}]});
+      for (let step=1;step<=6;step++) {
+        await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+dx*step/6,y:start.y+dy*step/6,id:1}]});
+        if (step===4 && dx < -60 && dy===0 && await evaluate("document.querySelector('#recipe-tab-ingredients').getAttribute('aria-selected')==='true'")) {
+          await pause(40);
+          assert.ok(await evaluate("{ const panels=document.querySelector('.recipe-tab-panels');const indicator=new DOMMatrix(getComputedStyle(document.querySelector('.recipe-tab-indicator')).transform);panels.scrollLeft>0&&panels.scrollLeft<panels.clientWidth&&indicator.m41>0; }"),'Content and underline must move before the finger is released');
+        }
+      }
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await pause(80);
+    };
+    for (const width of [320,390,760]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
+      await select('ingredients');
+      await swipe(-120); await waitFor("document.querySelector('#recipe-tab-preparation').getAttribute('aria-selected')==='true'");
+      await swipe(-120); await waitFor("document.querySelector('#recipe-tab-opinions').getAttribute('aria-selected')==='true'");
+      await swipe(-120); assert.equal(await visible('#recipe-panel-opinions'),true);
+      await swipe(120); await waitFor("document.querySelector('#recipe-tab-preparation').getAttribute('aria-selected')==='true'");
+      await swipe(15); assert.equal(await visible('#recipe-panel-preparation'),true);
+      await swipe(20,120); assert.equal(await visible('#recipe-panel-preparation'),true);
+      await swipe(120); await waitFor("document.querySelector('#recipe-tab-ingredients').getAttribute('aria-selected')==='true'");
+      await swipe(120); assert.equal(await visible('#recipe-panel-ingredients'),true);
+    }
+    await evaluate("{ const button=document.querySelector('.shopping-container'); const touch=(x)=>new Touch({identifier:1,target:button,clientX:x,clientY:180});button.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[touch(250)]}));button.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[touch(100)]})); }");
+    assert.equal(await visible('#recipe-panel-ingredients'),true);
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await select('preparation');
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.recipe-tab-panels')).transitionDuration"),'0s');
+    await select('ingredients');
+    await send('Emulation.setEmulatedMedia',{features:[]});
+    console.log('PASS real touch swipes in both directions at 320, 390 and 760px, boundaries, short/vertical gestures and button isolation');
     await select('ingredients');
     await evaluate("document.querySelector('.mobile-recipe-summary').click()");
     await waitFor("document.querySelector('#recipe-tab-opinions').getAttribute('aria-selected')==='true'");
@@ -302,6 +337,6 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("!document.querySelector('app-login-dialog dialog[open]')");
     assert.deepEqual(exceptions,[]);
     console.log('PASS photo collections fit every viewport, keyboard/outside dismissal, sharing and guest sign-in');
-    console.log('PASS direct rating links open Opinions, guests can read community advice and tab changes do not write data');
+    console.log('PASS direct rating links open Community, guests can read community advice and tab changes do not write data');
   } finally { ws?.close(); chrome?.kill(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

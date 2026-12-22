@@ -77,7 +77,7 @@
         @if (recipe.minutes !== null) { <span [attr.aria-label]="'Tiempo de la receta: ' + durationLabel(recipe.minutes)"><app-icon name="clock" />{{ durationLabel(recipe.minutes) }}</span> }
         @if (recipe.servings) { <span><app-icon name="person" />{{ recipe.servings }} {{ recipe.servings === 1 ? 'persona' : 'personas' }}</span> }
       </div>
-      <button class="mobile-recipe-summary" type="button" aria-label="Ver valoraciones y opiniones" aria-controls="recipe-panel-opinions" (click)="selectDetailTab('opinions', true)">
+      <button class="mobile-recipe-summary" type="button" aria-label="Ver valoraciones y consejos de la comunidad" aria-controls="recipe-panel-opinions" (click)="selectDetailTab('opinions', true)">
         <app-icon name="star" />
         @if (!recipe.pending && recipe.rating !== null) { <span>{{ formatRating(recipe.rating) }}/10 · {{ recipe.ratingCount ?? 0 }} {{ recipe.ratingCount === 1 ? 'valoración' : 'valoraciones' }}</span> }
         @else { <span>Sin valoraciones</span> }
@@ -106,9 +106,11 @@
         @for (tab of detailTabs; track tab.value; let index = $index) {
           <button type="button" role="tab" [id]="'recipe-tab-' + tab.value" [attr.aria-controls]="'recipe-panel-' + tab.value" [attr.aria-selected]="detailTab() === tab.value" [attr.tabindex]="detailTab() === tab.value ? 0 : -1" (click)="selectDetailTab(tab.value)" (keydown)="onDetailTabKeydown($event, index)">{{ tab.label }}</button>
         }
+        <span class="recipe-tab-indicator" aria-hidden="true" [style.transform]="'translateX(' + tabProgress() * 100 + '%)'" ></span>
       </nav>
+      <div #tabPanels class="recipe-tab-panels" [style.height.px]="mobileLayout() ? panelHeight() : null" (touchstart)="onTabPanelsTouchStart()" (scroll)="onTabPanelsScroll()" (scrollend)="onTabPanelsScrollEnd()">
       <div class="recipe-detail-columns" [class.is-opinions-tab]="detailTab() === 'opinions'" [class.ingredients-only]="!auth.canEdit() && !steps.length && recipe.minutes === null">
-        <section class="recipe-ingredients mobile-detail-panel" id="recipe-panel-ingredients" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-ingredients' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [hidden]="mobileLayout() && detailTab() !== 'ingredients'">
+        <section class="recipe-ingredients mobile-detail-panel" id="recipe-panel-ingredients" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-ingredients' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [attr.inert]="mobileLayout() && detailTab() !== 'ingredients' ? '' : null" [attr.aria-hidden]="mobileLayout() && detailTab() !== 'ingredients' ? 'true' : null">
           <div class="ingredients-heading">
             <h2>Ingredientes <span>({{ recipe.ingredientIds.length }})</span></h2>
             <div class="ingredients-heading-actions">
@@ -157,7 +159,7 @@
         </section>
 
         @if (auth.canEdit() || steps.length || recipe.minutes !== null || mobileLayout()) {
-        <section class="recipe-preparation mobile-detail-panel" id="recipe-panel-preparation" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-preparation' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [hidden]="mobileLayout() && detailTab() !== 'preparation'">
+        <section class="recipe-preparation mobile-detail-panel" id="recipe-panel-preparation" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-preparation' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [attr.inert]="mobileLayout() && detailTab() !== 'preparation' ? '' : null" [attr.aria-hidden]="mobileLayout() && detailTab() !== 'preparation' ? 'true' : null">
           <div class="preparation-heading">
             <h2>Preparación</h2>
             @if (recipe.minutes !== null) { <span class="recipe-duration" [attr.aria-label]="'Tiempo de la receta: ' + durationLabel(recipe.minutes)"><app-icon name="clock" />{{ durationLabel(recipe.minutes) }}</span> }
@@ -180,7 +182,7 @@
         }
       </div>
 
-      <div class="recipe-opinions mobile-detail-panel" id="recipe-panel-opinions" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-opinions' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [hidden]="mobileLayout() && detailTab() !== 'opinions'">
+      <div class="recipe-opinions mobile-detail-panel" id="recipe-panel-opinions" [attr.role]="mobileLayout() ? 'tabpanel' : null" [attr.aria-labelledby]="mobileLayout() ? 'recipe-tab-opinions' : null" [attr.tabindex]="mobileLayout() ? 0 : null" [attr.inert]="mobileLayout() && detailTab() !== 'opinions' ? '' : null" [attr.aria-hidden]="mobileLayout() && detailTab() !== 'opinions' ? 'true' : null">
       <section class="recipe-ratings" aria-label="Valoraciones de la receta">
         @let personalRating = auth.user() && preferencesReady() ? community.preference(recipe.id).rating : null;
         <h2>Valoraciones</h2>
@@ -230,6 +232,7 @@
       </section>
 
       @if (recipe.status === 'published' || auth.canEdit()) { <app-recipe-community [recipeId]="recipe.id" /> }
+      </div>
       </div>
     </div>
   </article>

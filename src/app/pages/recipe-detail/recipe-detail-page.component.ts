@@ -47,10 +47,15 @@ type RecipeDetailTab = 'ingredients' | 'preparation' | 'opinions';
 export class RecipeDetailPageComponent {
   readonly mobileLayout = signal(false);
   readonly detailTab = signal<RecipeDetailTab>('ingredients');
+  private readonly tabPanels = viewChild<import('@angular/core').ElementRef<HTMLElement>>('tabPanels');
+  readonly tabProgress = signal(0);
+  readonly panelHeight = signal<number | null>(null);
+  private tabScrollTimer: ReturnType<typeof setTimeout> | undefined;
+  private tabScrollTarget: RecipeDetailTab | null = null;
   readonly detailTabs: { value: RecipeDetailTab; label: string }[] = [
     { value: 'ingredients', label: 'Ingredientes' },
     { value: 'preparation', label: 'Preparación' },
-    { value: 'opinions', label: 'Opiniones' },
+    { value: 'opinions', label: 'Comunidad' },
   ];
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -143,6 +148,23 @@ export class RecipeDetailPageComponent {
     const updateLayout = (event: MediaQueryListEvent) => this.mobileLayout.set(event.matches);
     mobile?.addEventListener('change', updateLayout);
     destroyRef.onDestroy(() => mobile?.removeEventListener('change', updateLayout));
+    effect(onCleanup => {
+      const container = this.tabPanels()?.nativeElement;
+      if (!container || !this.mobileLayout()) { this.panelHeight.set(null); return; }
+      const frame = this.document.defaultView?.requestAnimationFrame(() => this.alignTabPanels(false));
+      let width = container.clientWidth;
+      const observer = new ResizeObserver(() => {
+        if (width !== container.clientWidth) { width = container.clientWidth; this.alignTabPanels(false); }
+        else this.updatePanelHeight();
+      });
+      container.querySelectorAll('.mobile-detail-panel').forEach(panel => observer.observe(panel));
+      observer.observe(container);
+      onCleanup(() => {
+        observer.disconnect();
+        if (frame !== undefined) this.document.defaultView?.cancelAnimationFrame(frame);
+        clearTimeout(this.tabScrollTimer);
+      });
+    });
     effect(() => { if (!this.view()?.loading) this.statusError.set(''); });
     let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
     effect(() => {
@@ -208,13 +230,57 @@ export class RecipeDetailPageComponent {
 
   selectDetailTab(tab: RecipeDetailTab, scroll = false): void {
     this.detailTab.set(tab);
+    if (this.mobileLayout()) this.alignTabPanels();
     if (!scroll || !this.mobileLayout()) return;
     const recipeId = this.view()?.recipe?.id;
     afterNextRender(() => {
       if (this.view()?.recipe?.id !== recipeId) return;
       const reducedMotion = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      this.document.getElementById(`recipe-panel-${tab}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+      (this.tabPanels()?.nativeElement ?? this.document.getElementById(`recipe-panel-${tab}`))?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
     }, { injector: this.injector });
+  }
+
+  private alignTabPanels(smooth = true): void {
+    const container = this.tabPanels()?.nativeElement;
+    if (!container || !this.mobileLayout()) return;
+    const index = this.detailTabs.findIndex(tab => tab.value === this.detailTab());
+    this.tabScrollTarget = Math.abs(container.scrollLeft - index * container.clientWidth) < 1 ? null : this.detailTab();
+    if (!this.tabScrollTarget) this.tabProgress.set(index);
+    const reduced = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    container.scrollTo({ left: index * container.clientWidth, behavior: smooth && !reduced ? 'smooth' : 'instant' });
+    this.updatePanelHeight();
+  }
+
+  onTabPanelsTouchStart(): void { this.tabScrollTarget = null; }
+
+  private updatePanelHeight(): void {
+    if (!this.mobileLayout()) return;
+    const panel = this.document.getElementById(`recipe-panel-${this.detailTab()}`);
+    if (panel) this.panelHeight.set(Math.ceil(panel.getBoundingClientRect().height));
+  }
+
+  onTabPanelsScroll(): void {
+    const container = this.tabPanels()?.nativeElement;
+    if (!this.mobileLayout() || !container?.clientWidth) return;
+    this.tabProgress.set(Math.max(0, Math.min(2, container.scrollLeft / container.clientWidth)));
+    clearTimeout(this.tabScrollTimer);
+    this.tabScrollTimer = setTimeout(() => this.onTabPanelsScrollEnd(), 140);
+  }
+
+  onTabPanelsScrollEnd(): void {
+    clearTimeout(this.tabScrollTimer);
+    const container = this.tabPanels()?.nativeElement;
+    if (!this.mobileLayout() || !container?.clientWidth) return;
+    const index = Math.max(0, Math.min(this.detailTabs.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+    // Ignore interim scrollend events if a new navigation interrupted a scroll.
+    if (Math.abs(container.scrollLeft - index * container.clientWidth) > 1) return;
+    if (this.tabScrollTarget && this.tabScrollTarget !== this.detailTabs[index].value) return;
+    this.tabScrollTarget = null;
+    const changed = this.detailTab() !== this.detailTabs[index].value;
+    this.detailTab.set(this.detailTabs[index].value);
+    this.tabProgress.set(index);
+    this.updatePanelHeight();
+    if (changed && container.getBoundingClientRect().top < 106) container.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 
   onDetailTabKeydown(event: KeyboardEvent, index: number): void {
