@@ -25,10 +25,10 @@
     @if (entries().length) {
       <div class="recipe-grid">
         @for (recipe of entries(); track recipe.id) {
-          <app-recipe-card [recipe]="recipe" [showFavorite]="list.id === 'favorites'" [favorite]="community.preference(recipe.id).favorite"
-            [showPending]="list.id === 'pending'" [pending]="community.preference(recipe.id).to_cook"
-            [favoriteDisabled]="busy() || community.busy()" [pendingDisabled]="busy() || community.busy()"
-            (favoriteToggled)="removeFavorite($event.id)" (pendingToggled)="removePending($event.id)" (selected)="show($event)" />
+          <app-recipe-card [recipe]="recipe" [showCollections]="true" [signedIn]="true" [collectionOwner]="auth.user()?.id ?? ''"
+            [favorite]="community.preference(recipe.id).favorite" [pending]="community.preference(recipe.id).to_cook"
+            [collectionsBusy]="busy() || loading() || community.busy()" [collectionsError]="error()"
+            (collectionSelected)="togglePreference($event.recipe.id, $event.field)" (selected)="show($event)" />
         }
       </div>
     } @else if (hasMore()) {

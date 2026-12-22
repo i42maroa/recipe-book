@@ -17,6 +17,7 @@ const parsleyId = 'aaaaaaaa-1111-4111-8111-111111111113';
 const rid = 'bbbbbbbb-1111-4111-8111-111111111111';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
 let recipe, version = 0, editor = true, toCook = false, chrome, ws, send, evaluate;
+let favorite = false, preferenceSaves = 0, failPreference = false, holdPreference = null;
 let personalRating = null, ratingSaves = 0, failRating = false, holdRating = null;
 const calls = [], exceptions = [];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -52,8 +53,13 @@ async function mock({ request, requestId }) {
   else if (url.pathname.endsWith('/ensure_profile')) data = { id: uid, displayName: 'QA', username: 'qa_editor', role: editor ? 'admin' : 'member' };
   else if (url.pathname.endsWith('/get_recipe_stats')) data = [{ total: recipe ? 1 : 0, draft: recipe?.status === 'draft' ? 1 : 0, pending: recipe?.status === 'testing' ? 1 : 0, done: recipe?.status === 'published' ? 1 : 0 }];
   else if (url.pathname.endsWith('/save_recipe_optimized')) {
-    recipe = { ...body.p_recipe, version: stamp(), photos: recipe?.photos ?? [] };
-    data = [{ id: rid, stats_changed: !body.p_id, version: recipe.version }];
+    if (body.p_recipe.status !== 'draft' && (!body.p_recipe.ingredientIds.length || !body.p_recipe.steps.some(step => step.trim()) || !body.p_recipe.servings)) {
+      status = 400; data = { code: '22023', message: 'Completa los ingredientes, la preparación y los comensales antes de pasar a Por probar.' };
+    } else {
+      const previousStatus = recipe?.status;
+      recipe = { ...body.p_recipe, version: stamp(), photos: recipe?.photos ?? [] };
+      data = [{ id: rid, stats_changed: !body.p_id || previousStatus !== recipe.status, version: recipe.version }];
+    }
   } else if (url.pathname.endsWith('/set_recipe_publication')) {
     assert.equal(body.p_expected_version, recipe.version);
     assert.ok(recipe.ingredientIds.length && recipe.steps.length);
@@ -62,7 +68,13 @@ async function mock({ request, requestId }) {
   } else if (url.pathname.endsWith('/sync_recipe_photos')) {
     recipe.photos = body.p_photos.map((photo, index) => ({ ...photo, id: photo.id ?? 'cccccccc-1111-4111-8111-' + String(index + 1).padStart(12, '0') })); data = null;
   } else if (url.pathname.endsWith('/set_recipe_preferences')) {
-    toCook = body.p_changes.to_cook ?? toCook; data = null;
+    data = null;
+    if (!Object.hasOwn(body.p_changes, 'rating')) {
+      preferenceSaves++;
+      if (holdPreference) await holdPreference;
+      if (failPreference) { status = 500; data = { code: 'XX000', message: 'No se pudo guardar la colección de prueba.' }; failPreference = false; }
+      else { favorite = body.p_changes.favorite ?? favorite; toCook = body.p_changes.to_cook ?? toCook; }
+    }
     if (Object.hasOwn(body.p_changes, 'rating')) {
       ratingSaves++;
       if (holdRating) await holdRating;
@@ -70,7 +82,7 @@ async function mock({ request, requestId }) {
       else personalRating = body.p_changes.rating;
     }
   } else if (url.pathname === '/rest/v1/recipes') { data = recipe ? [row()] : []; total = data.length; }
-  else if (url.pathname === '/rest/v1/recipe_preferences') data = recipe ? [{ recipe_id: rid, favorite: false, to_cook: toCook, rating: personalRating }] : [];
+  else if (url.pathname === '/rest/v1/recipe_preferences') data = recipe ? [{ recipe_id: rid, favorite, to_cook: toCook, rating: personalRating }] : [];
   else if (url.pathname === '/rest/v1/ingredients') {
     data = [
       { id: iid, name: 'Tomate', category: 'Verdura', base_unit: 'g', unit_quantity: null },
@@ -161,6 +173,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     assert.equal(recipe.ingredientIds.length, 1); assert.equal(recipe.steps.length, 0);
     assert.equal(await evaluate("document.querySelectorAll('.shopping-container').length"), 0);
     assert.ok(await evaluate("document.querySelector('.recipe-ingredients .recipe-section-actions').getBoundingClientRect().top >= document.querySelector('.ingredient-role-groups').getBoundingClientRect().bottom"));
+    await evaluate("document.querySelector('#recipe-tab-preparation').click()");
     await click('Añadir preparación'); await waitFor("!!document.querySelector('app-base-form textarea[formcontrolname=steps]')");
     await input('app-base-form textarea[formcontrolname=steps]', 'Picar el tomate.\nMezclar.'); await save();
     assert.equal(recipe.steps.length, 2); assert.equal(recipe.ingredientIds.length, 1);
@@ -178,11 +191,36 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     assert.equal(recipe.photos.length, 1); assert.equal(recipe.ingredientIds.length, 1); assert.equal(recipe.steps.length, 2);
     await click('Publicar receta'); await waitFor("document.querySelector('.recipe-status-badge')?.textContent === 'Publicada'");
     assert.equal(recipe.status, 'published');
-    await waitFor("[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Añadir a pendientes' && !button.disabled)");
-    await click('Añadir a pendientes'); await waitFor("!!document.querySelector('.recipe-personal-marks .personal-pending-badge')");
-    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const difficulty = document.querySelector('.recipe-detail-hero .difficulty-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); difficulty.left - hero.left === 16 && difficulty.top - hero.top === 16 && badge.left === difficulty.left && badge.top > difficulty.bottom; }"));
-    assert.equal(await evaluate("document.querySelectorAll('.has-recipe .difficulty-badge').length"), 0);
-    assert.ok(await evaluate("{ const favorite = document.querySelector('.favorite-toggle').getBoundingClientRect(); const pending = document.querySelector('.personal-pending-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); hero.right - favorite.right < 20 && hero.right - pending.right < 20 && pending.top >= favorite.bottom; }"));
+    await evaluate("document.querySelector('.collection-trigger').focus(); document.querySelector('.collection-trigger').click()");
+    await waitFor("document.querySelector('#recipe-collections')?.matches(':popover-open') && document.querySelector('.collection-option')?.getAttribute('aria-disabled') === 'false'");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.collection-option')].map(button=>button.textContent.trim())"), ['Favoritas', 'Pendiente de hacer']);
+    let releasePreference; holdPreference = new Promise(resolve => { releasePreference = resolve; });
+    await evaluate("document.querySelector('.collection-option').click()");
+    await waitFor("document.querySelector('.collection-option').getAttribute('aria-disabled') === 'true'");
+    await evaluate("document.querySelector('.collection-option').click(); document.querySelectorAll('.collection-option')[1].click()");
+    assert.equal(preferenceSaves, 1);
+    releasePreference(); holdPreference = null;
+    await waitFor("document.querySelector('.collection-option').getAttribute('aria-checked') === 'true' && document.querySelector('.collection-option').getAttribute('aria-disabled') === 'false'");
+    assert.equal(favorite, true); assert.equal(toCook, false);
+    failPreference = true;
+    await evaluate("document.querySelectorAll('.collection-option')[1].click()");
+    await waitFor("document.querySelector('.collections-error')?.textContent.includes('prueba') && document.querySelector('.collection-option').getAttribute('aria-disabled') === 'false'");
+    assert.equal(toCook, false);
+    assert.equal(await evaluate("document.querySelectorAll('.collection-option')[1].getAttribute('aria-checked')"), 'false');
+    await evaluate("document.querySelectorAll('.collection-option')[1].click()");
+    await waitFor("document.querySelectorAll('.collection-option')[1].getAttribute('aria-checked') === 'true'");
+    assert.equal(toCook, true); assert.equal(favorite, true); assert.equal(personalRating, null);
+    assert.equal(await evaluate("document.querySelector('#recipe-collections').matches(':popover-open')"), true);
+    assert.ok(await evaluate("!!document.querySelector('.collection-trigger img[src$=\"/bookmark-filled.svg\"]')"));
+    await screenshot('collections-mobile');
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27, nativeVirtualKeyCode:27 });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27, nativeVirtualKeyCode:27 });
+    await waitFor("!document.querySelector('#recipe-collections').matches(':popover-open')");
+    assert.equal(await evaluate("document.activeElement === document.querySelector('.collection-trigger')"), true);
+    console.log('PASS collection selection, independent flags, failed save/retry, repeated-click guards and Escape focus');
+    assert.ok(await evaluate("{ const badge = document.querySelector('.recipe-status-badge').getBoundingClientRect(); const difficulty = document.querySelector('.mobile-recipe-facts .difficulty-badge').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); badge.left - hero.left === 16 && badge.top - hero.top === 16 && difficulty.width > 0; }"));
+    assert.equal(await evaluate("document.querySelectorAll('.has-recipe .difficulty-badge').length"), 1);
+    assert.ok(await evaluate("{ const actions = document.querySelector('.photo-actions').getBoundingClientRect(); const hero = document.querySelector('.recipe-detail-hero').getBoundingClientRect(); hero.right - actions.right === 10 && actions.top - hero.top === 10; }"));
     assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
     await screenshot('published-mobile');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -190,9 +228,23 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     editor = false; await send('Page.navigate', { url: origin + '/recipes/' + rid });
     await waitFor("!!document.querySelector('.has-recipe h1') && !document.querySelector('.recipe-status-badge')");
     assert.equal(await evaluate("document.querySelectorAll('.edit-photos-button, .recipe-status-button, .recipe-section-actions').length"), 0);
-    console.log('PASS independent photo upload, publication, badge position and member visibility');
+    await evaluate("document.querySelector('.collection-trigger').click()");
+    await waitFor("document.querySelector('#recipe-collections')?.matches(':popover-open') && document.querySelectorAll('.collection-option[aria-checked=true]').length === 2");
+    assert.equal(await evaluate("document.querySelectorAll('.collection-option').length"), 2);
+    await evaluate("document.querySelector('.collection-option').click()");
+    await waitFor("document.querySelector('.collection-option').getAttribute('aria-checked') === 'false' && document.querySelector('.collection-option').getAttribute('aria-disabled') === 'false'");
+    assert.equal(favorite, false); assert.equal(toCook, true);
+    await evaluate("document.querySelectorAll('.collection-option')[1].click()");
+    await waitFor("!!document.querySelector('app-recipe-rating-prompt dialog[open]')");
+    assert.equal(toCook,false); assert.equal(favorite,false);
+    await click('Ahora no');
+    await waitFor("!document.querySelector('app-recipe-rating-prompt')");
+    assert.ok(await evaluate("!!document.querySelector('.collection-trigger img[src$=\"/bookmark.svg\"]')"));
+    await evaluate("document.querySelector('#recipe-collections').hidePopover()");
+    console.log('PASS independent photo upload, publication, collection removal, badge position and member visibility');
     for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      if (mobile) await evaluate("document.querySelector('#recipe-tab-opinions').click()");
       await waitFor("!!document.querySelector('.recipe-ratings .rating-action:not(:disabled)')");
       await evaluate("document.querySelector('.recipe-ratings .rating-action').focus(); document.querySelector('.recipe-ratings .rating-action').click()");
       await waitFor("!!document.querySelector('app-recipe-rating-dialog dialog[open]')");
@@ -253,6 +305,7 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     console.log('PASS rating modal layout, cancel, focus, save/retry, busy guards and navbar entry');
     for (const [width, height, mobile, label] of [[1440, 1000, false, 'desktop'], [390, 844, true, 'mobile'], [320, 700, true, 'small-mobile']]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+      if (mobile) await evaluate("document.querySelector('#recipe-tab-ingredients').click()");
       await waitFor("!!document.querySelector('.ingredients-heading .shopping-container:not(:disabled)')");
       assert.deepEqual(await evaluate("{ const button = document.querySelector('.ingredients-heading .shopping-container'); const rect = button.getBoundingClientRect(); [document.querySelectorAll('.shopping-container').length, rect.width, rect.height, !!button.querySelector('app-icon[name=shopping]'), button.textContent.trim()]; }"), [1, 36, 36, true, '']);
       assert.ok(await evaluate("{ const button = document.querySelector('.shopping-container').getBoundingClientRect(); const title = document.querySelector('.ingredients-heading h2').getBoundingClientRect(); const servings = document.querySelector('.ingredient-servings').getBoundingClientRect(); button.left > servings.right && Math.abs(button.top + button.height / 2 - title.top - title.height / 2) < 1; }"));
@@ -303,6 +356,19 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await send('Page.navigate', { url: origin + '/shopping' });
     await waitFor("[...document.querySelectorAll('.quantity-button')].some(button => button.textContent.trim() === '250 g')");
     console.log('PASS recipe quantities retain grams and units, only units have steppers, and measured amounts remain editable');
+    editor = true; recipe.name = 'Bizcocho de chocolate'; recipe.status = 'testing'; recipe.steps = []; recipe.version = stamp();
+    const previousIngredients = [...recipe.ingredientIds], previousPhotos = structuredClone(recipe.photos);
+    await evaluate("Object.keys(localStorage).filter(key => key.startsWith('laurel:cache:recipe-detail:')).forEach(key => localStorage.removeItem(key))");
+    await send('Page.navigate', { url: origin + '/recipes/' + rid });
+    await waitFor("document.querySelector('.recipe-status-badge')?.textContent === 'Por probar' && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Editar ingredientes' && !button.disabled)");
+    await click('Editar ingredientes'); await waitFor("!!document.querySelector('app-base-form .ingredient-search input')");
+    await waitFor("!!document.querySelector('.ingredient-role-options input:not(:disabled)')");
+    await save();
+    await waitFor("document.querySelector('.recipe-status-badge')?.textContent.includes('Borrador')");
+    assert.equal(recipe.name, 'Bizcocho de chocolate'); assert.equal(recipe.status, 'draft');
+    assert.deepEqual(recipe.ingredientIds, previousIngredients); assert.deepEqual(recipe.photos, previousPhotos); assert.deepEqual(recipe.steps, []);
+    assert.ok(await evaluate("[...document.querySelectorAll('.toast')].some(toast => toast.textContent.includes('Cambios guardados como borrador'))"));
+    console.log('PASS incomplete legacy testing recipe saves as a draft without losing ingredients or photos');
     assert.deepEqual(exceptions, []);
     fs.writeFileSync('.angular/recipe-editor-browser.json', JSON.stringify({ passed: true, calls, exceptions }, null, 2));
   } finally { ws?.close(); chrome?.kill(); await new Promise(resolve => server.close(resolve)); }

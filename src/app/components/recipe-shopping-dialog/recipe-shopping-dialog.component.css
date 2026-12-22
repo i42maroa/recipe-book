@@ -1,4 +1,4 @@
-:host { display: contents; }
+:host { display: contents; --action-color: var(--color-terracotta); --action-hover-color: var(--color-terracotta-dark); }
 dialog { box-sizing: border-box; width: min(580px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-dialog); }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: var(--overlay); }
@@ -18,7 +18,7 @@ button:disabled { opacity: .55; cursor: default; }
 .ingredient-group h3 span { display: inline-flex; min-width: 22px; height: 22px; align-items: center; justify-content: center; padding: 0 5px; border-radius: 12px; background: var(--color-success-soft); color: var(--color-primary); font-size: 11px; }
 .ingredient-choices { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .ingredient-choice { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px; padding: 14px; border: 1px solid var(--color-border); border-radius: 10px; cursor: pointer; }
-.ingredient-choice.is-selected { border-color: #d3e2ce; background: var(--color-success-soft); }
+.ingredient-choice.is-selected { border-color: var(--color-sage-border); background: var(--color-success-soft); }
 .ingredient-choice:not(.is-locked):hover { border-color: var(--color-secondary); }
 .ingredient-choice.is-locked { cursor: default; }
 input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary); cursor: inherit; }
@@ -28,9 +28,9 @@ input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary)
 footer { flex-shrink: 0; padding: 18px 24px 24px; border-top: 1px solid var(--color-border); }
 .selection-summary { margin: 0 0 14px; color: var(--color-text-secondary); font-size: 12px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-.primary { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-surface); }
+.primary { border-color: var(--action-color); background: var(--action-color); color: var(--color-on-action); }
 .primary app-icon { filter: brightness(0) invert(1); }
-.primary:hover:not(:disabled) { background: var(--color-primary-dark); }
+.primary:hover:not(:disabled) { background: var(--action-hover-color); }
 @media (max-width: 480px) {
   header { gap: 10px; padding: 18px 18px 0; }
   h2 { font-size: 22px; }

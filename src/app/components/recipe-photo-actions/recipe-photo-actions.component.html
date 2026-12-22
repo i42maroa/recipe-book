@@ -1,0 +1,16 @@
+<div class="photo-actions">
+  @if (showShare()) {
+    <button type="button" class="photo-action" [disabled]="sharing()" [attr.aria-label]="sharing() ? 'Compartiendo receta' : 'Compartir receta'" title="Compartir receta" (click)="shareRequested.emit()"><app-icon name="share" /></button>
+  }
+  @if (allowCollections()) {
+    <button #trigger type="button" class="photo-action collection-trigger" [attr.popovertarget]="menuId()" aria-haspopup="menu" [attr.aria-controls]="menuId()" [attr.aria-expanded]="menuOpen()" [attr.aria-label]="favorite() || pending() ? 'Gestionar colecciones de la receta guardada' : 'Guardar receta en una colección'" title="Guardar en colecciones"><app-icon [name]="favorite() || pending() ? 'bookmark-filled' : 'bookmark'" /></button>
+  }
+</div>
+<div #menu [id]="menuId()" class="collections-popover" popover="auto" role="menu" aria-label="Colecciones de la receta" [attr.aria-busy]="busy() || loading()" (beforetoggle)="beforeToggle($event)" (toggle)="onToggle($event)" (keydown)="onKeydown($event)">
+  <p class="collections-heading">Guardar en una colección</p>
+  <button type="button" class="collection-option" role="menuitemcheckbox" [attr.aria-checked]="favorite()" [attr.aria-disabled]="busy() || loading() || unavailable()" (click)="select('favorite')"><span class="collection-icon"><app-icon name="star" /></span><span>Favoritas</span>@if (favorite()) { <app-icon class="collection-check" name="check" /> }</button>
+  <button type="button" class="collection-option" role="menuitemcheckbox" [attr.aria-checked]="pending()" [attr.aria-disabled]="busy() || loading() || unavailable()" (click)="select('to_cook')"><span class="collection-icon"><app-icon name="pending" /></span><span>Pendiente de hacer</span>@if (pending()) { <app-icon class="collection-check" name="check" /> }</button>
+  @if (loading()) { <p class="collections-status" role="status">Cargando colecciones…</p> }
+  @else if (error()) { <p class="collections-error" role="alert">{{ error() }}@if (unavailable()) { <button type="button" (click)="retryRequested.emit()">Reintentar</button> }</p> }
+  @else if (busy()) { <p class="collections-status" role="status">Guardando…</p> }
+</div>

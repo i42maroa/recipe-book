@@ -53,26 +53,32 @@ export class FormService {
     const details = { name: value.name.trim(), mealTypes: value.mealTypes, cuisineTypes: value.cuisineTypes,
       difficulty: value.difficulty, minutes: value.minutes, servings: value.servings, sourceUrl: value.sourceUrl, fitness: value.fitness };
     const photoChanges = { originalPhotos: state?.recipeToEdit?.photos ?? [], retainedPhotos: photos, files: photoFiles };
+    let recoveredDraft = false;
     try {
       if (state.recipeToEdit) {
         const changes = state.recipeSection === 'ingredients'
           ? { ingredientIds: value.ingredientIds, ingredientAmounts: value.ingredientAmounts, ingredientRoles: value.ingredientRoles, ingredientAlternatives: value.ingredientAlternatives }
           : state.recipeSection === 'preparation' ? { steps: value.steps, tools: value.tools } : details;
         if (state.recipeSection === 'photos') await this.recipes.updatePhotos(state.recipeToEdit, photoChanges);
-        else await this.recipes.updateSection(state.recipeToEdit, changes);
+        else {
+          const id = await this.recipes.updateSection(state.recipeToEdit, changes);
+          recoveredDraft = state.recipeToEdit.status === 'testing' && this.recipes.getById(id)?.status === 'draft';
+        }
       } else {
         const id = await this.recipes.create({ ...details, status: 'draft', pending: true, rating: null,
           ingredientIds: [], steps: [], annotations: '' });
         void this.router.navigate(['/recipes', id]);
       }
-      this.notifications.success(wasEditing ? 'Receta actualizada.' : 'Tu receta ya está guardada. ¡Que aproveche!');
+      this.notifications.success(recoveredDraft ? 'Cambios guardados como borrador. Completa la receta antes de pasarla a Por probar.'
+        : wasEditing ? 'Receta actualizada.' : 'Tu receta ya está guardada. ¡Que aproveche!');
       this.dialogSubject.next(null);
     } catch (error) {
       if (error instanceof RecipeSaveError) {
         const savedRecipe = this.recipes.getById(error.recipeId);
         if (savedRecipe) this.dialogSubject.next({ ...state, formType: 'recipe', recipeToEdit: savedRecipe, ingredientToEdit: null });
       }
-      this.notifications.error(error instanceof Error ? error.message : 'No se pudo guardar la receta.');
+      const message = (error as { message?: unknown } | null)?.message;
+      this.notifications.error(typeof message === 'string' && message.trim() ? message : 'No se pudo guardar la receta.');
     } finally { this.saving.set(false); }
   }
 }

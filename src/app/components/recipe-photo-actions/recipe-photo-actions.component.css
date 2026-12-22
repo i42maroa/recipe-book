@@ -1,0 +1,20 @@
+:host { position: absolute; z-index: 3; top: 10px; right: 10px; }
+.photo-actions { display: flex; padding: 3px; border-radius: 999px; background: var(--overlay-photo); }
+.photo-action { display: grid; width: 34px; height: 34px; padding: 8px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--color-on-action); cursor: pointer; }
+.photo-action app-icon { width: 17px; height: 17px; filter: brightness(0) invert(1); }
+.photo-action:hover, .photo-action[aria-expanded="true"] { background: color-mix(in srgb, var(--color-on-action) 16%, transparent); }
+.photo-action:disabled { opacity: .6; cursor: default; }
+.photo-action:focus-visible { outline: 2px solid var(--color-on-action); outline-offset: -2px; }
+.collections-popover { position: fixed; inset: auto; box-sizing: border-box; max-height: calc(100dvh - 24px); margin: 0; padding: 12px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); color: var(--color-text); font: 13px/1.4 var(--font-sans); box-shadow: var(--shadow-card); }
+.collections-heading { margin: 0 2px 8px; color: var(--color-text); font-size: 12px; font-weight: 600; }
+.collection-option { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--color-text-secondary); font: inherit; text-align: left; cursor: pointer; }
+.collection-option:hover, .collection-option[aria-checked="true"] { background: var(--color-sage); color: var(--color-primary); }
+.collection-option[aria-disabled="true"] { opacity: .6; cursor: default; }
+.collection-option:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.collection-icon { display: grid; flex-shrink: 0; width: 32px; height: 32px; place-items: center; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-warm-white); }
+.collection-icon app-icon { width: 17px; height: 17px; }
+.collection-check { width: 16px; height: 16px; margin-left: auto; }
+.collections-status, .collections-error { margin: 8px 6px 0; font-size: 12px; }
+.collections-status { color: var(--color-text-secondary); }
+.collections-error { color: var(--color-danger); }
+.collections-error button { margin-left: 6px; padding: 2px; border: 0; background: transparent; color: var(--color-primary); font: inherit; text-decoration: underline; cursor: pointer; }

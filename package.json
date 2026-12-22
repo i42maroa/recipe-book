@@ -22,7 +22,8 @@
     "test:optimization": "node --test tests/recipe-optimization.test.cjs tests/recipe-card.test.cjs tests/recipe-list.test.cjs tests/loading.test.cjs tests/photo-upload.test.cjs tests/photo-cache.test.cjs tests/recipe-photo-recovery.test.cjs tests/search.test.cjs tests/ingredients.test.cjs tests/collection.test.cjs tests/community.test.cjs tests/cache.test.cjs tests/shopping-list.test.cjs tests/recipe-preview.test.cjs tests/performance-sql.test.cjs",
     "benchmark:performance": "node scripts/benchmark-performance.cjs",
     "test:browser:recovery": "node tests/browser/recipe-recovery.cjs",
-    "test:browser:shopping": "node tests/browser/shopping-list.cjs"
+    "test:browser:shopping": "node tests/browser/shopping-list.cjs",
+    "test:browser:mobile": "node tests/browser/recipe-mobile-tabs.cjs"
   },
   "dependencies": {
     "@angular/common": "^22.0.0",

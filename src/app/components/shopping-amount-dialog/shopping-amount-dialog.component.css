@@ -10,7 +10,7 @@ button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-bor
 button:disabled { opacity: .55; cursor: default; }
 button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 24px; }
-.primary { background: var(--color-primary); color: var(--color-surface); border-color: var(--color-primary); }
+.primary { background: var(--action-color, var(--color-terracotta)); color: var(--color-on-action); border-color: var(--action-color, var(--color-terracotta)); }
 .delete-product { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; border-color: var(--color-danger-soft); background: var(--color-danger-soft); color: var(--color-danger); }
 .delete-product app-icon { width: 16px; height: 16px; }
 .delete-product:hover:not(:disabled) { border-color: var(--color-danger); }

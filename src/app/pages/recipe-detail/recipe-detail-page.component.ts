@@ -4,8 +4,8 @@ import { LoginDialogService } from '../../services/login-dialog.service';
 import { ingredientAmountLabel } from '../../utils/ingredient-measures.utils';
 import { environment } from '../../../environments/environment';
 import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
-import { AsyncPipe } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { AsyncPipe, DOCUMENT } from '@angular/common';
+import { Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -33,15 +33,27 @@ import { RecipeAlternativesDialogComponent } from '../../components/recipe-alter
 import { RecipeShoppingDialogComponent } from '../../components/recipe-shopping-dialog/recipe-shopping-dialog.component';
 import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
 import { RecipeRatingDialogComponent } from '../../components/recipe-rating-dialog/recipe-rating-dialog.component';
+import { RecipePhotoActionsComponent } from '../../components/recipe-photo-actions/recipe-photo-actions.component';
+
+type RecipeDetailTab = 'ingredients' | 'preparation' | 'opinions';
 
 @Component({
   selector: 'app-recipe-detail-page',
   standalone: true,
-  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective, RecipeRatingDialogComponent],
+  imports: [RecipeCommunityComponent, AsyncPipe, RouterLink, ButtonComponent, MealIconComponent, IconComponent, DifficultyTonePipe, PhotoLightboxComponent, NotFoundPageComponent, SkeletonComponent, RecipeAlternativesDialogComponent, RecipeShoppingDialogComponent, RecipePhotoDirective, RecipeRatingDialogComponent, RecipePhotoActionsComponent],
   templateUrl: './recipe-detail-page.component.html',
   styleUrl: './recipe-detail-page.component.css',
 })
 export class RecipeDetailPageComponent {
+  readonly mobileLayout = signal(false);
+  readonly detailTab = signal<RecipeDetailTab>('ingredients');
+  readonly detailTabs: { value: RecipeDetailTab; label: string }[] = [
+    { value: 'ingredients', label: 'Ingredientes' },
+    { value: 'preparation', label: 'Preparación' },
+    { value: 'opinions', label: 'Opiniones' },
+  ];
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   readonly toolIcon = recipeToolIcon;
   activePhotoIndex = 0;
   lightboxOpen = false;
@@ -65,6 +77,7 @@ export class RecipeDetailPageComponent {
   readonly preferencesReady = signal(false);
   readonly preferencesLoading = signal(false);
   readonly preferenceError = signal('');
+  readonly collectionError = signal('');
   readonly community = inject(CommunityService);
   private preferenceScope = '';
   private preferenceRevision = 0;
@@ -95,6 +108,7 @@ export class RecipeDetailPageComponent {
       this.activePhotoIndex = 0;
       this.lightboxOpen = false;
       this.isRating.set(false);
+      this.detailTab.set('ingredients');
 
       this.alternativesOpen.set(false);
       this.alternativeSelections.set({});
@@ -112,14 +126,15 @@ export class RecipeDetailPageComponent {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
   readonly view = toSignal(this.view$, { initialValue: null });
-  readonly personalPending = computed(() => {
-    const recipe = this.view()?.recipe;
-    return !!this.auth.user() && this.preferencesReady() && recipe?.status === 'published' && this.community.preference(recipe.id).to_cook;
-  });
   readonly preparationSteps = computed(() => this.view()?.recipe?.steps.filter(step => step.trim()) ?? []);
 
   constructor() {
     const destroyRef = this.destroy;
+    const mobile = this.document.defaultView?.matchMedia('(max-width: 760px)');
+    this.mobileLayout.set(mobile?.matches ?? false);
+    const updateLayout = (event: MediaQueryListEvent) => this.mobileLayout.set(event.matches);
+    mobile?.addEventListener('change', updateLayout);
+    destroyRef.onDestroy(() => mobile?.removeEventListener('change', updateLayout));
     effect(() => { if (!this.view()?.loading) this.statusError.set(''); });
     let audience = this.auth.canEdit() ? this.auth.user()?.id : undefined;
     effect(() => {
@@ -140,6 +155,7 @@ export class RecipeDetailPageComponent {
       const scope = owner && recipe?.status === 'published' ? owner + ':' + recipe.id : '';
       if (scope === this.preferenceScope) return;
       this.preferenceScope = scope; this.preferenceRevision++;
+      this.collectionError.set('');
       this.preferencesReady.set(false); this.preferencesLoading.set(false); this.preferenceError.set(''); this.isRating.set(false); this.savingRating.set(false);
       if (scope) untracked(() => { void this.loadPreferences(); });
     });
@@ -164,7 +180,7 @@ export class RecipeDetailPageComponent {
       });
     });
     this.actions.annotation$.pipe(takeUntilDestroyed()).subscribe(id => {
-      if (this.actionRecipe(id, true)) this.annotations()?.open();
+      this.openCommunityAdvice(id);
     });
     this.actions.pending$.pipe(takeUntilDestroyed()).subscribe(id => {
       const recipe = this.actionRecipe(id); if (recipe) void this.togglePreference(recipe, 'to_cook');
@@ -181,6 +197,33 @@ export class RecipeDetailPageComponent {
   }
 
   retry(): void { this.retries.next(); }
+
+  selectDetailTab(tab: RecipeDetailTab, scroll = false): void {
+    this.detailTab.set(tab);
+    if (!scroll || !this.mobileLayout()) return;
+    const recipeId = this.view()?.recipe?.id;
+    afterNextRender(() => {
+      if (this.view()?.recipe?.id !== recipeId) return;
+      const reducedMotion = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.document.getElementById(`recipe-panel-${tab}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+    }, { injector: this.injector });
+  }
+
+  onDetailTabKeydown(event: KeyboardEvent, index: number): void {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % this.detailTabs.length; break;
+      case 'ArrowLeft': next = (index + this.detailTabs.length - 1) % this.detailTabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = this.detailTabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    this.selectDetailTab(this.detailTabs[next].value);
+    this.document.getElementById(`recipe-tab-${this.detailTabs[next].value}`)?.focus();
+  }
+
+  formatRating(rating: number): string { return new Intl.NumberFormat('es', { maximumFractionDigits: 2 }).format(rating); }
   retryIngredients(): void {
     const recipe = this.view()?.recipe;
     this.ingredientService.error.set(false);
@@ -290,8 +333,14 @@ export class RecipeDetailPageComponent {
     if (!this.auth.user()) { this.login.open({ mode: 'register' }); return; }
     if (!this.actionRecipe(recipe.id) || !this.preferencesReady() || this.community.busy() || this.savingRating()) return;
     const owner = this.auth.user()?.id, revision = this.preferenceRevision;
+    this.collectionError.set('');
     try { await this.community.setPreference(recipe.id, { [field]: !this.community.preference(recipe.id)[field] }, recipe.name); }
-    catch (error) { if (this.activeInteraction(owner, recipe.id, revision)) this.notifications.error((error as { message?: string })?.message || 'No se pudo guardar tu preferencia.'); }
+    catch (error) {
+      if (this.activeInteraction(owner, recipe.id, revision)) {
+        const message = (error as { message?: string })?.message || 'No se pudo guardar tu preferencia.';
+        this.collectionError.set(message); this.notifications.error(message);
+      }
+    }
   }
 
   openRating(recipe: Recipe): void {
@@ -308,6 +357,7 @@ export class RecipeDetailPageComponent {
     this.pendingAnnotation.set(null);
     this.ratingControl.setValue(this.community.preference(recipe.id).rating ?? 0);
     this.ratingError.set('');
+    this.selectDetailTab('opinions');
     this.isRating.set(true);
   }
 
@@ -345,7 +395,16 @@ export class RecipeDetailPageComponent {
     const annotations = this.annotations();
     if (!annotations || !annotations.ownReady() || annotations.busy()) return;
     this.pendingAnnotation.set(null);
-    if (!annotations.dialogOpen()) untracked(() => annotations.open());
+    if (!annotations.dialogOpen()) untracked(() => this.openCommunityAdvice(request.recipeId));
+  }
+
+  private openCommunityAdvice(recipeId: string): void {
+    const owner = this.auth.user()?.id;
+    if (!owner || !this.actionRecipe(recipeId, true)) return;
+    this.selectDetailTab('opinions');
+    afterNextRender(() => {
+      if (this.auth.user()?.id === owner && this.actionRecipe(recipeId, true)) this.annotations()?.open();
+    }, { injector: this.injector });
   }
 
   async shareRecipe(recipe: Recipe): Promise<void> {

@@ -1,5 +1,5 @@
 :host { display: block; flex: 1; min-width: 0; }
-.shopping-page { max-width: 1260px; margin: auto; padding: 44px 5% 56px; }
+.shopping-page { --action-color: var(--color-terracotta); --action-hover-color: var(--color-terracotta-dark); max-width: 1260px; margin: auto; padding: 44px 5% 56px; }
 h2 { margin: 0 0 8px; font: 500 23px/1.3 var(--font-serif); }
 p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
 .eyebrow { font-size: 9px; font-weight: 600; letter-spacing: 1.4px; }
@@ -8,14 +8,14 @@ button:where(:not(.floating-add-button)):hover:not(:disabled) { border-color: va
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 app-icon { width: 18px; height: 18px; flex-shrink: 0; }
-button.primary { border-color: var(--color-primary); background: var(--color-primary); color: #fff; }
-button.primary:hover:not(:disabled) { border-color: var(--color-primary-dark); background: var(--color-primary-dark); }
+button.primary { border-color: var(--action-color); background: var(--action-color); color: var(--color-on-action); }
+button.primary:hover:not(:disabled) { border-color: var(--action-hover-color); background: var(--action-hover-color); }
 .primary app-icon { filter: brightness(0) invert(1); }
-.floating-add-button { position: fixed; z-index: 2; right: max(20px, env(safe-area-inset-right)); bottom: calc(20px + var(--bottom-nav-offset)); display: grid; width: 56px; height: 56px; place-items: center; border: 0; border-radius: 50%; background: var(--color-primary); color: #fff; box-shadow: 0 5px 18px var(--shadow-dialog); cursor: pointer; }
+.floating-add-button { position: fixed; z-index: 2; right: max(20px, env(safe-area-inset-right)); bottom: calc(20px + var(--bottom-nav-offset)); display: grid; width: 56px; height: 56px; place-items: center; border: 0; border-radius: 50%; background: var(--color-primary); color: var(--color-on-action); box-shadow: 0 5px 18px var(--shadow-dialog); cursor: pointer; }
 .floating-add-button app-icon { width: 25px; height: 25px; filter: brightness(0) invert(1); }
 .shopping-list { margin-top: 0; }
-.list-summary { display: flex; align-items: center; gap: 16px; padding: 23px 24px; border: 1px solid #dfe8de; border-radius: 15px; background: var(--color-success-soft); }
-.summary-symbol, .empty-symbol, .clear-symbol { display: grid; flex-shrink: 0; place-items: center; background: #dce8d8; border-radius: 14px; }
+.list-summary { display: flex; align-items: center; gap: 16px; padding: 23px 24px; border: 1px solid var(--color-sage-border); border-radius: 15px; background: var(--color-success-soft); }
+.summary-symbol, .empty-symbol, .clear-symbol { display: grid; flex-shrink: 0; place-items: center; background: var(--color-sage-strong); border-radius: 14px; }
 .summary-symbol { width: 50px; height: 50px; }
 .summary-symbol app-icon { width: 25px; height: 25px; }
 .list-summary > div { flex: 1; min-width: 0; }
@@ -29,7 +29,7 @@ button.primary:hover:not(:disabled) { border-color: var(--color-primary-dark); b
 button.clear-button { flex-shrink: 0; border-color: transparent; background: transparent; color: var(--color-text-secondary); }
 button.clear-button:hover:not(:disabled) { border-color: transparent; background: var(--color-danger-soft); color: var(--color-danger); }
 .category-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
-.shopping-category { min-width: 0; overflow: hidden; padding: 0 20px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); box-shadow: 0 3px 14px rgb(34 54 37 / 3%); }
+.shopping-category { min-width: 0; overflow: hidden; padding: 0 20px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); box-shadow: var(--shadow-subtle); }
 .category-heading { display: flex; align-items: center; gap: 9px; padding: 19px 0 16px; border-bottom: 1px solid var(--color-border); }
 .category-heading h3 { flex: 1; margin: 0; color: var(--color-primary-dark); font: 600 14px var(--font-sans); }
 .category-icon { width: 24px; height: 24px; flex-shrink: 0; font-size: 24px; }
@@ -45,7 +45,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 button.stepper-button { width: 32px; min-height: 34px; padding: 0; border-radius: 7px; background: var(--color-surface-soft); font-size: 19px; font-weight: 400; }
 button.quantity-button { min-height: 34px; padding: 8px 10px; border-radius: 7px; font-size: 11px; font-variant-numeric: tabular-nums; }
 button.icon-button { width: 36px; min-height: 36px; padding: 8px; border-color: transparent; background: transparent; }
-.empty-list { display: grid; justify-items: center; gap: 14px; padding: 70px 20px; border: 1px dashed #cddacd; border-radius: 18px; background: linear-gradient(160deg, var(--color-surface), var(--color-success-soft)); text-align: center; }
+.empty-list { display: grid; justify-items: center; gap: 14px; padding: 70px 20px; border: 1px dashed var(--color-sage-border); border-radius: 18px; background: linear-gradient(160deg, var(--color-surface), var(--color-success-soft)); text-align: center; }
 .empty-symbol { width: 76px; height: 76px; margin-bottom: 7px; border-radius: 24px; }
 .empty-symbol app-icon { width: 34px; height: 34px; }
 .empty-list h2 { max-width: 400px; margin: 0; color: var(--color-primary-dark); font-size: clamp(24px, 3vw, 31px); }
@@ -77,15 +77,15 @@ dialog::backdrop { background: var(--overlay); backdrop-filter: blur(3px); }
 .selected-products h3 span { display: grid; min-width: 23px; height: 23px; place-items: center; border-radius: 50%; background: var(--color-success-soft); color: var(--color-primary); font-size: 11px; }
 .selected-products > p { font-size: 12px; }
 .selected-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-button.selected-chip { min-height: 34px; padding: 8px 10px; border-color: #d7e3d4; border-radius: 8px; background: var(--color-success-soft); font-size: 11px; }
+button.selected-chip { min-height: 34px; padding: 8px 10px; border-color: var(--color-sage-border); border-radius: 8px; background: var(--color-success-soft); font-size: 11px; }
 .selected-chip app-icon { width: 12px; height: 12px; }
 .add-dialog-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--color-border); }
 .clear-dialog { width: min(440px, calc(100vw - 32px)); }
 .clear-symbol { width: 48px; height: 48px; margin-bottom: 20px; background: var(--color-danger-soft); }
 .clear-dialog h2 { color: var(--color-primary-dark); }
 .clear-dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 26px; }
-button.danger-button, button.danger-button:hover:not(:disabled) { border-color: var(--color-danger); background: var(--color-danger); color: #fff; }
-.shopping-feedback { position: fixed; z-index: 12; bottom: 24px; left: 50%; display: flex; width: min(560px, calc(100vw - 32px)); align-items: center; gap: 10px; padding: 12px 14px; transform: translateX(-50%); border: 1px solid #d6e2d3; border-radius: 12px; background: var(--color-surface); box-shadow: 0 10px 35px rgb(24 43 29 / 14%); }
+button.danger-button, button.danger-button:hover:not(:disabled) { border-color: var(--color-danger); background: var(--color-danger); color: var(--color-on-action); }
+.shopping-feedback { position: fixed; z-index: 12; bottom: 24px; left: 50%; display: flex; width: min(560px, calc(100vw - 32px)); align-items: center; gap: 10px; padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--color-sage-border); border-radius: 12px; background: var(--color-surface); box-shadow: 0 10px 35px color-mix(in srgb, var(--color-dark-green) 14%, transparent); }
 .shopping-feedback > p { flex: 1; min-width: 0; font-size: 12px; }
 button.undo-button { min-height: 36px; padding: 6px 10px; border-color: transparent; font-size: 12px; font-weight: 600; }
 button.dismiss-feedback { flex-shrink: 0; width: 30px; min-height: 30px; padding: 6px; }

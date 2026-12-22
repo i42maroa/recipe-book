@@ -7,7 +7,7 @@
   justify-content: center;
   overflow: auto;
   padding: 28px 24px 24px;
-  background: rgb(12 15 12 / 88%);
+  background: color-mix(in srgb, var(--color-dark-green) 92%, transparent);
   backdrop-filter: blur(4px);
 }
 .lightbox-dialog {
@@ -28,7 +28,7 @@
   object-fit: contain;
   object-position: center top;
   border-radius: 4px;
-  box-shadow: 0 14px 55px rgb(0 0 0 / 35%);
+  box-shadow: 0 14px 55px color-mix(in srgb, var(--color-dark-green) 35%, transparent);
 }
 .lightbox-close,
 .lightbox-arrow {
@@ -36,17 +36,17 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 25%);
-  background: rgb(28 31 28 / 68%);
-  color: white;
+  border: 1px solid color-mix(in srgb, var(--color-surface) 25%, transparent);
+  background: color-mix(in srgb, var(--color-dark-green) 68%, transparent);
+  color: var(--color-on-action);
   cursor: pointer;
 }
 .lightbox-close { top: 12px; right: 12px; width: 42px; height: 42px; border-radius: 50%; font-size: 30px; line-height: 1; }
 .lightbox-arrow { top: 50%; width: 48px; height: 64px; border-radius: 7px; font-size: 46px; line-height: 1; transform: translateY(-50%); }
 .lightbox-arrow.previous { left: 14px; }
 .lightbox-arrow.next { right: 14px; }
-.lightbox-counter { position: absolute; right: 50%; bottom: 12px; padding: 5px 10px; border-radius: 12px; background: rgb(28 31 28 / 68%); color: white; font-size: 11px; transform: translateX(50%); }
-.lightbox-close:focus-visible, .lightbox-arrow:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.lightbox-counter { position: absolute; right: 50%; bottom: 12px; padding: 5px 10px; border-radius: 12px; background: color-mix(in srgb, var(--color-dark-green) 68%, transparent); color: var(--color-on-action); font-size: 11px; transform: translateX(50%); }
+.lightbox-close:focus-visible, .lightbox-arrow:focus-visible { outline: 2px solid var(--color-on-action); outline-offset: 3px; }
 @media (max-width: 1024px) {
   .lightbox-backdrop { align-items: center; padding: 24px; }
   .lightbox-dialog { height: calc(100dvh - 48px); align-items: center; }

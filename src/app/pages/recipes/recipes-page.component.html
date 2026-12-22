@@ -108,9 +108,12 @@
   <div #recipeResults class="recipe-grid" [attr.aria-busy]="page.loading" id="recipe-results">
     @for (recipe of page.items; track recipe.id; let index = $index) {
       <app-recipe-card [recipe]="recipe" [priority]="index < 2" [ingredientFilterIds]="ingredientFilter.value"
-        [showFavorite]="!!auth.user() && recipe.status === 'published' && community.preference(recipe.id).favorite" [favorite]="!!auth.user() && community.preference(recipe.id).favorite"
-        [favoriteDisabled]="!!auth.user() && (!preferencesReady() || community.busy())" (favoriteToggled)="togglePreference($event, 'favorite')"
-        [pending]="!!auth.user() && community.preference(recipe.id).to_cook"
+        [showCollections]="recipe.status === 'published'" [signedIn]="!!auth.user()" [collectionOwner]="auth.user()?.id ?? ''"
+        [favorite]="!!auth.user() && preferencesReady() && community.preference(recipe.id).favorite"
+        [pending]="!!auth.user() && preferencesReady() && community.preference(recipe.id).to_cook"
+        [collectionsBusy]="community.busy()" [collectionsLoading]="!!auth.user() && !preferencesReady() && !preferenceError()"
+        [collectionsUnavailable]="!!auth.user() && !preferencesReady()" [collectionsError]="preferenceError()"
+        (collectionSelected)="togglePreference($event.recipe, $event.field)" (retryCollections)="loadPreferences()"
         (selected)="showRecipe($event)"></app-recipe-card>
     }
     @if (page.loading) {

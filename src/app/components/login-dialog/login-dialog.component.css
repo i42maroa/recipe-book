@@ -25,7 +25,7 @@ button:disabled, fieldset:disabled button { cursor: default; opacity: .6; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .login-modes { display: flex; gap: 4px; margin-bottom: 24px; padding: 4px; border-radius: 9px; background: var(--color-surface-soft); }
 .login-modes button { flex: 1; min-height: 40px; padding: 8px; border-color: transparent; background: transparent; color: var(--color-text-secondary); font-size: 12px; }
-.login-modes button[aria-pressed='true'] { border-color: var(--color-border); background: var(--color-surface); color: var(--color-primary-dark); font-weight: 600; box-shadow: 0 2px 4px #29362908; }
+.login-modes button[aria-pressed='true'] { border-color: var(--color-border); background: var(--color-surface); color: var(--color-primary-dark); font-weight: 600; box-shadow: 0 2px 4px color-mix(in srgb, var(--color-dark-green) 3%, transparent); }
 .google-button { display: flex; width: 100%; align-items: center; justify-content: center; gap: 12px; background: var(--color-surface); color: var(--color-text); font-size: 13px; }
 .google-button:hover { background: var(--color-surface-soft); }
 .google-mark { font: 600 20px Arial, sans-serif; color: var(--color-primary); }

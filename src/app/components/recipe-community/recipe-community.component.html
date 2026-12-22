@@ -1,14 +1,14 @@
 <section class="annotations" aria-labelledby="recipe-comments-title">
   <header class="annotations-header">
-    <h2 id="recipe-comments-title">Anotaciones de la comunidad</h2>
+    <h2 id="recipe-comments-title">Consejos de comunidad</h2>
     @if (auth.user() && !ownComment()) {
-      <button class="annotation-action add-action" type="button" aria-label="Añadir anotación" title="Añadir anotación" aria-haspopup="dialog" [disabled]="!ownReady() || busy() || dialogOpen()" (click)="open()"><app-icon name="plus" /></button>
+      <button class="annotation-action" type="button" aria-label="Añadir anotación" title="Añadir anotación" aria-haspopup="dialog" [disabled]="!ownReady() || busy() || dialogOpen()" (click)="open()">+</button>
     }
   </header>
   @if (error()) { <p class="error" role="alert">{{ error() }} <button type="button" (click)="loadComments()">Reintentar</button></p> }
   @if (ownError()) { <p class="error" role="alert">{{ ownError() }} <button type="button" (click)="loadOwnComment()">Reintentar</button></p> }
   @for (comment of displayedComments(); track comment.id) {
-    <app-recipe-annotation-card [annotation]="comment" [editable]="!!auth.user() && comment.owner_id === auth.user()?.id && comment.id === ownComment()?.id" [editDisabled]="!ownReady() || busy() || dialogOpen()" (editRequested)="open()" />
+    <app-recipe-annotation-card class="community-advice" [annotation]="comment" [showAdviceLabel]="true" [editable]="!!auth.user() && comment.owner_id === auth.user()?.id && comment.id === ownComment()?.id" [editDisabled]="!ownReady() || busy() || dialogOpen()" (editRequested)="open()" />
   }
   @if (loading()) { <p role="status">Cargando anotaciones…</p> }
   @if (!loading() && !error() && !displayedComments().length) { <p>Todavía no hay anotaciones para esta receta.</p> }
