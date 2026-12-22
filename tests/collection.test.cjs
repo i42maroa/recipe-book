@@ -27,7 +27,7 @@ function fixture({ favorites = true, list = favorites ? 'favorites' : undefined,
       if (state.holdCards) { const held = state.holdCards; state.holdCards = null; await held; }
       if (state.cardError) throw state.cardError; return { items: cards.slice(offset, offset+20), total: cards.length, offset };
     } },
-    CommunityService: { preferences: () => state.preferences, busy: () => state.communityBusy,
+    CommunityService: { preference: id => state.preferences.find(row => row.recipe_id === id) ?? { favorite: false, to_cook: false, rating: null }, preferences: () => state.preferences, busy: () => state.communityBusy,
       collectionCounts: async () => {
         state.calls.push({ type: 'counts', owner: state.owner });
         return { favorites: state.preferences.filter(row => row.favorite).length, pending: state.preferences.filter(row => row.to_cook).length };
@@ -202,5 +202,21 @@ test('favorites and pending lists can load the remaining recipe after all 20 vis
     assert.equal(page.hasMore(),false);
     await (list==='favorites'?page.removeFavorite('recipe-20'):page.removePending('recipe-20'));
     assert.equal(page.total(),0);assert.equal(page.hasMore(),false);
+  }
+});
+
+test('collection menus can add or remove the other collection while keeping the current list and vote', async () => {
+  for (const list of ['favorites', 'pending']) {
+    const { page, state, flush } = fixture({ list }); await flush();
+    const field = list === 'favorites' ? 'to_cook' : 'favorite';
+    await page.togglePreference('favorite-a', field);
+    assert.equal(state.preferences[0][field], false);
+    assert.equal(page.entries().length, 1); assert.equal(page.total(), 1);
+    assert.equal(state.preferences[0].rating, 8);
+    await page.togglePreference('favorite-a', field);
+    assert.equal(state.preferences[0][field], true);
+    assert.equal(page.entries().length, 1); assert.equal(page.total(), 1);
+    await page.togglePreference('favorite-a', list === 'favorites' ? 'favorite' : 'to_cook');
+    assert.equal(page.entries().length, 0); assert.equal(page.total(), 0);
   }
 });

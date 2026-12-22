@@ -35,26 +35,26 @@ select {
   color: var(--color-danger) !important;
 }
 .edit-action {
-  border-color: var(--color-primary) !important;
-  background: var(--color-primary) !important;
-  color: #fff !important;
+  border-color: var(--action-color, var(--color-primary)) !important;
+  background: var(--action-color, var(--color-primary)) !important;
+  color: var(--color-on-action) !important;
 }
 .edit-action:hover:not(:disabled) {
-  border-color: var(--color-primary-dark) !important;
-  background: var(--color-primary-dark) !important;
+  border-color: var(--action-hover-color, var(--color-primary-dark)) !important;
+  background: var(--action-hover-color, var(--color-primary-dark)) !important;
 }
 .edit-action app-icon { filter: brightness(0) invert(1); }
 .edit-action:disabled { opacity: .6; cursor: default; }
 .add-action, .search-action {
-  border-color: var(--color-accent) !important;
-  background: var(--color-accent) !important;
-  color: #fff !important;
+  border-color: var(--action-color, var(--color-primary)) !important;
+  background: var(--action-color, var(--color-primary)) !important;
+  color: var(--color-on-action) !important;
 }
 .add-action:hover:not(:disabled), .search-action:hover:not(:disabled) {
-  border-color: var(--color-accent-dark) !important;
-  background: var(--color-accent-dark) !important;
+  border-color: var(--action-hover-color, var(--color-primary-dark)) !important;
+  background: var(--action-hover-color, var(--color-primary-dark)) !important;
 }
-.add-action:focus-visible, .search-action:focus-visible { outline: 2px solid var(--color-accent-dark); outline-offset: 3px; }
+.add-action:focus-visible, .search-action:focus-visible { outline: 2px solid var(--action-hover-color, var(--color-primary-dark)); outline-offset: 3px; }
 .add-action app-icon, .search-action app-icon { filter: brightness(0) invert(1); }
 .add-action:disabled, .search-action:disabled { opacity: .6; cursor: default; }
 .eyebrow {
@@ -82,9 +82,10 @@ p {
   letter-spacing: .7px;
   text-transform: uppercase;
 }
-.difficulty-badge.difficulty-easy { background: var(--color-info-soft); color: var(--color-info); }
-.difficulty-badge.difficulty-medium { background: var(--color-warning-soft); color: var(--color-warning-dark); }
-.difficulty-badge.difficulty-hard { background: var(--color-danger-soft); color: var(--color-danger); }
+.difficulty-badge { display: inline-flex; align-items: center; justify-content: center; padding: 8px 16px; border: 0; border-radius: 999px; font: 600 14px/20px var(--font-sans); white-space: nowrap; }
+.difficulty-badge.difficulty-easy { background: var(--color-difficulty-easy-background); color: var(--color-difficulty-easy-text); }
+.difficulty-badge.difficulty-medium { background: var(--color-difficulty-medium-background); color: var(--color-difficulty-medium-text); }
+.difficulty-badge.difficulty-hard { background: var(--color-difficulty-hard-background); color: var(--color-difficulty-hard-text); }
 .photo-breakfast { --recipe-photo-background: var(--recipe-photo-breakfast); }
 .photo-starter { --recipe-photo-background: var(--recipe-photo-starter); }
 .photo-main { --recipe-photo-background: var(--recipe-photo-main); }
@@ -121,7 +122,7 @@ p {
 }
 .fitness-icon { flex-shrink: 0; font-size: 1.35em; line-height: 1; }
 .rating {
-  color: var(--color-danger);
+  color: var(--color-ochre-dark);
   font-size: 10px;
 }
 .empty-state {
@@ -155,7 +156,7 @@ p {
   border: 0;
   border-radius: 50%;
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-action);
   box-shadow: 0 5px 18px var(--shadow-dialog);
   cursor: pointer;
 }

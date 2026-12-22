@@ -1,30 +1,33 @@
-﻿import { recipeToolIcon, cuisineFlag, mealPhotoClass } from '../../utils/recipe-display.utils';
+﻿import { mealPhotoClass } from '../../utils/recipe-display.utils';
 import { Component, computed, input, output } from '@angular/core';
-import { CuisineType, RecipePhoto } from '../../models/recipe.model';
+import { RecipePhoto } from '../../models/recipe.model';
 import { RecipeCard } from '../../models/recipe-card.model';
 import { MealIconComponent } from '../shared/meal-icon/meal-icon.component';
 import { IconComponent } from '../shared/icon/icon.component';
 import { DifficultyTonePipe } from '../../pipes/difficulty-tone.pipe';
 import { IngredientTagComponent } from '../shared/ingredient-tag/ingredient-tag.component';
 import { RecipePhotoDirective } from '../../directives/recipe-photo.directive';
+import { RecipePhotoActionsComponent } from '../recipe-photo-actions/recipe-photo-actions.component';
 
 @Component({
-  selector: 'app-recipe-card', standalone: true, imports: [MealIconComponent, IconComponent, DifficultyTonePipe, IngredientTagComponent, RecipePhotoDirective],
+  selector: 'app-recipe-card', standalone: true, imports: [MealIconComponent, IconComponent, DifficultyTonePipe, IngredientTagComponent, RecipePhotoDirective, RecipePhotoActionsComponent],
   templateUrl: './recipe-card.component.html',
   styleUrl: './recipe-card.component.css'
 })
 export class RecipeCardComponent {
-  readonly toolIcon = recipeToolIcon;
   readonly recipe = input.required<RecipeCard>();
   readonly selected = output<RecipeCard>();
-  readonly favoriteToggled = output<RecipeCard>();
-  readonly showFavorite = input(false);
+  readonly collectionSelected = output<{ recipe: RecipeCard; field: 'favorite' | 'to_cook' }>();
+  readonly retryCollections = output<void>();
+  readonly showCollections = input(false);
+  readonly signedIn = input(false);
+  readonly collectionOwner = input('');
+  readonly collectionsBusy = input(false);
+  readonly collectionsLoading = input(false);
+  readonly collectionsUnavailable = input(false);
+  readonly collectionsError = input('');
   readonly favorite = input(false);
-  readonly favoriteDisabled = input(false);
-  readonly pendingToggled = output<RecipeCard>();
-  readonly showPending = input(false);
   readonly pending = input(false);
-  readonly pendingDisabled = input(false);
   readonly priority = input(false);
   readonly showPhoto = input(true);
   readonly disabled = input(false);
@@ -54,15 +57,9 @@ export class RecipeCardComponent {
     }
     if (!this.disabled()) this.selected.emit(this.recipe());
   }
-  cuisineFlag(cuisine: CuisineType): string { return cuisineFlag(cuisine); }
-  toggleFavorite(event: Event): void {
-    event.stopPropagation(); event.preventDefault();
-    if (this.showFavorite() && !this.disabled() && !this.favoriteDisabled()) this.favoriteToggled.emit(this.recipe());
+  toggleCollection(field: 'favorite' | 'to_cook'): void {
+    if (!this.showCollections() || !this.interactive() || this.disabled() || this.collectionsBusy() || this.collectionsLoading() || this.collectionsUnavailable()) return;
+    this.collectionSelected.emit({ recipe: this.recipe(), field });
   }
   photoClass(): string { return mealPhotoClass(this.recipe().mealTypes[0]); }
-  togglePending(event: Event): void {
-    event.stopPropagation(); event.preventDefault();
-    if (this.showPending() && !this.disabled() && !this.pendingDisabled()) this.pendingToggled.emit(this.recipe());
-  }
 }
-

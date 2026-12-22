@@ -1,9 +1,15 @@
 <article class="recipe-card" [class.is-disabled]="disabled()" [class.is-static]="!interactive()" [attr.role]="interactive() ? 'button' : null" [attr.aria-disabled]="interactive() && disabled() ? 'true' : null" [attr.tabindex]="interactive() ? (disabled() ? -1 : 0) : null" (click)="selectCard($event)" (keydown.enter)="selectCard($event)" (keydown.space)="selectCard($event)">
-  @if (showFavorite()) {
-    <button class="favorite-toggle" type="button" [class.is-favorite]="favorite()" [attr.aria-pressed]="favorite()" [attr.aria-label]="(favorite() ? 'Quitar de favoritas: ' : 'Añadir a favoritas: ') + recipe().name" [title]="favorite() ? 'Quitar de favoritas' : 'Añadir a favoritas'" [disabled]="disabled() || favoriteDisabled()" (click)="toggleFavorite($event)" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"><span aria-hidden="true">{{ favorite() ? '★' : '☆' }}</span></button>
-  }
-  @if (showPending()) {
-    <button class="pending-toggle" type="button" [class.with-favorite]="showFavorite()" [class.is-pending]="pending()" [attr.aria-pressed]="pending()" [attr.aria-label]="(pending() ? 'Quitar de pendientes: ' : 'Marcar pendiente de hacer: ') + recipe().name" [title]="pending() ? 'Quitar de pendientes' : 'Marcar pendiente de hacer'" [disabled]="disabled() || pendingDisabled()" (click)="togglePending($event)" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()"><span class="pending-icon" aria-hidden="true"></span></button>
+  @if (showCollections() && interactive()) {
+    <app-recipe-photo-actions
+      [identity]="recipe().id + ':' + collectionOwner()"
+      [menuId]="'recipe-card-collections-' + recipe().id"
+      [showShare]="false" [allowCollections]="true" [signedIn]="signedIn()"
+      [favorite]="favorite()" [pending]="pending()"
+      [busy]="disabled() || collectionsBusy()" [loading]="collectionsLoading()"
+      [unavailable]="collectionsUnavailable()" [error]="collectionsError()"
+      (collectionSelected)="toggleCollection($event)" (retryRequested)="retryCollections.emit()"
+      (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()"
+    />
   }
   @if (showPhoto()) {
   <span [class]="'recipe-photo ' + photoClass()" [class.has-photo]="!!currentPhoto()">
@@ -23,24 +29,18 @@
     <span class="recipe-card-classification">
       <span class="recipe-card-categories">
         <span class="meal-label">{{ recipe().mealTypes.join(' · ') || 'Sin categoría' }}</span>
-        @for (cuisine of recipe().cuisineTypes ?? []; track cuisine) {
-          <span class="cuisine-tag"><span class="cuisine-flag" aria-hidden="true">{{ cuisineFlag(cuisine) }}</span>{{ cuisine }}</span>
-        }
         @if (recipe().status === 'draft') { <span class="pending-badge">Creada</span> }
         @if (recipe().status === 'testing') { <span class="pending-badge"><i></i> Por probar</span> }
-        @for (tool of recipe().tools ?? []; track tool) { <span class="cuisine-tag" [attr.aria-label]="'Herramienta necesaria: ' + tool"><app-icon class="tool-icon" [name]="toolIcon(tool)" />{{ tool }}</span> }
         @if (recipe().fitness) { <span class="fitness-badge"><span class="fitness-icon" aria-hidden="true">💪</span>Fitness</span> }
       </span>
       <span class="recipe-card-classification-meta">
         @if (!showPhoto() && recipe().difficulty) { <span [class]="'difficulty-badge difficulty-' + (recipe().difficulty | difficultyTone)">{{ recipe().difficulty }}</span> }
-        @if (recipe().servings) { <span class="recipe-card-servings" [attr.aria-label]="recipe().servings + ' comensales'"><app-icon class="meta-icon" name="person" />{{ recipe().servings }}</span> }
       </span>
     </span>
     <span class="recipe-title">{{ recipe().name }}</span>
-    @if (favorite() || pending()) {
+    @if (pending()) {
       <span class="personal-marks">
-        @if (favorite()) { <span class="personal-mark favorite-mark"><app-icon name="star" />Favorita</span> }
-        @if (pending()) { <span class="personal-mark pending-mark"><app-icon name="pending" />Pendiente de hacer</span> }
+        <span class="personal-mark pending-mark"><app-icon name="pending" />Pendiente de hacer</span>
       </span>
     }
     @if (matchedIngredients().length) {

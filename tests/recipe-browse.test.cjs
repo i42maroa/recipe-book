@@ -63,22 +63,29 @@ async function setup({ type, query, ingredients, difficulty, time, status, edito
     '@angular/router': { ActivatedRoute: 'ActivatedRoute', Router: 'Router', NavigationStart, Scroll },
     '@angular/core/rxjs-interop': { takeUntilDestroyed: () => source => source.pipe(takeUntil(destroyed)) },
     '../../utils/search.utils': search, '../../utils/recipe-filters.utils': filters,
+    '../../components/shared/filters/recipe-filter-options': loadService('src/app/components/shared/filters/recipe-filter-options.ts', {}),
   });
   const page = new RecipesPageComponent(); effects.forEach(run => run());
   const pages = [], subscription = page.page$.subscribe(value => pages.push(value));
   const flush = async () => { await settle(); effects.forEach(run => run()); await settle(); };
   const select = value => params.next(new Map(value ? [['type', value]] : []));
   const destroy = () => { subscription.unsubscribe(); destroyed.next(); injections.DestroyRef.destroyed = true; cleanup.forEach(run => run()); };
-  return { page, state, list, changes, api, pages, flush, select, destroy, events, NavigationStart, Scroll, params, scrolls, renderFrame };
+  await flush();
+  // Tests below measure interactions after the first paginated landing-page read.
+  const initialCalls = !type && !query && !ingredients && !difficulty && !time && !status && !shared ? state.calls.splice(0) : [];
+  return { page, state, list, changes, api, pages, flush, select, destroy, events, NavigationStart, Scroll, params, scrolls, renderFrame, initialCalls };
 }
 
-test('the recipe entry loads admin counters without requesting recipes or preferences', async () => {
+test('Todas starts with one bounded page and loads more only on request, preserving admin counters', async () => {
   for (const editor of [false, true]) {
     const view = await setup({ editor }); await view.flush();
     assert.equal(view.page.categories.length, 4); assert.deepEqual(plain(view.page.selectedCategories()), []);
-    view.page.loadMore(); view.changes.next(1); await view.flush();
-    assert.deepEqual(view.state.calls, []); assert.equal(view.state.preferences, 0); assert.equal(view.state.stats, editor ? 1 : 0);
-    view.destroy();
+    assert.equal(view.page.showResults(), true); assert.equal(view.initialCalls.length, 1);
+    assert.equal(view.initialCalls[0].limit, 20); assert.equal(view.initialCalls[0].offset, 0);
+    assert.equal(view.pages.at(-1).items.length, 20); assert.equal(view.state.calls.length, 0);
+    view.page.loadMore(); await view.flush();
+    assert.equal(view.state.calls.length, 1); assert.equal(view.state.calls[0].offset, 20); assert.equal(view.state.calls[0].limit, 10);
+    assert.equal(view.state.stats, editor ? 1 : 0); view.destroy();
   }
 });
 
@@ -126,24 +133,24 @@ test('admin status clicks scroll after recipes load, including repeated clicks a
   }
 });
 
-test('status links wait for admin permissions and stop browsing when those permissions are lost', async () => {
+test('status links respect admin permissions while guests browse only published recipes', async () => {
   const view = await setup({ status: 'draft' }); await view.flush();
-  assert.equal(view.page.showResults(), false); assert.deepEqual(view.state.calls, []);
+  assert.equal(view.page.showResults(), true); assert.equal(view.state.calls.at(-1).filters.pending, 'done');
   view.state.editor = true; await view.flush();
   assert.equal(view.page.showResults(), true); assert.equal(view.state.calls.at(-1).filters.pending, 'draft');
   assert.ok(view.state.stats > 0);
   view.state.editor = false; await view.flush();
-  assert.equal(view.page.showResults(), false); assert.equal(view.list.filters.pending, 'done');
+  assert.equal(view.page.showResults(), true); assert.equal(view.list.filters.pending, 'done');
   view.destroy();
   const invalid = await setup({ status: 'unknown', editor: true }); await invalid.flush();
-  assert.equal(invalid.page.showResults(), false); assert.deepEqual(invalid.state.calls, []);
+  assert.equal(invalid.page.showResults(), true); assert.equal(invalid.state.calls.at(-1).limit, 20);
   invalid.destroy();
 });
 
 test('specific category, difficulty and ingredient edits wait for Search and apply together in one request', async () => {
   const view = await setup();
   view.page.draftCategories.set(['Entrante']); view.page.draftDifficulty.set('Media'); view.page.entryIngredientIds.set(['tomate']);
-  await view.flush(); view.page.loadMore(); await view.flush(); assert.deepEqual(view.state.calls, []);
+  await view.flush(); assert.deepEqual(view.state.calls, []);
   view.page.searchRecipes(); await view.flush();
   assert.equal(view.state.calls.length, 1);
   assert.deepEqual(plain(view.state.calls[0].filters), { search: '', pending: 'done', sort: 'recent', mealType: ['Entrante'], difficulty: 'Media', ingredientIds: ['tomate'] });
@@ -161,14 +168,12 @@ test('specific category, difficulty and ingredient edits wait for Search and app
 
 test('time searches submit independently, reset pagination when changed, and restore the saved list after recipe navigation', async () => {
   const first = await setup();
-  assert.equal(first.page.moreFiltersOpen(), false);
   first.page.draftTime.set('under-15'); await first.flush();
   assert.deepEqual(first.state.calls, []);
   first.page.searchRecipes(); await first.flush();
   assert.equal(first.page.entrySearchError(), false);
   assert.equal(first.list.filters.time, 'under-15');
   assert.equal(first.params.value.get('time'), 'under-15');
-  assert.equal(first.page.moreFiltersOpen(), true);
   first.page.loadMore(); await first.flush();
   assert.equal(first.pages.at(-1).items.length, 30);
   first.page.draftTime.set('over-60'); first.page.searchRecipes(); await first.flush();
@@ -181,13 +186,12 @@ test('time searches submit independently, reset pagination when changed, and res
   assert.equal(back.state.calls.length, count);
   assert.equal(back.page.draftTime(), 'over-60');
   assert.equal(back.page.sortFilter.value, 'time');
-  assert.equal(back.page.moreFiltersOpen(), true);
   back.destroy();
 });
 
 test('time combines with category, difficulty and ingredients, clears cleanly and rejects unknown URL values', async () => {
   const invalid = await setup({ time: 'unknown' }); await invalid.flush();
-  assert.equal(invalid.page.draftTime(), ''); assert.deepEqual(invalid.state.calls, []); invalid.destroy();
+  assert.equal(invalid.page.draftTime(), ''); assert.equal(invalid.state.calls.at(-1).filters.time, undefined); invalid.destroy();
   const view = await setup({ type: 'Plato', difficulty: 'Fácil', time: 'under-45', ingredients: ['tomate'] }); await view.flush();
   assert.deepEqual(plain(view.state.calls[0].filters), { search: '', pending: 'done', sort: 'recent', mealType: ['Plato'], difficulty: 'Fácil', ingredientIds: ['tomate'], time: 'under-45' });
   view.page.draftTime.set(''); view.page.searchRecipes(); await view.flush();
@@ -198,17 +202,20 @@ test('time combines with category, difficulty and ingredients, clears cleanly an
   view.destroy();
 });
 
-test('returning to categories aborts a pending request and cannot issue an unfiltered fetch', async () => {
+test('returning to Todas aborts a pending category request and reuses the bounded cached page until invalidated', async () => {
   const view = await setup(); const held = gate(); view.state.hold = held.promise;
   view.select('Plato'); await settle(); const request = view.state.calls[0];
-  view.select(undefined); view.page.loadMore(); view.changes.next(1); await view.flush();
-  assert.equal(request.signal.aborted, true); assert.equal(view.state.calls.length, 1); assert.deepEqual(plain(view.page.selectedCategories()), []);
-  held.resolve(); await view.flush(); assert.equal(view.pages.at(-1).items.length, 0); assert.deepEqual(view.state.notifications, []);
-  view.destroy();
+  view.select(undefined); await view.flush();
+  assert.equal(request.signal.aborted, true); assert.equal(view.state.calls.length, 1);
+  assert.deepEqual(plain(view.page.selectedCategories()), []); assert.equal(view.pages.at(-1).items.length, 20);
+  view.changes.next(1); await view.flush();
+  assert.equal(view.state.calls.length, 2); assert.equal(view.state.calls.at(-1).limit, 20);
+  held.resolve(); await view.flush(); assert.equal(view.pages.at(-1).items.length, 20);
+  assert.deepEqual(view.state.notifications, []); view.destroy();
 });
 
 test('deep links select only known categories and changing categories cancels the previous request', async () => {
-  const invalid = await setup({ type: 'Unknown' }); await invalid.flush(); assert.deepEqual(invalid.state.calls, []); invalid.destroy();
+  const invalid = await setup({ type: 'Unknown' }); await invalid.flush(); assert.equal(invalid.state.calls.length, 1); assert.equal(invalid.state.calls[0].limit, 20); invalid.destroy();
   const view = await setup({ type: 'Postre' }); await view.flush();
   assert.deepEqual(plain(view.state.calls[0].filters.mealType), ['Postre']);
   const held = gate(); view.state.hold = held.promise; view.select('Desayuno'); await settle();
@@ -309,9 +316,9 @@ test('global ingredient criteria survive status changes and detail return withou
   assert.deepEqual(plain(back.page.ingredientFilter.value), ['tomate']); back.destroy();
 });
 
-test('an empty search is rejected and submitting applies the pending name and category once', async () => {
+test('an empty search keeps the cached Todas page and submitting applies name and category once', async () => {
   const view = await setup(); view.page.searchRecipes(); await view.flush();
-  assert.equal(view.page.entrySearchError(), true); assert.deepEqual(view.state.calls, []);
+  assert.equal(view.page.entrySearchError(), false); assert.deepEqual(view.state.calls, []);
   view.page.search.setValue('arroz'); view.page.draftCategories.set(['Plato']); view.page.searchRecipes(); await view.flush();
   await new Promise(resolve => setTimeout(resolve, 350)); await view.flush();
   assert.equal(view.state.calls.length, 1); assert.deepEqual(plain(view.state.calls[0].filters.mealType), ['Plato']);
@@ -335,7 +342,6 @@ test('category clicks scroll to loaded results, replace the selection and restor
   assert.deepEqual(plain(view.page.draftCategories()), ['Postre']);
   assert.deepEqual(plain(view.state.calls.at(-1).filters.mealType), ['Postre']);
   assert.equal(view.params.value.get('type'), 'Postre');
-  assert.equal(view.page.moreFiltersOpen(), false);
   view.page.sortFilter.setValue('name'); view.page.loadMore(); await view.flush();
   const count = view.state.calls.length; view.destroy();
   const back = await setup({ type: 'Postre,Plato,Plato,Unknown', shared: view }); await back.flush();
@@ -364,14 +370,14 @@ test('deselecting the final category leaves other filters active', async () => {
   view.destroy();
 });
 
-test('deselecting the final category cancels its request without fetching all recipes', async () => {
+test('deselecting the final category cancels its request and loads a bounded Todas page', async () => {
   const view = await setup(); const held = gate(); view.state.hold = held.promise;
   view.page.selectCategory('Plato'); await view.flush();
   const request = view.state.calls[0];
   view.page.selectCategory('Plato'); await view.flush();
   assert.equal(request.signal.aborted, true);
   assert.equal(view.state.calls.length, 1);
-  assert.equal(view.page.showResults(), false);
+  assert.equal(view.page.showResults(), true);
   assert.equal(view.page.entrySearchError(), false);
   assert.equal(view.params.value.has('type'), false);
   held.resolve(); await view.flush(); view.destroy();
@@ -399,5 +405,20 @@ test('the unified search switches modes without a late name request and ingredie
   const ingredients = await setup({ ingredients: ['tomate'] }); await ingredients.flush();
   assert.equal(ingredients.page.searchBy(), 'ingredients');
   ingredients.page.searchIngredients([]); await ingredients.flush();
-  assert.equal(ingredients.page.showResults(), false); assert.equal(ingredients.state.calls.length, 1); ingredients.destroy();
+  assert.equal(ingredients.page.showResults(), true); assert.equal(ingredients.state.calls.length, 2); ingredients.destroy();
+});
+
+test('desktop filters apply directly, Todas preserves other filters and the mobile panel applies its pair in one request', async () => {
+  const view = await setup();
+  view.page.selectTime('under-120'); await view.flush();
+  assert.equal(view.state.calls.length, 1); assert.equal(view.list.filters.time, 'under-120');
+  view.page.selectDifficulty('Media'); await view.flush(); assert.equal(view.list.filters.difficulty, 'Media');
+  view.page.selectCategory('Plato'); await view.flush();
+  view.page.selectAllCategories(); await view.flush();
+  assert.deepEqual(plain(view.page.selectedCategories()), []); assert.equal(view.list.filters.difficulty, 'Media');
+  assert.equal(view.list.filters.time, 'under-120');
+  const before = view.state.calls.length;
+  view.page.applyBrowseFilters({ time: 'under-30', difficulty: 'Fácil' }); await view.flush();
+  assert.equal(view.state.calls.length, before + 1); assert.equal(view.params.value.get('time'), 'under-30');
+  assert.equal(view.list.filters.difficulty, 'Fácil'); view.destroy();
 });

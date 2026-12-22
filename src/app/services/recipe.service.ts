@@ -402,7 +402,14 @@ export class RecipeService {
     const current = await this.fetchRecipe(original.id);
     if (!current) throw new Error('La receta ya no existe.');
     if (original.version && current.version !== original.version) throw new Error('La receta ha cambiado. Cierra el formulario y vuelve a abrirlo antes de guardar.');
-    return this.update(current.id, { ...current, ...changes });
+    const updated = { ...current, ...changes };
+    const incomplete = (recipe: Recipe): boolean => !recipe.ingredientIds.length || !recipe.steps.some(step => step.trim()) || !recipe.servings;
+    // Older testing recipes can be incomplete. Section edits must remain saveable
+    // while their content is filled in; complete testing recipes keep validation.
+    if (current.status === 'testing' && incomplete(current) && incomplete(updated)) {
+      updated.status = 'draft'; updated.pending = true;
+    }
+    return this.update(current.id, updated);
   }
 
   async updatePhotos(recipe: Recipe, photos: RecipePhotoChanges): Promise<void> {

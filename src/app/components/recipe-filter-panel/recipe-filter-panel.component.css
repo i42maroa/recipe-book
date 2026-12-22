@@ -1,0 +1,25 @@
+:host { display: block; }
+.filters-trigger { display: inline-flex; min-height: 34px; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--color-border); border-radius: 999px; background: transparent; color: var(--color-text-secondary); font-size: 12px; cursor: pointer; }
+.filters-trigger app-icon { width: 16px; height: 16px; }
+.filter-count { display: grid; min-width: 18px; height: 18px; place-items: center; border-radius: 50%; background: var(--color-primary); color: var(--color-on-action); font-size: 11px; }
+.filter-panel { box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-dialog); }
+.filter-panel::backdrop { background: var(--overlay); }
+form { display: grid; gap: 24px; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+h2 { margin: 0; color: var(--color-primary-dark); font: 500 24px/1.3 var(--font-serif); }
+.close-filters { display: grid; width: 44px; height: 44px; flex-shrink: 0; padding: 12px; place-items: center; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-primary); cursor: pointer; }
+.close-filters app-icon { width: 18px; height: 18px; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
+.filter-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-options button { min-height: 34px; padding: 7px 12px; border: 1px solid transparent; border-radius: 999px; background: var(--color-sage); color: var(--color-primary-dark); font: 12px var(--font-sans); cursor: pointer; }
+.filter-options button[aria-pressed='true'] { background: var(--color-primary); color: var(--color-on-action); }
+footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 20px; border-top: 1px solid var(--color-border); }
+footer button { min-height: 44px; min-width: 96px; padding: 10px 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-primary); font-size: 13px; cursor: pointer; }
+footer .apply-filters { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-on-action); font-weight: 600; }
+button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+button:hover { filter: brightness(.97); }
+@media (max-width: 520px) {
+  .filter-panel { padding: 20px; }
+  footer button { flex: 1; min-width: 0; padding-inline: 10px; font-size: 12px; }
+}

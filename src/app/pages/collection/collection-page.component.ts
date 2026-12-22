@@ -19,7 +19,7 @@ import { RECIPE_SORT_OPTIONS } from '../../components/shared/filters/recipe-filt
 })
 export class CollectionPageComponent {
   readonly community = inject(CommunityService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly recipes = inject(RecipeService);
   private readonly login = inject(LoginDialogService);
   private readonly router = inject(Router);
@@ -27,7 +27,7 @@ export class CollectionPageComponent {
   private readonly route = inject(ActivatedRoute);
   readonly lists = [
     { id: 'favorites', label: 'Favoritos', icon: 'star', singular: 'receta guardada', plural: 'recetas guardadas',
-      loading: 'Cargando tus favoritos…', emptyTitle: 'Tu lista de favoritos está vacía', emptyHint: 'Marca la estrella de una receta para guardarla aquí.' },
+      loading: 'Cargando tus favoritos…', emptyTitle: 'Tu lista de favoritos está vacía', emptyHint: 'Usa el botón de colecciones de una receta para guardarla aquí.' },
     { id: 'pending', label: 'Pendientes de hacer', icon: 'pending', singular: 'receta pendiente', plural: 'recetas pendientes',
       loading: 'Cargando tus pendientes…', emptyTitle: 'No tienes recetas pendientes de hacer', emptyHint: 'Marca una receta como pendiente de hacer para guardarla aquí.' },
   ] as const;
@@ -108,19 +108,25 @@ export class CollectionPageComponent {
 
   hasMore(): boolean { return this.nextOffset < this.total(); }
   loadMore(): void { if (this.hasMore()) void this.load(true); }
-  async removeFavorite(id: string): Promise<void> { await this.removePreference(id, 'favorite'); }
-  async removePending(id: string): Promise<void> { await this.removePreference(id, 'to_cook'); }
+  async removeFavorite(id: string): Promise<void> { await this.savePreference(id, 'favorite'); }
+  async removePending(id: string): Promise<void> { await this.savePreference(id, 'to_cook'); }
 
-  private async removePreference(id: string, field: 'favorite' | 'to_cook'): Promise<void> {
+  async togglePreference(id: string, field: 'favorite' | 'to_cook'): Promise<void> {
+    await this.savePreference(id, field, !this.community.preference(id)[field]);
+  }
+
+  private async savePreference(id: string, field: 'favorite' | 'to_cook', value = false): Promise<void> {
     const owner = this.auth.user()?.id, revision = this.revision;
     const card = this.entries().find(card => card.id === id);
     if (!owner || !card || this.loading() || !this.ready() || this.busy() || this.community.busy()) return;
     this.busy.set(true); this.error.set('');
     try {
-      await this.community.setPreference(id, { [field]: false }, card.name);
+      await this.community.setPreference(id, { [field]: value }, card.name);
       if (!this.active(owner, revision)) return;
-      this.entries.update(cards => cards.filter(card => card.id !== id));
-      this.nextOffset = Math.max(0, this.nextOffset - 1); this.total.update(total => Math.max(0, total - 1));
+      if (!value && field === (this.list?.id === 'favorites' ? 'favorite' : 'to_cook')) {
+        this.entries.update(cards => cards.filter(card => card.id !== id));
+        this.nextOffset = Math.max(0, this.nextOffset - 1); this.total.update(total => Math.max(0, total - 1));
+      }
     } catch (error) {
       if (this.active(owner, revision)) this.error.set((error as { message?: string })?.message || 'No se pudo quitar la receta de la lista.');
     } finally { if (this.active(owner, revision)) this.busy.set(false); }

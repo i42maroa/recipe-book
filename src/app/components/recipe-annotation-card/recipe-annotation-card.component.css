@@ -13,6 +13,13 @@
 .annotation-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .annotation-author { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--color-border); text-align: center; }
 .annotation-author strong { max-width: 100%; color: var(--color-primary); font-size: 11px; overflow-wrap: anywhere; }
+.annotation-author-details { display: grid; min-width: 0; gap: 3px; }
+.annotation-author-details small { color: var(--color-text-secondary); font-size: 11px; line-height: 1.4; }
 .author-avatar { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface-soft); color: var(--color-text-secondary); }
 .author-avatar app-icon { width: 18px; height: 18px; }
 @media (max-width: 460px) { .annotation-card { grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; padding: 16px; } .annotation-author { padding-left: 10px; } .author-avatar { width: 32px; height: 32px; } }
+:host(.community-advice) .annotation-card { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+:host(.community-advice) .annotation-author { order: -1; flex-direction: row; justify-content: flex-start; gap: 8px; padding: 0; border: 0; text-align: left; }
+:host(.community-advice) .annotation-author strong { color: var(--color-text); font-size: 12px; font-weight: 600; }
+:host(.community-advice) .author-avatar { width: 32px; height: 32px; flex-shrink: 0; border: 0; background: var(--color-sage); }
+:host(.community-advice) .annotation-text p { color: var(--color-text); font-size: 13px; }

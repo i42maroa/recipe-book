@@ -7,6 +7,7 @@ import { IconComponent } from '../shared/icon/icon.component';
 export class RecipeAnnotationCardComponent {
   readonly annotation = input.required<Contribution>();
   readonly showAuthor = input(true);
+  readonly showAdviceLabel = input(false);
   readonly recipeName = input('');
   readonly editable = input(false);
   readonly editDisabled = input(false);

@@ -20,13 +20,6 @@
   box-shadow: 0 9px 25px var(--shadow-card);
 }
 .recipe-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.favorite-toggle, .pending-toggle { position: absolute; z-index: 3; top: 10px; right: 10px; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface); color: var(--color-text-secondary); font-size: 30px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-card); }
-.favorite-toggle.is-favorite { color: var(--color-warning); }
-.pending-toggle.with-favorite { right: 62px; }
-.pending-toggle.is-pending { border-color: var(--color-primary); background: var(--color-success-soft); color: var(--color-primary); }
-.pending-icon { display: block; width: 23px; height: 23px; background: currentColor; mask: url('/assets/icons/ui/pending.svg') center / contain no-repeat; }
-.favorite-toggle:disabled, .pending-toggle:disabled { opacity: .6; cursor: default; }
-.favorite-toggle:focus-visible, .pending-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .recipe-card.is-disabled { opacity: .55; cursor: default; }
 .recipe-card.is-disabled:hover { transform: none; box-shadow: none; }
 .recipe-card.is-static { cursor: default; }
@@ -42,7 +35,8 @@
   background: var(--recipe-photo-background, var(--recipe-photo-neutral));
 }
 .recipe-photo.has-photo { height: 178px; flex-basis: 178px; }
-.photo-difficulty { position: absolute; z-index: 3; top: 10px; left: 10px; padding: 6px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; box-shadow: var(--shadow-card); }
+.difficulty-badge { padding: 4px 9px; font-size: 11px; line-height: 16px; }
+.photo-difficulty { position: absolute; z-index: 3; top: 10px; left: 10px; }
 .recipe-photo::after {
   position: absolute;
   inset: 0;
@@ -60,8 +54,8 @@
   height: 36px;
   place-items: center;
   border-radius: 5px;
-  background: rgb(24 28 22 / 55%);
-  color: white;
+  background: var(--overlay-photo);
+  color: var(--color-on-action);
   font-size: 25px;
   line-height: 1;
   transform: translateY(-50%);
@@ -69,7 +63,7 @@
 }
 .photo-carousel-button.previous { left: 7px; }
 .photo-carousel-button.next { right: 7px; }
-.photo-carousel-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.photo-carousel-button:focus-visible { outline: 2px solid var(--color-on-action); outline-offset: 2px; }
 .photo-illustration {
   z-index: 1;
   width: 76px;
@@ -120,35 +114,8 @@
   gap: 8px;
   margin-left: auto;
 }
-.recipe-card-servings {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 3px;
-  color: var(--color-text-muted);
-  font-size: 9px;
-  white-space: nowrap;
-}
-.cuisine-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  padding: 2px 6px;
-  border-radius: 10px;
-  background: var(--color-success-soft);
-  color: var(--color-primary-dark);
-  font-size: 8px;
-  line-height: 12px;
-  white-space: nowrap;
-}
-.cuisine-flag { font-size: 10px; line-height: 1; }
-.tool-icon { width: 12px; height: 12px; }
 .recipe-card-classification .difficulty-badge {
   flex: 0 0 auto;
-  padding: 5px 10px;
-  border-radius: 12px;
-  font-size: 10px;
 }
 .recipe-title {
   min-height: 40px;
@@ -166,7 +133,6 @@
 .personal-marks { display: flex; flex-wrap: wrap; gap: 6px; }
 .personal-mark { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 10px; font-size: 10px; line-height: 14px; }
 .personal-mark app-icon { width: 12px; height: 12px; }
-.favorite-mark { color: var(--color-warning-dark); background: var(--color-warning-soft); }
 .pending-mark { color: var(--color-primary-dark); background: var(--color-success-soft); }
 .matched-ingredients { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .recipe-card-meta {
@@ -208,6 +174,5 @@
 }
 
 .recipe-card-meta app-icon { width: 12px; height: 12px; }
-.recipe-card-servings app-icon { width: 11px; height: 11px; }
 .rating-icon { width: 13px; height: 13px; vertical-align: -2px; }
 

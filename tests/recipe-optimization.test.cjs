@@ -218,9 +218,9 @@ test('clock filters include the selected maximum, exclude unknown durations and 
     '../utils/recipe-filters.utils': loadService('src/app/utils/recipe-filters.utils.ts', {}),
     '../../environments/environment': { environment: { supabaseUrl: 'test' } },
   });
-  const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61];
+  const durations = [null, 14, 15, 29, 30, 44, 45, 46, 60, 61, 120, 121];
   for (const ingredientIds of [[], ['tomato']]) {
-    for (const [time, expected] of [['', durations], ['under-15', [14, 15]], ['under-30', [14, 15, 29, 30]], ['under-45', [14, 15, 29, 30, 44, 45]], ['over-60', [14, 15, 29, 30, 44, 45, 46, 60]]]) {
+    for (const [time, expected] of [['', durations], ['under-15', [14, 15]], ['under-30', [14, 15, 29, 30]], ['under-45', [14, 15, 29, 30, 44, 45]], ['over-60', [14, 15, 29, 30, 44, 45, 46, 60]], ['under-120', [14, 15, 29, 30, 44, 45, 46, 60, 61, 120]]]) {
       const calls = [];
       let matches = durations, offset = 0, end = 1;
       const builder = {
@@ -251,7 +251,7 @@ function setup() {
   const cache = new CacheService();
   const state = { calls: [], lastPattern: null, lastRatingArgs: null, allowEdit: true, failRate: false, rows: new Map([[id, clone(base)]]), photos: new Map([[id, []]]), nextRead: null, nextBatch: null, nextStats: null, failUpload: false, failStats: false, failSave: false };
   Object.assign(state, { cleanup: new Set(), removedPaths: [], failDelete: false, failPhotoSync: false, lostPhotoReply: false, failCleanup: false });
-  const notifications = { errors: [], success() {}, error(message) { this.errors.push(message); } };
+  const notifications = { errors: [], successes: [], success(message) { this.successes.push(message); }, error(message) { this.errors.push(message); } };
   const auth = { user: () => ({ id: 'admin' }), canEdit: () => true, requireEditor: async () => { state.calls.push('permission'); if (!state.allowEdit) throw Error('Not allowed'); } };
   function row(recipeId) {
     const recipe = state.rows.get(recipeId);
@@ -297,7 +297,7 @@ function setup() {
         }], error: null };
       }
       assert.equal(name, 'save_recipe_optimized');
-      if (state.failSave) return { error: Error('Save rejected') };
+      if (state.failSave) return { error: state.failSave === true ? Error('Save rejected') : state.failSave };
       const savedId = args.p_id ?? 'new-recipe';
       const old = state.rows.get(savedId);
       const changed = !old || old.pending !== args.p_recipe.pending;
@@ -437,6 +437,52 @@ test('section edits reject an outdated snapshot without overwriting newer change
   await assert.rejects(service.updateSection(original, { name: 'Nombre antiguo' }), /ha cambiado/);
   assert.equal(state.rows.get(id).name, 'Nombre nuevo');
   assert.ok(!state.calls.includes('save_recipe_optimized'));
+});
+
+test('editing incomplete legacy testing recipes recovers a draft and preserves their other content', async () => {
+  const { service, forms, state, notifications } = setup();
+  state.rows.set(id, { ...clone(base), name: 'Bizcocho de chocolate', status: 'testing', steps: [], annotations: 'Notas originales' });
+  state.photos.set(id, [{ id: photo.id, storage_path: photo.storagePath, position: 1, alt_text: photo.altText }]);
+  const original = await service.loadRecipe(id);
+  forms.openForm('recipe', original, 'ingredients');
+  await forms.saveRecipe({ ...base, ingredientIds: ['ingredient', 'otra'], ingredientAmounts: {},
+    ingredientRoles: { ingredient: 'main', otra: 'secondary' }, ingredientAlternatives: {}, photos: [], photoFiles: [] });
+  const saved = state.rows.get(id);
+  assert.equal(saved.status, 'draft'); assert.equal(saved.pending, true);
+  assert.equal(saved.name, original.name); assert.equal(saved.annotations, original.annotations);
+  assert.deepEqual(saved.steps, []); assert.deepEqual(saved.ingredientIds, ['ingredient', 'otra']);
+  assert.equal(state.photos.get(id).length, 1);
+  assert.equal(service.getById(id).status, 'draft');
+  assert.ok(notifications.successes.some(message => /borrador/.test(message)));
+  assert.deepEqual(notifications.errors, []);
+});
+
+test('completing an incomplete testing recipe retains testing and complete recipes are never silently demoted', async () => {
+  const { service, state } = setup();
+  state.rows.set(id, { ...clone(base), status: 'testing', steps: [] });
+  const original = await service.loadRecipe(id);
+  await service.updateSection(original, { steps: ['Preparar el bizcocho'] });
+  assert.equal(state.rows.get(id).status, 'testing');
+  assert.deepEqual(state.rows.get(id).steps, ['Preparar el bizcocho']);
+  await service.updateSection(service.getById(id), { name: 'Receta completa' });
+  assert.equal(state.rows.get(id).status, 'testing');
+  await service.updateSection(service.getById(id), { steps: [] });
+  // The original recipe was complete: retain its status so server validation
+  // rejects removing required fields, rather than silently changing that status.
+  assert.equal(state.rows.get(id).status, 'testing');
+});
+
+test('Supabase validation messages reach the user and failed saves preserve the open form and saved recipe', async () => {
+  const { service, forms, state, notifications } = setup();
+  const original = await service.loadRecipe(id), saved = clone(state.rows.get(id));
+  const dialogs = []; forms.dialog$.subscribe(dialog => dialogs.push(dialog));
+  forms.openForm('recipe', original, 'details');
+  state.failSave = { code: '22023', message: 'Completa la preparación antes de pasar a Por probar.', details: null, hint: null };
+  await forms.saveRecipe({ ...base, name: 'No debe guardarse', photos: [], photoFiles: [] });
+  assert.deepEqual(state.rows.get(id), saved);
+  assert.equal(notifications.errors.at(-1), state.failSave.message);
+  assert.equal(dialogs.at(-1).recipeToEdit.id, original.id);
+  assert.equal(forms.saving(), false);
 });
 
 test('drafts require ingredients and steps to enter testing, while publication additionally requires a photo', async () => {
