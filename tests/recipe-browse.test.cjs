@@ -76,6 +76,33 @@ async function setup({ type, query, ingredients, difficulty, time, status, edito
   return { page, state, list, changes, api, pages, flush, select, destroy, events, NavigationStart, Scroll, params, scrolls, renderFrame, initialCalls };
 }
 
+test('active filter removal clears only its URL parameter, syncs the controls and restarts the results', async () => {
+  const view = await setup({ editor: true, type: 'Plato', status: 'pending', query: 'Sopa', difficulty: 'Difícil', time: 'under-30', ingredients: ['tomate', 'cebolla'] });
+  view.page.loadMore(); await view.flush();
+  view.page.search.setValue('Texto sin enviar');
+  const cases = [['difficulty', undefined, 'difficulty'], ['ingredient', 'tomate', 'ingredients'], ['search', undefined, 'q'], ['time', undefined, 'time'], ['ingredient', 'cebolla', 'ingredients']];
+  for (const [filter, id, key] of cases) {
+    const previous = new Map(view.params.value), count = view.state.calls.length;
+    view.page.removeAppliedFilter(filter, id); await view.flush();
+    assert.equal(view.state.calls.length, count + 1);
+    assert.equal(view.state.calls.at(-1).offset, 0);
+    for (const [param, value] of previous) if (param !== key) assert.equal(view.params.value.get(param), value);
+    if (filter === 'ingredient' && id === 'tomate') assert.equal(view.params.value.get(key), 'cebolla');
+    else assert.equal(view.params.value.has(key), false);
+    assert.equal(view.page.search.value, view.params.value.get('q') ?? '');
+    assert.deepEqual(plain(view.page.entryIngredientIds()), plain(view.list.filters.ingredientIds));
+    assert.equal(view.page.draftDifficulty(), view.list.filters.difficulty);
+    assert.equal(view.page.draftTime(), view.list.filters.time ?? '');
+  }
+  assert.equal(view.list.filters.pending, 'pending');
+  assert.deepEqual(plain(view.list.filters.mealType), ['Plato']);
+  view.destroy();
+  const last = await setup({ difficulty: 'Difícil' });
+  last.page.removeAppliedFilter('difficulty'); await last.flush();
+  assert.equal(last.page.showResults(), true); assert.equal(last.list.filters.difficulty, '');
+  last.destroy();
+});
+
 test('Todas starts with one bounded page and loads more only on request, preserving admin counters', async () => {
   for (const editor of [false, true]) {
     const view = await setup({ editor }); await view.flush();

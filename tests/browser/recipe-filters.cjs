@@ -245,6 +245,22 @@ async function screenshot(name) { const result = await send('Page.captureScreens
     await waitFor("location.search.includes('ingredients=')&&document.querySelectorAll('app-recipe-card').length===3");
     assert.deepEqual(queries.at(-1).body.p_ingredient_ids,[iid]);
     await evaluate('window.scrollTo(0,0)');await screenshot('ingredients-desktop');
+    for (const [width, height] of [[1440,1000],[390,844]]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<760});
+      await send('Page.navigate',{url:origin+'/recipes?q=Receta&difficulty=Media&time=under-30&ingredients='+iid});
+      await waitFor("document.querySelectorAll('.applied-filters button').length===4&&document.querySelectorAll('app-recipe-card').length===3");
+      let remaining=4;
+      for (const key of ['difficulty','time','q','ingredients']) {
+        const before=queries.length;
+        await evaluate("document.querySelector('.applied-filters button app-icon').click()");
+        remaining--;
+        await waitFor('!new URLSearchParams(location.search).has('+JSON.stringify(key)+')&&document.querySelectorAll(".applied-filters button").length==='+remaining+'&&document.querySelectorAll("app-recipe-card").length===3');
+        assert.equal(queries.length,before+1);
+      }
+      assert.equal(await visible('.recipe-grid'),true);
+      assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
+    }
     assert.deepEqual(exceptions,[]);console.log('PASS desktop illustrated categories, direct filters, explicit name search, aligned ingredient search and resize');
+    console.log('PASS individual filter crosses remove each criterion in one request on mobile and desktop, including the last filter');
   } finally { ws?.close(); chrome?.kill(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

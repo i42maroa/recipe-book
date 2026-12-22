@@ -32,7 +32,8 @@
 .recipe-sort-select { min-width: 0; max-width: 100%; min-height: 34px; margin-left: auto; padding: 5px 4px; border: 0; background: transparent; color: var(--color-text-secondary); font: 12px var(--font-sans); cursor: pointer; }
 .applied-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .applied-filters li { display: flex; min-width: 0; max-width: 100%; }
-.applied-difficulty { padding: 5px 10px; font-size: 11px; line-height: 16px; }
+.applied-difficulty { gap: 8px; padding: 5px 10px; font-size: 11px; line-height: 16px; cursor: pointer; }
+.applied-difficulty app-icon { width: 14px; height: 14px; flex-shrink: 0; }
 .recipe-grid { display: grid; align-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 17px; }
 .recipe-grid, app-recipe-card, .empty-state[role='alert'] { scroll-margin-top: var(--results-scroll-offset); }
 .recipe-load-more { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 24px; color: var(--color-text-secondary); text-align: center; font-size: 12px; }

@@ -187,6 +187,19 @@ export class RecipesPageComponent {
 
   searchRecipes(): void { this.navigateSearch(true); }
 
+  removeAppliedFilter(filter: 'difficulty' | 'time' | 'search' | 'ingredient', id?: string): void {
+    const filters = this.appliedFilters();
+    if (!filters) return;
+    const key = filter === 'search' ? 'q' : filter === 'ingredient' ? 'ingredients' : filter;
+    const remaining = filter === 'ingredient' ? (filters.ingredientIds ?? []).filter(ingredientId => ingredientId !== id) : [];
+    this.scrollToResults = true;
+    this.restored = false;
+    this.navigationReady = false;
+    void this.router.navigate([], { relativeTo: this.route, scroll: 'manual', queryParamsHandling: 'merge', queryParams: {
+      [key]: remaining.length ? remaining.join(',') : null,
+    } });
+  }
+
   private navigateSearch(scrollToResults: boolean, allowEmpty = true): void {
     const ingredients = this.entryIngredientIds();
     const query = this.search.value.trim();
